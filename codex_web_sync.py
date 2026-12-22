@@ -1,0 +1,123 @@
+"""圖鑑網站同步(2026-12-14):把兩個帳號遊戲內已收錄的品種補進圖鑑網站 artifact(slug ebf843c5-09f0-499a-8375-ce538c500d49)。
+網站的資料 doc:BLUE = data/users/<site_user>/pig-farm-ai、賺錢號 = …/pig-farm-money(pig-farm = 使用者本人,絕不寫)。<site_user> 在 local_ids.json(只留本機,不進 git)。
+
+  python codex_web_sync.py                 列出每個帳號「遊戲裡有、網站還沒記」的品種(用網站自己的名稱寫法)
+  python codex_web_sync.py --done ai|money 名稱 …
+                                           AI 寫進網站之後執行,記到 web_synced.json(本機鏡像,下次不再列)
+  python codex_web_sync.py --seed ai|money 檔案.json
+                                           用 db_get 讀到的 got 名單(JSON list 或 {"got":{...}})重設鏡像
+
+資料來源:BLUE = codex_blue.json(codex_scan.py)+ farm_state.json codex_img + codex_pending.json;賺錢號 = codex_money.json。
+名稱:用 pNo 對到網站清單(圖鑑網站\\index.html 裡的 {"n":名稱,…,"no":pNo});對不到再用去掉 / ( ) 空白後的名稱比。
+"""
+import json, os, re, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+os.chdir(HERE)
+sys.stdout.reconfigure(encoding="utf-8")
+MIRROR = "web_synced.json"
+
+
+def J(n, d):
+    try:
+        return json.load(open(os.path.join(HERE, n), encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return d
+
+
+SITE_USER = J("local_ids.json", {}).get("site_user", "<local_ids.json 沒有 site_user>")
+DOCS = {"ai": f"data/users/{SITE_USER}/pig-farm-ai", "money": f"data/users/{SITE_USER}/pig-farm-money"}
+
+
+def norm(s):
+    return re.sub(r"[\s/()()]", "", s or "")
+
+
+def site_names():
+    """網站品種清單 → (pNo→名稱, 正規化名稱→名稱)。"""
+    try:
+        t = open(os.path.join(HERE, "圖鑑網站", "index.html"), encoding="utf-8").read()
+    except OSError:
+        return {}, {}
+    by_no, by_norm = {}, {}
+    for n, no in re.findall(r'\{"n":"([^"]+)"[^{}]*?"no":(\d+)\}', t):
+        by_no.setdefault(int(no), n)
+        by_norm.setdefault(norm(n), n)
+    return by_no, by_norm
+
+
+def collected(acct):
+    """[(pNo 或 None, 遊戲/品種表名稱)]"""
+    about = J("pig_about.json", {"cols": ["name"], "pigs": []})
+    iN = about["cols"].index("name")
+    pname = {r[0]: r[iN] for r in about["pigs"]}
+    out = {}
+    for x in J(f"codex_{'blue' if acct == 'ai' else 'money'}.json", {}).get("collected", []):
+        if x.get("pNo") is not None:
+            out[int(x["pNo"])] = x.get("name") or pname.get(int(x["pNo"]))
+    if acct == "ai":
+        for p in J("farm_state.json", {}).get("codex_img", []) + J("codex_pending.json", []):
+            out.setdefault(int(p), pname.get(int(p)))
+    return sorted(out.items())
+
+
+def mirror():
+    return J(MIRROR, {"ai": [], "money": []})
+
+
+def save_mirror(m):
+    json.dump(m, open(os.path.join(HERE, MIRROR), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
+def todo(acct, by_no, by_norm, have):
+    have_n = {norm(k) for k in have}
+    miss, unknown = [], []
+    for no, name in collected(acct):
+        key = None
+        if no in by_no and (not name or norm(by_no[no]) == norm(name)):
+            key = by_no[no]
+        elif name and norm(name) in by_norm:
+            key = by_norm[norm(name)]
+        elif no in by_no:
+            key = by_no[no]
+        if not key:
+            unknown.append(f"#{no} {name}")
+            continue
+        if norm(key) not in have_n:
+            miss.append(key)
+    return miss, unknown
+
+
+def main():
+    a = sys.argv[1:]
+    m = mirror()
+    if a and a[0] in ("--done", "--seed"):
+        acct = a[1]
+        if acct not in DOCS:
+            sys.exit("帳號要是 ai 或 money")
+        if a[0] == "--done":
+            m[acct] = sorted(set(m.get(acct, [])) | set(a[2:]))
+        else:
+            d = J(a[2], [])
+            m[acct] = sorted(d.get("got", d) if isinstance(d, dict) else d)
+        save_mirror(m)
+        print(f"web_synced.json:{acct} 現在記 {len(m[acct])} 種")
+        return 0
+    by_no, by_norm = site_names()
+    if not by_no:
+        print("讀不到 圖鑑網站\\index.html 的品種清單,這次不同步")
+        return 1
+    total = 0
+    for acct in ("ai", "money"):
+        miss, unknown = todo(acct, by_no, by_norm, m.get(acct, []))
+        total += len(miss)
+        print(f"WEB_TODO_{acct}={json.dumps(miss, ensure_ascii=False)}  doc={DOCS[acct]}")
+        if unknown:
+            print(f"  網站清單對不到(不寫,報告裡提一下):{'、'.join(unknown)}")
+    print("網站都是最新的,不用寫。" if not total else
+          "→ 每個有缺的帳號:db_get 該 doc → 已有的(名稱去掉 / ( ) 後相同也算)略過 → db_write 加 got[名]=true、st[名]=[1, 現在 ms](ifVersion、shared_live public)→ codex_web_sync.py --done <帳號> 名稱…")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

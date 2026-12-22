@@ -1,0 +1,115 @@
+# 養豬場MIX 自動巡場
+
+用 Windows 工作排程器 + Python + ADB,自動照顧兩個「養豬場MIX」遊戲帳號(MuMu 模擬器)。
+
+| 帳號 | 模擬器 | 目標 |
+|---|---|---|
+| BLUE | 127.0.0.1:16384 | 收集圖鑑 1–6 卷 186 種 |
+| 賺錢號(money) | 127.0.0.1:16416 | 賺點數 |
+
+## 使用注意
+
+- **這個資料夾就是正在執行的程式。** 工作排程器直接從這裡跑,改檔、切換分支、還原舊版都會立刻影響下一輪巡場。
+- 不要搬動或改名根目錄的程式:排程和程式之間都用這裡的檔名互相呼叫。
+- `strategy.json`、`breed_keep.json`、`game_guard.json` 是設定,程式也會自己更新。還原舊版前先看差異。
+
+## 排程(Windows 工作排程器)
+
+| 工作 | 時間 | 指令 |
+|---|---|---|
+| 養豬場 BLUE 自動巡場 | 每 45 分鐘 | `pythonw hourly.py --auto` |
+| 養豬場 賺錢號 自動巡場 | 每 45 分鐘 | `pythonw hourly.py money --auto` |
+| 養豬場 BLUE 週任務 | 每天 21:00、週一 08:00 | `pythonw weekly_missions.py` |
+| 養豬場 賺錢號 週任務 | 每天 21:10、週一 08:10 | `pythonw weekly_missions.py money` |
+| pig-sweeper-blue / money | 每 5 分鐘 | `pythonw sweeper.py [money]` |
+
+另外,Claude 桌面版的排程任務 `pig-farm-ai-checkin` 每天約 08:15 出一份日報(它的說明檔在 `~/.claude/scheduled-tasks/`,不在這裡)。
+
+## 文件
+
+| 檔案 | 內容 |
+|---|---|
+| [shared_rules.md](shared_rules.md) | 兩帳號共用的巡場規則(快速版,先讀這份) |
+| [rules_full.md](rules_full.md) | 詳細規則 |
+| [blue_full.md](blue_full.md)、[money_full.md](money_full.md) | 各帳號的處理步驟 |
+| [wake_blue.md](wake_blue.md)、[wake_money.md](wake_money.md) | 用 CLI 叫醒 AI 時給它的指示 |
+| [docs/pig-farm-mix-guide.md](docs/pig-farm-mix-guide.md) | 遊戲攻略整理 |
+| [docs/pig-farm-mix-pig-list.md](docs/pig-farm-mix-pig-list.md) | 全品種資料與配種配方(程式會讀) |
+| [docs/pig-farm-mix-hunting-list.md](docs/pig-farm-mix-hunting-list.md)、[docs/pig-farm-mix-hunt-only-odds.md](docs/pig-farm-mix-hunt-only-odds.md) | 狩獵品種與機率 |
+| [docs/hunt-auto.md](docs/hunt-auto.md) | 自動狩獵的做法 |
+| [docs/auction-species-tools.md](docs/auction-species-tools.md) | 拍賣品種讀取工具 |
+| [hunt_test_report.md](hunt_test_report.md) | 全球狩獵 5 區實測結果 |
+| [賺錢號方案.html](賺錢號方案.html) | 賺錢號最初的方案(2026-12-09) |
+
+## 程式
+
+**巡場主流程**
+- `hourly.py`:每輪巡場的開頭和收尾,呼叫其他程式
+- `routine.py`:出貨、餵食、留種
+- `buy.py`:進貨;`equip.py`:買設備;`pasture.py`:放牧場;`plaza.py`:豬豬廣場
+- `feed10.py`:餵滿 10 次的判斷;`old_pig.py`:養老豬;`ship_price.py`:出貨售價預估
+- `sweeper.py`:便便掃除機檢查;`game_guard.py`:遊戲重開;`event_board.py`:活動看板;`weekly_missions.py`:週任務
+- `soft_retry.py`:小失敗先重試;`wake_ai.py`:叫醒 AI;`notify.py`:行事曆通知;`logfmt.py`:紀錄排版
+
+**決策**
+- `strategy.py`:策略設定與進出貨紀錄;`stock_plan.py`:BLUE 每一格要進貨還是狩獵
+- `breed.py`、`breed_routes.py`、`codex_breed.py`:自動配種與留種路線
+- `event_pigs.py`:活動豬資料
+
+**狩獵**
+- `hunt_auto.py`、`hunt_plan.py`、`hunt_daily.py`、`hunt_test_report.py`
+- `mumu_hunt.py`、`hunt.py`:狩獵練習場(`hunt.py` 是 BlueStacks 舊版,仍被其他程式引用)
+
+**圖鑑、日報、帳號狀態**
+- `codex_scan.py`、`codex_sync.py`、`codex_web_sync.py`、`codex_crop.ps1`
+- `daily_prep.py`、`daily_report.py`、`account_state.py`、`rank_info.py`
+
+**讀遊戲畫面和記憶體(只讀)**
+- `mumu_mem.py`、`mumu_dev.py`、`mumu_pig_state.py`、`mumu_poop.py`
+- `pen_count.py`、`pen_label.py`、`pen_list.py`、`pt_ocr.py`、`ocr_boxes.ps1`、`ocr_win.ps1`、`bubble_log.py`
+- `auction_list.py`、`auction_species.py`、`mumu_auction_scan.py`
+- `ai_adb.ps1`、`money_adb.ps1`:手動截圖和點擊;`ad_dns.ps1`:廣告 DNS
+
+**已停用但仍被引用**
+- `clean.py`:清便便已由掃除機取代,裡面的共用函式還有很多程式在用,不能刪
+- `cleaner_status.py`
+
+**一次性的分析和校正工具(巡場用不到)**
+- `analyze_throws.py`、`breakdown.py`、`err_zone.py`、`level_stats.py`、`miss_grid.py`、`streak_stats.py`
+- `sim_forced.py`、`sim_multi.py`、`sim_predict.py`
+- `memscan.py`、`mumu_calib.py`、`mumu_calib2.py`、`mumu_diag.py`、`mumu_dump.py`、`mumu_fit.py`、`mumu_node.py`、`mumu_nodecheck.py`、`mumu_pigs.py`、`mumu_scan.py`、`mumu_test_touch.py`、`mumu_track.py`、`mumu_vptr.py`
+
+`圖鑑網站/` 是圖鑑網頁 2026-12-13 的本機副本,線上版以 Claude artifact 為準。
+
+## 資料檔
+
+| 檔案 | 內容 |
+|---|---|
+| `pig_about.json` | 圖鑑 1–6 卷的品種資料 |
+| `breed_tree.json` | 配種路線原始資料 |
+| `farm_ui.json`、`money_ui.json` | 畫面按鈕座標 |
+| `clouds.json`、`hit_table.json` | 狩獵命中率模型 |
+| `templates/` | 畫面辨識用的樣板圖 |
+
+## 不在版控裡的東西
+
+執行狀態(`farm_state.json`、`pending_*.json`、`codex_blue.json` 等)、巡場歷史、`logs/`、`captures/`、`debug/`、`codex_img/`、`backup/` 都只留在本機,清單見 [.gitignore](.gitignore)。根目錄新增的 `.json` 預設會被忽略,設定或資料類的要自己在 `.gitignore` 放行。
+
+`local_ids.json` 也只留在本機,格式是 `{"site_user": "圖鑑網站的使用者 ID"}`,`codex_web_sync.py` 會讀。這個 repo 是公開的,帳號 ID、內網 IP、密碼一類的東西都放在被忽略的檔案裡,不要寫進程式或文件。
+
+## 環境
+
+- Windows 11、Python 3.12(`pip install -r requirements.txt`)
+- MuMu 模擬器(開 root)、ADB 用 `C:\Program Files\BlueStacks_polar\HD-Adb.exe`
+
+## 版本控管
+
+改完程式或文件並測試後:
+
+```powershell
+git add -A
+git commit -m "說明改了什麼、為什麼"
+git push
+```
+
+看某個檔案改過什麼:`git log -p -- routine.py`。只還原一個檔案:`git restore --source=<版本> -- routine.py`。

@@ -1,0 +1,280 @@
+r"""遊戲開太久會自己當掉 → 巡場開頭檢查,太久就先重開、當掉了就自動開回小屋(2026-12-22)。
+
+原因:廣告被擋掉後遊戲一直重試,每次漏一筆資源(約 670 筆/小時),到 51200 筆系統就把遊戲關掉
+     (賺錢號 12-22 14:07 連開 75 小時當掉)。擋廣告不能關,所以改成當掉之前先重開,歸零重算。
+
+用法(在養豬場資料夾):
+    python game_guard.py [money]             只看:開了幾小時、設定、會不會重開(不動遊戲)
+    python game_guard.py [money] --restart   現在就重開一次(自己建/刪 lock;有別人的 lock 就不做)
+    python game_guard.py --on / --off        自動重開 開 / 關(兩帳號一起)
+hourly.py 每輪在 routine.py 之前呼叫 ensure()(lock 已經是巡場自己的,所以不會撞到狩獵或週任務)。
+
+設定 game_guard.json:auto = 有沒有啟用;max_hours = 開滿幾小時就在下一輪重開;
+     hard_hours = 畫面不在小屋(可能使用者正在用)時先不重開,最晚到幾小時還是要重開。
+安全:只會 force-stop / 開啟這一個遊戲;只點標題「開始」、公告 ×、「不好」、內容是領獎/公告的 OK。
+     出現登入、驗證、更新、維護、帳號名稱不對 → 停手、存截圖、交給 AI,不亂點。24 小時內最多重開 MAX_PER_DAY 次。
+"""
+import json, os, re, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PKG, ACT = "jp.j_o_e.NewPigCnt", "jp.j_o_e.NewPigCnt/.NewPigCntActivity"
+CONF = os.path.join(HERE, "game_guard.json")
+STATE = os.path.join(HERE, "game_guard_state.json")
+DEFAULT = {"auto": False, "max_hours": 48, "hard_hours": 66}
+MAX_PER_DAY = 3
+START_XY = (450, 1250)                    # 標題畫面「開始」(900x1600)
+ENTER_WAIT = 150                          # 秒:從啟動到回小屋最多等多久(實測約 20 秒)
+BAD = ("登入", "驗證", "密碼", "更新", "維護", "儲值", "購買", "評價")      # 視窗有這些字就不點
+GOOD = ("獲得", "獎勵", "贈", "領取", "登入獎勵", "公告", "活動", "恭喜")    # 只有 OK 的視窗要有這些字才點
+
+
+def conf():
+    try:
+        return {**DEFAULT, **json.load(open(CONF, encoding="utf-8"))}
+    except (OSError, ValueError):
+        return dict(DEFAULT)
+
+
+def etime_sec(s):
+    """ps 的 ETIME:[[日-]時:]分:秒 → 秒。"""
+    d, _, t = s.strip().rpartition("-")
+    v = 0
+    for x in t.split(":"):
+        v = v * 60 + int(x)
+    return v + int(d or 0) * 86400
+
+
+def parse_ps(text):
+    """ps 輸出 → 遊戲開了幾秒;沒在跑 → None。"""
+    for line in text.splitlines():
+        m = re.match(r"\s*([\d:-]+)\s+(\S+)\s*$", line)
+        if m and m.group(2) == PKG:
+            return etime_sec(m.group(1))
+    return None
+
+
+def plan(up, front, on_pen, cf, recent):
+    """決定要做什麼(純邏輯,離線測試用)。up = 開了幾秒(None = 沒在跑)、front = 遊戲在最上層、
+    on_pen = 畫面是乾淨的豬豬小屋、recent = 24 小時內重開過幾次。回傳 (動作, 原因);動作:ok / restart / open / fail。"""
+    h = (up or 0) / 3600
+    if up is not None and front and h < cf["max_hours"]:
+        return "ok", ""
+    if up is None or not front:
+        why = "遊戲沒開(可能當掉了)" if up is None else "遊戲不在最上層"
+        if not cf["auto"]:
+            return "ok", why + ",自動重開沒啟用"
+        if recent >= MAX_PER_DAY:
+            return "fail", f"{why},24 小時內已經重開 {recent} 次,不再自動開"
+        return "open", why
+    if not cf["auto"]:
+        return "ok", f"遊戲已連開 {h:.0f} 小時,約 75 小時會當掉,自動重開沒啟用"
+    if recent >= MAX_PER_DAY:
+        return "ok", f"遊戲已連開 {h:.0f} 小時,但 24 小時內已經重開 {recent} 次,先不重開"
+    if not on_pen and h < cf["hard_hours"]:
+        return "ok", f"遊戲已連開 {h:.0f} 小時,畫面不在小屋(可能有人在用),下一輪再重開"
+    return "restart", f"遊戲已連開 {h:.0f} 小時"
+
+
+# ---------- 遊戲 ----------
+DEVICES = {"blue": "127.0.0.1:16384", "money": "127.0.0.1:16416"}
+
+
+def _c():
+    """clean.py(截圖、點擊、關視窗)+ 它要的樣板。"""
+    import clean as C
+    for k, f in (("TPL_TAB", "tab_pen.png"), ("TPL_NO", "btn_no.png"), ("TPL_PANEL", "panel_time.png")):
+        if getattr(C, k) is None:
+            setattr(C, k, C.imread(os.path.join(C.TPL, f)))
+    return C
+
+
+def uptime():
+    """遊戲開了幾秒;沒在跑 → None;連不上模擬器 → RuntimeError。"""
+    C = _c()
+    for _ in range(3):
+        r = C.adb("shell", "ps -A -o ETIME,NAME; echo PS_END")
+        t = r.stdout.decode("utf-8", "ignore")
+        if "PS_END" in t and "ETIME" in t.upper().replace("ELAPSED", "ETIME"):
+            return parse_ps(t)
+        C.adb("connect", C.DEVICE)
+        time.sleep(2)
+    raise RuntimeError("連不上模擬器")
+
+
+def in_front():
+    t = _c().adb("shell", "dumpsys activity activities | grep -E 'ResumedActivity'").stdout.decode("utf-8", "ignore")
+    return PKG in t
+
+
+def on_title(img):
+    """標題畫面(黃色「開始」鈕)。樣板是 270x480 的畫面裁的,所以先縮小再比。"""
+    import cv2
+    C = _c()
+    t = C.imread(os.path.join(C.TPL, "title_start.png"))
+    small = cv2.resize(img, (270, 480), interpolation=cv2.INTER_AREA)
+    return cv2.minMaxLoc(cv2.matchTemplate(small[330:420], t, cv2.TM_CCOEFF_NORMED))[1] >= 0.85
+
+
+def ocr_text(img):
+    C = _c()
+    tmp = os.path.join(os.environ.get("TEMP", HERE), "game_guard_ocr" + C._SUFFIX + ".png")
+    C.imwrite(tmp, img)
+    r = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                        os.path.join(HERE, "ocr_boxes.ps1"), "-img", tmp], capture_output=True, timeout=60,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    out = [ln.split("\t", 1)[1] for ln in r.stdout.decode("utf-8-sig", "ignore").splitlines() if "\t" in ln]
+    return re.sub(r"\s+", "", "|".join(out))
+
+
+def name_ok(img, money):
+    """左上角帳號名稱。讀不到 → None(不擋),讀到別的名字 → False。"""
+    import cv2
+    t = ocr_text(cv2.resize(img[18:72, 195:470], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)).lower()
+    if not re.search(r"[a-z]{3,}", t):
+        return None
+    return ("money" in t) if money else ("blue" in t)
+
+
+def enter(money, wait=ENTER_WAIT):
+    """從啟動畫面一路點到乾淨的豬豬小屋。回傳 (成功?, 說明, 看到的獎勵視窗文字[])。"""
+    C = _c()
+    end, taps, seen = time.time() + wait, 0, []
+    while time.time() < end:
+        img = C.screen()
+        if img is None:
+            time.sleep(2); continue
+        if C.pen_tab(img):
+            if C.popup(img) is not None:
+                seen.append(ocr_text(img)[:120])
+                shot(C, img, f"login{len(seen)}")
+                if not C.dismiss(img):
+                    return False, "進到小屋但視窗關不掉", seen
+                continue
+            time.sleep(1.5)                       # 剛進來,再看一張確定沒有慢半拍的視窗
+            img = C.screen()
+            if img is not None and C.pen_tab(img) and C.popup(img) is None:
+                if name_ok(img, money) is False:
+                    shot(C, img, "wrongname")
+                    return False, "帳號名稱不對,停手", seen
+                return True, "回到小屋", seen
+            continue
+        if on_title(img):
+            if taps >= 4:
+                return False, "一直停在標題畫面(點「開始」沒反應)", seen
+            C.tap(*START_XY)
+            taps += 1
+            time.sleep(4)
+            continue
+        p = C.popup(img)
+        if p and p[0] in ("x", "no"):
+            C.dismiss(img)
+            continue
+        import cv2
+        _, v, _, loc = cv2.minMaxLoc(cv2.matchTemplate(img, C.TPL_OK, cv2.TM_CCOEFF_NORMED))
+        if v >= 0.85:                             # 只有 OK 的視窗:看內容才決定要不要點
+            t = ocr_text(img)
+            seen.append(t[:120])
+            path = shot(C, img, f"login{len(seen)}")
+            if any(w in t.replace("登入獎勵", "") for w in BAD) or not any(w in t for w in GOOD):
+                return False, f"開啟時跳出沒看過的視窗,沒有點(截圖 {path}):{t[:60]}", seen
+            C.tap(loc[0] + C.TPL_OK.shape[1] // 2, loc[1] + C.TPL_OK.shape[0] // 2)
+        time.sleep(1.5)
+    img = C.screen()
+    return False, f"{wait} 秒內沒回到小屋(截圖 {shot(C, img, 'fail') if img is not None else '截不到'})", seen
+
+
+def shot(C, img, name):
+    path = os.path.join(HERE, "captures", f"guard{C._SUFFIX}_{name}.png")
+    C.imwrite(path, img)
+    return path
+
+
+def load_state():
+    try:
+        return json.load(open(STATE, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def recent(who):
+    return sum(1 for t in load_state().get(who, []) if time.time() - t < 86400)
+
+
+def note(who):
+    st = load_state()
+    st[who] = [t for t in st.get(who, []) if time.time() - t < 7 * 86400] + [int(time.time())]
+    json.dump(st, open(STATE, "w", encoding="utf-8"))
+
+
+def reopen(money, stop):
+    """stop=True 先關掉再開。回傳 (成功?, 說明, 視窗文字[])。"""
+    C = _c()
+    note("money" if money else "blue")
+    if stop:
+        C.adb("shell", "am", "force-stop", PKG)
+        time.sleep(2)
+    C.adb("shell", "am", "start", "-n", ACT)
+    time.sleep(5)
+    return enter(money)
+
+
+def ensure(money):
+    """巡場開頭用。回傳 dict(msgs=[要印的], done=做了什麼(寫進紀錄)或 None, fail=要叫 AI 的原因或 None)。"""
+    who = "money" if money else "blue"
+    cf = conf()
+    try:
+        C = _c()
+        if C.DEVICE != DEVICES[who]:              # 2026-12-22:賺錢號巡場曾連到 BLUE 的模擬器 → 帳號和裝置不合就什麼都不做
+            return dict(msgs=[f"遊戲開多久的檢查略過:連到的是 {C.DEVICE},不是{'賺錢號' if money else ' BLUE '}的 {DEVICES[who]}"],
+                        done=None, fail=None)
+        up = uptime()
+        img = C.screen() if up is not None else None
+        clean_pen = img is not None and C.pen_tab(img) and C.popup(img) is None
+        act, why = plan(up, up is not None and in_front(), clean_pen, cf, recent(who))
+        if act == "ok":
+            return dict(msgs=[why] if why else [], done=None, fail=None)
+        if act == "fail":
+            return dict(msgs=[], done=None, fail=why)
+        ok, how, seen = reopen(money, act == "restart")
+        msgs = [f"{why} → 重開遊戲:{how}"] + [f"開啟時的視窗:{t}" for t in seen]
+        return dict(msgs=msgs, done=f"重開遊戲({why})" if ok else None, fail=None if ok else f"{why},重開沒成功:{how}")
+    except Exception as e:                        # noqa: BLE001  檢查失敗不能擋住巡場
+        return dict(msgs=[f"遊戲開多久的檢查沒做成:{e}"], done=None, fail=None)
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    a = sys.argv[1:]
+    if "--on" in a or "--off" in a:
+        cf = conf()
+        cf["auto"] = "--on" in a
+        json.dump(cf, open(CONF, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        print("自動重開:" + ("開" if cf["auto"] else "關"), cf)
+        return 0
+    money = "money" in a
+    if money:
+        os.environ["MUMU_DEV"] = "127.0.0.1:16416"
+    else:
+        os.environ.pop("MUMU_DEV", None)
+    C = _c()
+    up, cf = uptime(), conf()
+    print(("賺錢號" if money else "BLUE") + (f" 遊戲開了 {up / 3600:.1f} 小時" if up is not None else " 遊戲沒開"), cf,
+          "24 小時內重開", recent("money" if money else "blue"), "次")
+    if "--restart" not in a:
+        return 0
+    if os.path.exists(C.LOCK) and time.time() - os.path.getmtime(C.LOCK) < C.LOCK_FRESH:
+        print("遊戲使用中:", open(C.LOCK, encoding="utf-8").read())
+        return 1
+    mine = "重開遊戲(自動)"
+    open(C.LOCK, "w", encoding="utf-8").write(mine)
+    try:
+        ok, how, seen = reopen(money, up is not None)
+        print(("成功:" if ok else "失敗:") + how, *seen, sep="\n  ")
+        return 0 if ok else 2
+    finally:
+        if os.path.exists(C.LOCK) and open(C.LOCK, encoding="utf-8").read() == mine:
+            os.remove(C.LOCK)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>賺錢號方案與報告</title>
+<meta name="claude:search" content="養豬場MIX 賺錢號(新帳號)的快速存點數方案,以及每小時巡場報告。上半部是方案:進貨等級的期望收益、設備順序、拍賣幫忙計畫;下半部是巡場紀錄,最新在最上面。像一本農場帳本,手機上好讀。">
+<style>
+/* VOICE: a farm ledger — practical, numbers first, phone-friendly
+   IDEA: a pig farm's account book: plan on the first page, daily entries after
+   PICTURE: the EV-per-hour bars comparing C/B 級 piglets, then the log cards
+   COLOUR and TYPE: straw ground, coin gold for money, barn red warnings; Noto Sans TC
+   LAYOUT: one 680px column; plan, then reports */
+:root{color-scheme:light dark;--bg:light-dark(#fbf3d9,#1f1a14);--card:light-dark(#fffdf6,#2b241b);--ink:light-dark(#3a2a1a,#f3e9d6);--mute:light-dark(#7a6650,#b9a88d);--red:light-dark(#c0392b,#ef7a6b);--gold:light-dark(#d9a21b,#f0c24a);--line:light-dark(#e6d6a8,#4a3d2c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:680px;margin:0 auto;padding:28px 16px 48px}
+header{display:flex;gap:14px;align-items:center;margin-bottom:18px}
+header svg{flex:none;width:56px;height:56px}
+h1{font-size:30px;line-height:1.1;margin:0}
+h2.s{font-size:21px;margin:28px 0 10px}
+.sub{color:var(--mute);font-size:14px;margin:4px 0 0}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 12px}
+.box h3{font-size:17px;margin:0 0 6px}
+.box ul,.box ol{margin:0;padding-inline-start:1.3em}
+.box li{margin:3px 0}
+.bars{display:grid;gap:8px;margin:8px 0 4px}
+.bar{display:grid;grid-template-columns:4.5em minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-size:14px}
+.bar i{display:block;height:16px;border-radius:8px;background:var(--gold)}
+.bar b{text-align:right;white-space:nowrap}
+.note{color:var(--mute);font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td,th{border-bottom:1px solid var(--line);padding:5px 4px;text-align:left}
+td.n,th.n{text-align:right;white-space:nowrap}
+.r{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 12px}
+.r h2{font-size:17px;margin:0 0 6px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.r h2 span{color:var(--mute);font-weight:400;font-size:14px;white-space:nowrap}
+.r ul{margin:0;padding-inline-start:1.2em}
+.r li{margin:2px 0}
+.r .warn{color:var(--red);font-weight:600}
+.r.quiet{padding:10px 16px;color:var(--mute)}
+.r.quiet h2{font-size:15px;margin:0}
+details summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="30" r="22" fill="#f4b6b0"/><path d="M10 14l10 6-8 6z M46 14l-10 6 8 6z" fill="#e99a92"/><ellipse cx="28" cy="36" rx="10" ry="7" fill="#e99a92"/><circle cx="24" cy="36" r="2" fill="#7a3a33"/><circle cx="32" cy="36" r="2" fill="#7a3a33"/><circle cx="20" cy="26" r="2.4" fill="#3a2a1a"/><circle cx="36" cy="26" r="2.4" fill="#3a2a1a"/><circle cx="46" cy="44" r="8" fill="#f0c24a" stroke="#b8860b" stroke-width="2"/><text x="46" y="48" font-size="10" text-anchor="middle" fill="#7a5a00" font-weight="700">pt</text></svg>
+<div><h1>賺錢號方案與報告</h1><p class="sub">養豬場MIX・money 帳號(MuMu 賺錢號 16416)|每小時 :37 巡場</p></div>
+</header>
+
+<div class="box">
+<h3>結論</h3>
+<p style="margin:0">一直買 <b>C級小豬(100pt)</b>、不挑食的餵免費雜糧、長大立刻出貨,每頭平均淨賺約 1,270pt。豬圈格數是瓶頸,所以第一筆大錢先拿去<b>小屋擴張</b>。出貨滿 10 頭後拍賣會解鎖,就能開始幫本帳號衝「拍賣場出品100頭」勳章。</p>
+</div>
+
+<h2 class="s">每格豬圈每小時賺多少</h2>
+<div class="box">
+<div class="bars">
+<div class="bar"><span>C級 100pt</span><i style="width:100%"></i><b>≈160 pt/h</b></div>
+<div class="bar"><span>B級 500pt</span><i style="width:89%"></i><b>≈143 pt/h</b></div>
+<div class="bar"><span>A級</span><i style="width:0"></i><b>未解鎖</b></div>
+</div>
+<table>
+<tr><th></th><th class="n">平均售價</th><th class="n">平均長成</th><th class="n">挑食機率</th><th class="n">每頭淨賺</th></tr>
+<tr><td>C級</td><td class="n">1,467</td><td class="n">7.9 h</td><td class="n">25%</td><td class="n">≈1,270</td></tr>
+<tr><td>B級</td><td class="n">2,309</td><td class="n">11.8 h</td><td class="n">21%</td><td class="n">≈1,690</td></tr>
+</table>
+<p class="note">用 pigfarmmix.net 資料庫(2026-11-14 更新)的進貨機率、售價基數、成豬時間、最少餵食次數算出;淨賺 = 售價 − 進貨價 − 指定飼料費。實際售價會隨體重變動,而且小豬長大後最多要等一小時才會被出貨,所以實際會稍低。C級的好豬:牧羊豬 2500/4h、炸豬排 2000/4h、杜洛克・長子・次子 1500/4h。</p>
+</div>
+
+<h2 class="s">每小時巡場做什麼</h2>
+<div class="box">
+<ol>
+<li><b>出貨</b>:長大的豬立刻出貨(生病的豬最優先出貨,再幫其他豬打疫苗)。</li>
+<li><b>補豬</b>:豬圈一有空位就補。先用免費的「看影片進貨」(只在看影片時開廣告),再買 C級。手上有狩獵券就用券抓豬。</li>
+<li><b>餵食</b>:不挑食 → 雜糧(免費,餓了就餵,越重越值錢);挑食 → 先看養成提示,餵指定飼料到最少次數,不餵雜糧,免得變成 500pt 的雜種豬。</li>
+<li><b>清便便</b>、領任務與集章(道具 GET)獎勵,最後畫面停在豬豬小屋。</li>
+</ol>
+</div>
+
+<h2 class="s">花錢順序</h2>
+<div class="box">
+<p class="note" style="margin:0 0 6px">永遠保留 500pt 備用,而且每筆都要付得起才買。</p>
+<ol>
+<li>小屋擴張②(10,000):豬圈 4 → 更多格,賺錢速度直接變快。</li>
+<li>空調機(2,000):降低生病機率;病豬只賣 0–100pt。</li>
+<li>小屋擴張③(30,000)。</li>
+<li>木屑地板(5,000):豬長得更快;豬圈滿、而且近 7 天出貨 ≥ 20,000pt 時才買。</li>
+<li>放牧場(要升到 2 星)、擴張④(50,000)。</li>
+</ol>
+<p class="note">不買:裝飾、晚安藥、稻草地板、肚餓感應器、清潔用品、高價品種配種。賺錢號不收集圖鑑,只看收益;也不碰點數儲值。</p>
+</div>
+
+<h2 class="s">拍賣:幫本帳號拿勳章</h2>
+<div class="box">
+<ul>
+<li>拍賣在<b>出貨 10 頭</b>(升 2 級)後解鎖,大約第 2–3 天。</li>
+<li>本帳號要拿的勳章是「拍賣場出品100頭」。拍賣只能買到<b>自己出貨過的品種</b>,所以本帳號最好出品賺錢號已出貨過的品種,例如雜種豬、C級常見豬。</li>
+<li>做法(暫定):本帳號出品 → 你告訴我(或排程看到)→ 賺錢號用存下的點數得標 → 得標的豬養大後再出貨,大部分點數會回來。</li>
+<li>得標出價、抽成和「出品」怎麼算進勳章,都要等解鎖後實際看過才能確定;第一次會先回報給你再做。</li>
+</ul>
+</div>
+
+<details class="box">
+<summary>網路攻略重點(參考)</summary>
+<ul>
+<li>新手最快:大量買便宜小豬、餵便宜飼料、反覆出貨(ようとん場MIX 攻略站)。</li>
+<li>先擴建豬舍,豬越多賺越快;初期避開挑食豬(巴哈姆特新手攻略)。</li>
+<li>看影片進貨免費,每天早晚各一次;木屑地板縮短成豬時間(郭蝸牛部落格,2020)。</li>
+<li>豬越重賣越貴(Yahoo 知恵袋,2022)。</li>
+<li>等級:出貨 10 頭開放廣場與拍賣;2 星 + 圖鑑 25 種開放放牧場與 A級(pigfarmmix.net)。</li>
+</ul>
+</details>
+
+<h2 class="s">巡場報告</h2>
+<main>
+<!--NEW-->
+</main>
+</div>
+</body>
+</html>

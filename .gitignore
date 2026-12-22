@@ -1,0 +1,46 @@
+# ===== 執行時產生的資料夾 =====
+__pycache__/
+logs/
+captures/
+debug/
+report/
+codex_img/
+# 改程式前的手動備份(2026-12-23 起改用 git,舊的只留在本機)
+backup/
+
+# ===== 暫存 =====
+*.tmp
+*.lock
+*.alive
+*.bak*
+/*.png
+.claude/settings.local.json
+
+# ===== 執行狀態與紀錄(每輪巡場都會改,不進版控)=====
+# 根目錄的 json 預設全部忽略,只放行下面列的設定檔和資料檔。
+# 新增「設定」或「資料」類的 json 時,要在這裡加一行 !/檔名.json
+/*.json
+/*.jsonl
+/*.csv
+/*.txt
+!/requirements.txt
+
+# 設定
+!/strategy.json
+!/breed_keep.json
+!/game_guard.json
+# 資料(品種、配種、畫面座標、狩獵命中率)
+!/pig_about.json
+!/breed_tree.json
+!/farm_ui.json
+!/money_ui.json
+!/clouds.json
+!/hit_table.json
+
+# 程式產生的報告和歷史
+/account_state.md
+/farm_history.md
+/money_history.md
+/report_page.html
+/report_pending_*.html
+/圖鑑網站/old-index.html

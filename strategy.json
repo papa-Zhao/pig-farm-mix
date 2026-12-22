@@ -1,0 +1,10 @@
+{
+  "blue": {
+    "buy_grade": "C",
+    "reserve_pt": 500
+  },
+  "money": {
+    "buy_grade": "A",
+    "reserve_pt": 500
+  }
+}

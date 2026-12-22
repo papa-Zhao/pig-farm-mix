@@ -1,0 +1,40 @@
+# 養豬場MIX 巡場規則 — 完整版(只在 MODE=FULL / STOP 時讀)
+
+Placeholders come from your account's full file (blue_full.md / money_full.md): `{adb}`, `{mem}`, `{routine}`, `{lock}`, cleaner files, report slug.
+
+## Scripts
+- **routine.py** (hourly.py runs it; by hand only as `{routine} --no-ship` — after fixing a STOP rerun hourly.py instead, see shared_rules.md): closes 不好-dialogs / pig panels, goes to 豬豬小屋, ships sick pigs (auto, 2026-12-09) and every 【可出貨】 pig (except state-file pigs with `parent_for`), feeds every 【可餵】 pig by the Feeding rules (verified from memory), prints a status line per pig plus `需要AI:` lines. Trust its output: don't re-check with screenshots, info panels or `{mem}`. Handle by hand ONLY its `需要AI:` lines. Exit code 2 = wrong screen or memory failure → look at the screenshot it names, fix, delete your lock, run hourly.py again once.
+- hourly.py already runs these by itself (auto steps) — run them by hand only to redo a step that printed 需要AI:
+  - `buy.py [money] --grade C|B|A --n N`: 進貨, verifies each purchase in memory, then runs `{routine} --no-ship` to feed new piglets.
+  - `equip.py [money] --item 木屑地板|擴張 [--dry]`: checks the dialog's item name and the 「購買並…」 button by template before buying (never presses 「取消設置」), checks pt dropped by the price, updates equipment (木屑地板到期 +7 days / 小屋上限 +1). Other equipment (放牧場, 廣場擴張, 生產藥, vaccines) stays manual.
+  - 空調機 (2026-12-11, automatic): every run hourly.py calls `equip.py [money] --item 空調機`, which checks the pen picture and memory node 10025; only if one is missing does it open the shop, and it rebuys (2000pt, keeping reserve + picky food cost) when the button is 「購買並…」. 「需要AI:空調機…」 = the pen looks wrong but the shop says 已設置 (or the dialog didn't match): look at the screenshot, never press 取消設置, and record what a broken aircon looks like.
+  - `weekly_missions.py [money]` (2026-12-14, replaces missions.py; NOT run by hourly.py, only by Task Scheduler): opens 任務, OCRs every mission (name / progress / reward icon / deadline) with ocr_boxes.ps1, claims lit 獲得, saves weekly_blue.json / weekly_money.json, logs a (週任務) line. `--dry` = read only, `--close` = close the window, `--learn-reward 名稱 [n]` = save the n-th weekly reward icon as templates\mission_reward\名稱.png (unknown icons are saved as unknown_*.png: rename them).
+  - `pt_ocr.py <image>`: reads pt from a 900x1600 screenshot (templates\pt; the first unknown glyph is saved as 7, the only digit not seen yet).
+- Shipping: after a shipment the truck drives off; routine.py waits for it (templates\truck.png, up to 4 min) before the next pig. A failed shipment is retried by the next auto run; only 3 failures in a row for the same pig become 需要AI (counter in ship_retry_*.json).
+- 自動巡場 lines (from the hours the AI didn't run) may list 需要AI items: they are old — trust the fresh routine output of this run; only handle them if still true.
+- **Screenshots** from `{adb} shot` are 450x800: ×2 = tap coordinates (all coordinates in these files are 900x1600). Read `*_shot_full.png` only when small text can't be read. Screenshot only when you must decide something from the screen — not after every step of a known button sequence.
+- Coordinates / how-tos: the account's ui file (`farm_ui.json` / `money_ui.json`) — look up one key (e.g. Select-String), add new ones. Observations go to the end of the history file (append only).
+
+## Pop-ups
+Close with X/OK/不好, never back. clean.py / routine.py close single-OK notices (升級到等級N…) on the pen tab by themselves (templates\btn_ok.png). An 「要看影片獲得養成提示嗎?」 you didn't open → 不好. Any pig info panel left open → close it.
+
+## Reading the pen from memory
+`{mem}` (read-only) prints per pig: screen position, 圖檔, 「已長成 pNoNNN」/「小豬(圖7xx)」, farm no, sex, arrival, nType, bType (the species it will become), last fed / minutes since, times eaten, and a 「→」 line from `pig_about.json`: name, ★, liked foods, 最少餵食次數 with counted meals, 餵食間距 【可餵】/【還不能餵,再N分】, 成豬時間 + expected grown time, codex slot, 【可出貨】/【未長成】, 疫苗✓/✗, 【病豬】 (901). 疫苗? = same sprite, can't tell → panel. 「status=N 沒見過」 → open that pig's panel once, append what it shows to the history file. This is THE source for species, hunger, feed count, growth, vaccine and sickness.
+- Floor: 木屑地板 = 餵食間距 ×0.75, 成豬時間 ×0.8. The script reads `equipment.木屑地板到期` from the state file — set it right away when you buy/renew (`"YYYY-MM-DD HH:MM"`, +7 days), null once expired.
+- pNo not in pig_about.json: look it up on pigfarmmix.net/#/list (built-in browser, JS `angular.element(document.querySelector('table')).scope().pigListOriginal`; eatable ids 1 雜糧 2 素食MIX 3 紅薯 4 玉米 5 草本飼料 6 橡子 7 高級MIX 8 松露; eat_times = 最少餵食次數), add the row to pig_about.json in the same column order.
+- Script fails / fewer pigs than the pen: warn line, fall back to info panels. New picky piglet with 喜歡食物 「?」: 看影片就可以獲得養成提示 → 好, wait ~35 s (ads OFF), match on the site; need = LARGEST eat_times among candidates.
+
+## Feeding (only for 需要AI feeding lines)
+Re-run `{mem}` right before. Feed only 【可餵】 pigs (sleeping too). 1) 不挑食: 雜糧 only. 2) Picky, one liked food: that food until counted ≥ 最少餵食次數. 3) Picky, two+: each once (state `fed_by_food`), then the cheapest, until counted ≥ need. Never feed after that; never 雜糧 to a picky pig.
+How: tap the food (y 1380) → check price → 好 (318,1000) → swipe from (450,800) to just in front of the pig; confirm it ate. After a failed feed don't buy more food: drag the food already on the ground, re-reading `{mem}` for the pig's position. routine.py feeds non-picky pigs first and retries a drop 5 times.
+
+## Shipping
+Only 【可出貨】; 【未長成】 never. Check the truck is back first (top right of the pen). Swipe onto the truck (720,440) 1500 ms → confirm the 「要去哪裡呢?」 dialog is showing (a pig info panel or 「小豬不能出貨」 means the wrong pig/no drag: close it and redo) → 出貨 (390,990) → 關閉 (450,890) → OK (630,1140). 「按完出貨鈕,豬還在記憶體裡」: re-run `{mem}`; if the pig is gone it was shipped — fix the state (shipped_total, pigs) yourself and delete its key in ship_retry_*.json.
+
+## Sick pigs
+放牧場 (BLUE, 2026-12-11): routine.py calls pasture.py by itself (sends piglets that need grazing, feeds ranch pigs, brings back 已放牧 / grown ones; ranch pigs count toward the pen cap). The ranch tab still looks like 豬豬小屋; the bottom-left sign goes back. `python pasture.py` lists both sides; `--send NO` / `--back NO` move one pig.
+
+routine.py ships them automatically. Only if it prints 病豬 自動出貨失敗: swipe the sick pig (position printed) onto the truck as above, then run `hourly.py [money] --unlock` and rerun hourly.py (note the hand shipment with `--done --log`). No vaccinations (user, 2026-12-09).
+
+## Poop cleaner
+hourly.py's 清便便 line covers alive/stuck/log, restarts a stale cleaner and clears a stuck flag once routine.py has a clean pen screen. If it still shows 卡住 (as 需要AI): read the stuck file's screenshot, close whatever is open, delete the stuck file, warn line. Look after ONLY your own emulator's cleaner.

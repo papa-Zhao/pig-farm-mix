@@ -1,0 +1,10 @@
+{
+  "_note": "2026-12-14 改版(使用者指定):留種路線 = docs\\pig-farm-mix-pig-list.md「配種配方」全表(breed_routes.py 讀,最多 3 步)。BLUE 長成的 ♀ 只要能當親代配出 codex_blue.json 還沒收集的豬,且廣場有空位 → 放進廣場並發行事曆通知(列出路線)。不看進貨等級。plaza_cap 由 equip.py 買廣場擴張後自動更新。2026-12-15:使用者要求改回這個原本的判定(不再「出產未滿 25 任何母豬都留」);any_female_until 留空 = 關閉。 2026-12-22(使用者同意):money = 賺錢號長成的 ♀ 也放進廣場給使用者配種,廣場最多 max_plaza 頭,配種滿 breed_until 次自動停(routine.py money_keep);BLUE 判定不變。",
+  "mode": "by_recipe_doc",
+  "plaza_cap": 6,
+  "any_female_until": {},
+  "money": {
+    "max_plaza": 3,
+    "breed_until": 25
+  }
+}

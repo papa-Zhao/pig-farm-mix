@@ -1,0 +1,224 @@
+r"""狩獵選項與限制(2026-12-16 起由 stock_plan.rank 跟 A/B/C 進貨一起排,見 stock_plan.py;下面 12/15 的「選哪一池」
+已改成只列出能用的選項 options(),由機率決定;週任務不再強制狩獵)。
+    python hunt_daily.py blue [free_pt]   # 只印能用的狩獵選項與機率(不碰遊戲)
+
+2026-12-15 使用者:「目標全圖鑑,普通券每天不限次數,稀有券每天限 2 次」。
+hourly.py 在 BLUE 進貨前呼叫 choose(acc, pen_n, cap, free_pt, done_this_run),每次巡場最多 PER_RUN 次:
+  - 小屋有空位(遊戲在小屋滿時不讓狩獵)
+  - 稀有券(SPECIAL):手上有券、今天自動用 < SPECIAL_DAILY、草原/山林稀有券池還有新圖鑑 → 用分數高的那個。
+    稀有券不用 pt 買(一張 10000pt)。
+  - 普通券(NORMAL):每天不限次數。草原/山林普通券池還有新圖鑑 → 用分數高的那個
+    (分數 = 該池最好顏色的加權新圖鑑比例(權重 1/√可用管道數,hunt_plan.weight)× 命中率,見 hunt_plan.pools)。
+    沒有新圖鑑但週任務狩獵還沒達標 → 草原普通券。
+    沒有 NORMAL 券時,自由點數(hourly 算的 pt − 挑食飼料 − reserve_pt)≥ NORMAL_PRICE 才跑,並讓 hunt_auto 用 pt 買 1 張。
+次數記在 hunt_state_<帳號>.json 的 auto_runs(開跑就算;手動跑 hunt_auto 不算)。
+"""
+import json, os, re, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SPECIAL_DAILY = 2                 # 稀有券每天最多自動用幾次(使用者 2026-12-15)
+EVENT_DAILY = 2                   # 活動券每天最多用幾張(2026-12-22 使用者要求用活動券;一張佔一格約 10~16 小時,不讓它擠掉收圖鑑)
+EVENT_STOP = 2                    # 活動狩獵連續失敗幾次就停用(hunt_state event_fail,修好後改回 0)
+PER_RUN = 3                       # 每次巡場最多狩獵幾次(每次約 3–6 分鐘,免得一次巡場拖太久)
+NORMAL_PRICE = 500                # 普通券價格(guide;不夠才用 pt 買)
+MAX_MIN = 4                       # 狩獵本身的時間上限(分鐘)
+FIELD, TICKET, BTN = "草原", "普通", "NORMAL"     # 週任務用的預設池(沒有新圖鑑時)
+
+
+def load(name, default):
+    try:
+        return json.load(open(os.path.join(HERE, name), encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return default
+
+
+def backfill(acc="blue", rows=None):
+    """2026-12-22:狩獵留下的豬要過一陣子才出現在記憶體 pig_data(hunt_auto 等 40 秒幾乎都讀不到,46 次只成功 1 次)
+    → 事後補:hunt_state kept 裡 bType 空的,用 pig_data 的 arrival(UTC)換成本地時間,
+    找 kept 時間前 5 分鐘~後 1 分鐘內最晚進貨的那頭 → 補 bType/name/no,並補寫 logs\\hunt_obs.jsonl。
+    回傳補上的 [(kept time, no, 品種名)]。讀不到記憶體就回 []。"""
+    import datetime as dt
+    path = os.path.join(HERE, f"hunt_state_{acc}.json")
+    st = load(f"hunt_state_{acc}.json", {})
+    todo = [k for k in st.get("kept", []) if not k.get("bType")]
+    if not todo:
+        return []
+    import mumu_pig_state as PS
+    if rows is None:
+        from mumu_poop import ensure_root, heap_regions
+        p = ensure_root()
+        rows = PS.rows(p, heap_regions(p))
+    used = {k.get("no") for k in st.get("kept", []) if k.get("no")}
+    pigs = []
+    for r in rows.values():
+        try:
+            pigs.append((PS.local(r["arrival"]).replace(tzinfo=None), int(r["no"]), int(r["bType"])))
+        except (TypeError, ValueError, KeyError):
+            pass
+    bd = PS.breeds()
+    # 備援(2026-12-22 實測:狩獵豬在 pig_data 裡可能好幾小時都沒有,例如放牧中的 no245):
+    # farm_state pigs 的 note「MM-DD HH:MM hourly.py 補記 ★R」= 狩獵後下一次巡場第一次看到 → 補記時間在 kept 後 75 分內、星數相同、編號最小的
+    fs = []
+    for q in load("farm_state.json", {}).get("pigs", []):
+        m = re.match(r"(\d\d-\d\d \d\d:\d\d) hourly\.py 補記 ★(\d)", q.get("note") or "")
+        if m and q.get("bType") and isinstance(q.get("no"), int):
+            seen_t = dt.datetime.strptime(time.strftime("%Y-") + m.group(1), "%Y-%m-%d %H:%M")
+            fs.append((seen_t, q["no"], int(q["bType"]), int(m.group(2)), q.get("name")))
+    done = []
+    for k in sorted(todo, key=lambda k: k["time"]):
+        t = dt.datetime.strptime(k["time"], "%Y-%m-%d %H:%M")
+        c = [x for x in pigs if t - dt.timedelta(minutes=5) <= x[0] <= t + dt.timedelta(minutes=1) and x[1] not in used]
+        if c:
+            arr, no, bt = max(c)
+        else:
+            c = sorted((x for x in fs if t < x[0] <= t + dt.timedelta(minutes=75) and x[1] not in used
+                        and (k.get("rare") is None or x[3] == k["rare"])), key=lambda x: x[1])
+            if not c:
+                continue
+            no, bt = c[0][1], c[0][2]
+            k["source"] = "farm_state"
+        b = bd.get(bt)
+        k["no"], k["bType"], k["name"] = no, bt, (b["name"] if b else "?")
+        used.add(no)
+        done.append((k["time"], no, k["name"]))
+        with open(os.path.join(HERE, "logs", "hunt_obs.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(dict(time=k["time"], account=acc, field=k.get("field"), ticket=k.get("ticket"),
+                                    color=k.get("color"), rare=k.get("rare"), bType=bt, name=k["name"], backfill=True),
+                               ensure_ascii=False) + "\n")
+    if done:
+        json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return done
+
+
+def mission_left(acc="blue"):
+    """週任務狩獵還差幾隻(None = 讀不到 / 沒有這個任務)。"""
+    w = load(f"weekly_{acc}.json", {})
+    st = load(f"hunt_state_{acc}.json", {})
+    for m in w.get("missions", []):
+        if "狩獵" in m.get("task", "") and m.get("target"):
+            if m.get("status") in ("已領", "可領", "完成"):
+                return 0
+            since = [k for k in st.get("kept", []) if k.get("time", "") > w.get("updated", "")]
+            if w.get("deadline") and time.strftime("%Y-%m-%d %H:%M") > w["deadline"]:
+                return None                 # 這週已過期(等週一 weekly_missions 讀新的一週)
+            return max(0, int(m["target"]) - int(m.get("progress") or 0) - len(since))
+    return None
+
+
+def runs_today(acc="blue"):
+    """今天自動狩獵次數 {"n": 全部, "NORMAL": k, "SPECIAL": k}。"""
+    r = load(f"hunt_state_{acc}.json", {}).get("auto_runs") or {}
+    if r.get("date") != time.strftime("%Y-%m-%d"):
+        return {"n": 0, "NORMAL": 0, "SPECIAL": 0, "EVENT": 0}
+    return {"n": int(r.get("n", 0)), **{k: int(r.get(k, 0)) for k in ("NORMAL", "SPECIAL", "EVENT")}}
+
+
+def event_option(acc="blue", done=()):
+    """活動狩獵:手上有 EVENT 券、今天還沒用滿、這輪還沒用過 → 狩獵選項;不能用 → None。只賺點數,不算圖鑑。"""
+    st = load(f"hunt_state_{acc}.json", {})
+    n = (st.get("tickets") or {}).get("EVENT")
+    if acc != "blue" or not n or "EVENT" in done or len(done) >= PER_RUN \
+            or runs_today(acc)["EVENT"] >= EVENT_DAILY or int(st.get("event_fail", 0)) >= EVENT_STOP:
+        return None
+    import event_pigs
+    plan = event_pigs.plan(acc)
+    best = plan["colors"][0]
+    return dict(kind="hunt", field=event_pigs.FIELD, ticket=event_pigs.TICKET, btn=event_pigs.BTN, buy=False, plan=plan,
+                p=best["p_new"], new=best["new"], hunt_new=0, life=None,
+                why=f"活動狩獵(免費券,賺點數;每天最多 {EVENT_DAILY} 張):EVENT 券 {n} 張,最好顏色 {best['color']}"
+                    f" 平均淨利約 {best['avg_price']}pt;規則裡的「新圖鑑」= 值得留的活動豬")
+
+
+def event_result(acc="blue", ok=True):
+    """記下活動狩獵成功/失敗;連續失敗 EVENT_STOP 次後 event_option 不再給。回傳連續失敗次數。"""
+    path = os.path.join(HERE, f"hunt_state_{acc}.json")
+    st = load(f"hunt_state_{acc}.json", {})
+    st["event_fail"] = 0 if ok else int(st.get("event_fail", 0)) + 1
+    json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return st["event_fail"]
+
+
+def count_run(acc="blue", btn="NORMAL"):
+    """hourly.py 開跑 hunt_auto 前呼叫:今天次數 +1(失敗也算)。"""
+    path = os.path.join(HERE, f"hunt_state_{acc}.json")
+    st = load(f"hunt_state_{acc}.json", {})
+    r = runs_today(acc)
+    r["n"] += 1
+    r[btn] = r.get(btn, 0) + 1
+    st["auto_runs"] = dict(date=time.strftime("%Y-%m-%d"), **r)
+    json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
+def uncount_run(acc="blue", btn="SPECIAL"):
+    """2026-12-22:開跑後才發現沒有券(hunt_auto 代碼 4)→ 沒真的狩獵,把 count_run 加的那次退回。"""
+    path = os.path.join(HERE, f"hunt_state_{acc}.json")
+    st = load(f"hunt_state_{acc}.json", {})
+    r = runs_today(acc)
+    r["n"], r[btn] = max(0, r["n"] - 1), max(0, r.get(btn, 0) - 1)
+    st["auto_runs"] = dict(date=time.strftime("%Y-%m-%d"), **r)
+    json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
+def owned_now():
+    """小屋在養的品種(farm_state pigs 的 bType);hunt_auto 開跑時會再從記憶體讀一次。
+    2026-12-22:pigs 裡大多是早就離開的豬(93 頭裡 86 頭),把牠們當在養 → 沒收集的品種被誤排除。
+    只算 pen_nos(hourly 每輪記的「現在在小屋/放牧場的 no」)裡的;沒有 pen_nos 才照舊全算。"""
+    st = load("farm_state.json", {})
+    nos = st.get("pen_nos")
+    return sorted({int(p["bType"]) for p in st.get("pigs", [])
+                   if p.get("bType") and (nos is None or p.get("no") in nos)})
+
+
+def options(acc, free_pt=None, done=(), owned=None):
+    """2026-12-16:能用的狩獵選項(給 stock_plan 跟 A/B/C 進貨一起排)。
+    回傳 ([dict(kind="hunt", field, ticket, btn, buy, p, plan, why)], 不能狩獵的原因清單)。
+    p = 用一張券拿到未收集圖鑑的估計機率(hunt_plan.pools 的 score)。"""
+    if acc != "blue":
+        return [], ["只有 BLUE 自動狩獵"]
+    if len(done) >= PER_RUN:
+        return [], [f"這次巡場已狩獵 {len(done)} 次"]
+    import hunt_plan
+    tickets = load(f"hunt_state_{acc}.json", {}).get("tickets") or {}
+    ran = runs_today(acc)
+    out, why = [], []
+    for p in hunt_plan.pools(acc, owned_now() if owned is None else owned):
+        tag = f"{p['field']}{p['ticket']}券"
+        if p["score"] <= 0:
+            why.append(f"{tag}沒有新圖鑑")
+            continue
+        n = tickets.get(p["btn"])
+        buy = False
+        if p["btn"] == "SPECIAL":
+            if ran["SPECIAL"] >= SPECIAL_DAILY:
+                why.append(f"{tag}:稀有券今天已用 {ran['SPECIAL']} 次")
+                continue
+            if n == 0:
+                why.append(f"{tag}:沒有 SPECIAL 券(不買)")
+                continue
+        else:
+            buy = free_pt is not None and free_pt >= NORMAL_PRICE
+            if n == 0 and not buy:
+                why.append(f"{tag}:沒有 NORMAL 券,自由點數 {free_pt} 不夠買")
+                continue
+        out.append(dict(kind="hunt", field=p["field"], ticket=p["ticket"], btn=p["btn"], buy=buy, p=p["score"],
+                        plan=p["plan"], new=p["new"], hunt_new=p["hunt_new"], life=p["life"],
+                        why=f"{tag}:新圖鑑 {p['new']} 種(只能狩獵 {p['hunt_new']}),最好顏色 新圖鑑 {p['p_raw']:.0%}"
+                            f"、加權 {p['best']:.3f}(權重 1/√可用管道數)× 命中 "
+                            f"{hunt_plan.HIT[p['field']]};{p['btn']} {n if n is not None else '?'} 張"
+                            + (",沒券時用 pt 買" if buy and p["btn"] == "NORMAL" else "")))
+    return out, why
+
+
+if __name__ == "__main__":
+    if sys.stdout is not None:
+        sys.stdout.reconfigure(encoding="utf-8")
+    acc = sys.argv[1] if len(sys.argv) > 1 else "blue"
+    free = int(sys.argv[2]) if len(sys.argv) > 2 else None
+    st = load("farm_state.json", {})
+    cap = int((st.get("equipment") or {}).get("小屋上限") or 0)
+    print("今天", runs_today(acc), "| 小屋上限", cap)
+    opts, why = options(acc, free)
+    for o in opts:
+        print(f"  {o['p']:.0%} {o['why']}")
+    print("不能狩獵:", ";".join(why) or "無")
+    print("(跟 A/B/C 進貨一起排:python stock_plan.py blue [自由點數])")
