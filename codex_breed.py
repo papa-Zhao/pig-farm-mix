@@ -288,6 +288,7 @@ def tend(RT):
             out.append(f"廣場出貨 {p['name']} no{p['no']} ({p['sex']})" + (f" +{v}pt" if v else ""))
         if do in ("ship", "drop"):
             st["pigs"].remove(p)
+            rows.pop(p["no"], None)            # 已經不在了,下面配新的時不要再算牠
             for k in ("born", "ship", "pair"):
                 st["fail"].pop(f"{k}{p['no']}", None)
             st["log"].append(f"{breed.stamp()} {do} {tag}:{why}")
