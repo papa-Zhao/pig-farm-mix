@@ -468,48 +468,58 @@ def held_drag(pen, addr, dst, left, steps=8, others=None, rank=0):
     return "ok"
 
 
+def locate(pen, pig):
+    """拖上卡車前用編號重新認一次這頭 → (這頭現在的資料, 別頭的 sprite 位址);已經不在小屋 → None,呼叫端不可以再拖。
+    2026-12-23:12-20 11:08 no204 在出貨途中離開小屋,舊程式找不到 sprite 就從牠【原本的位置】盲拖 3 次到卡車,
+    那裡剛好站著別頭成豬的話會賣錯豬。記憶體偶爾會少讀 → 沒看到要連續 3 次才算不在。
+    原本分得出是哪頭、現在卻和同圖的別頭分不出來(豬走了但資料列還在)→ 也當作沒看到。"""
+    for k in range(3):
+        if k:
+            time.sleep(2)
+        pigs = pen.pigs()[0]
+        for q in pigs:
+            if (q["tex"] == pig["tex"] and q.get("no") == pig.get("no") and q.get("place") in ("0", None)
+                    and (pig.get("ambiguous") or not q.get("ambiguous"))):
+                return q, [o["addr"] for o in pigs if o is not q]
+    return None
+
+
 def ship(pen, pig):
     name = (pig.get("breed") or {}).get("name") or f"pNo{pig['bType']}"
     if not DRY and not wait_truck():
         return ship_failed(name, pig, "等 90 秒卡車還沒回來")
     pt0 = None if DRY else pt_now()
-    addr = pen.addr_of(pig["tex"], (pig["x"], pig["y"]), pig.get("addr"))
-    sprites = pen.sprite_addrs()
-    others = [a for a, _ in sprites]      # 抓取點避開別頭豬用
-    n_before = sum(1 for _, t in sprites if t.startswith(f"pig{pig['tex']:03d}_"))
     for attempt in range(6):
         if attempt == 3:                  # 2026-12-10:前 3 次沒反應(豬可能在睡/動畫中)→ 回小屋等 45 秒再試 3 次
             to_pen()
             time.sleep(45)
-            addr = pen.addr_of(pig["tex"], (pig["x"], pig["y"]), addr)
-        x, y = pen.pos(addr) if addr else (pig["x"], pig["y"])
         if DRY:
-            say(f"[dry] 出貨 {name} no{pig.get('no', '?')} 從 ({x},{y}) 拖到卡車")
+            say(f"[dry] 出貨 {name} no{pig.get('no', '?')} 從 ({pig['x']},{pig['y']}) 拖到卡車")
             return True
+        found = locate(pen, pig)          # 2026-12-23:每次拖之前都確認這頭還在,不在就停,不從舊位置盲拖
+        if found is None:
+            return ship_failed(name, pig, "小屋裡認不到這頭了(可能已離開),沒有拖")
+        me, others = found                # others:抓取點避開別頭豬用
+        addr, x, y = me["addr"], me["x"], me["y"]
+        n_before = sum(1 for _, t in pen.sprite_addrs() if t.startswith(f"pig{pig['tex']:03d}_"))
         ref, grabbed = None, False       # grabbed:拖曳有回報抓到豬,沒抓到的一律不算出貨視窗
         try:
-            if not addr:                  # 讀不到 sprite:只能照舊直接拖
-                C.set_view(False)
-                ref = C.screen()
-                C.adb("shell", "input", "swipe", str(x), str(y), *map(str, TRUCK), "1500")
-                grabbed = True
-            else:
-                # 2026-12-15:左頁的豬先在左頁拖到 PARK_X(右頁也看得到的位置)放下,再切右頁拖上卡車;
-                # 舊的 edge_drag 靠拖到邊緣讓畫面自己捲,判斷時機不穩(no92 拖完畫面還在左頁)
-                if pen.pos(addr)[0] < C.EDGE:
-                    r = held_drag(pen, addr, (PARK_X, max(700, min(1150, pen.pos(addr)[1]))), True,
-                                  others=others, rank=attempt)
-                    time.sleep(1)
-                    # 2026-12-17:14:48 no? 左頁 followed=True 豬也確實到了 350,卻因為放開後畫面自己捲回右頁被判 miss
-                    # → 只要豬真的過了左緣就算成功,不再看放開後有沒有捲動
-                    if r not in ("ok", "scroll") or pen.pos(addr)[0] < C.EDGE:
-                        raise RuntimeError(f"左頁的豬移不到右邊({r})")
-                C.set_view(False)
-                ref = C.screen()
-                r = held_drag(pen, addr, TRUCK, False, others=others, rank=attempt)
-                if r != "ok":
-                    raise RuntimeError(f"沒抓到豬({r})")
-                grabbed = True
+            # 2026-12-15:左頁的豬先在左頁拖到 PARK_X(右頁也看得到的位置)放下,再切右頁拖上卡車;
+            # 舊的 edge_drag 靠拖到邊緣讓畫面自己捲,判斷時機不穩(no92 拖完畫面還在左頁)
+            if pen.pos(addr)[0] < C.EDGE:
+                r = held_drag(pen, addr, (PARK_X, max(700, min(1150, pen.pos(addr)[1]))), True,
+                              others=others, rank=attempt)
+                time.sleep(1)
+                # 2026-12-17:14:48 no? 左頁 followed=True 豬也確實到了 350,卻因為放開後畫面自己捲回右頁被判 miss
+                # → 只要豬真的過了左緣就算成功,不再看放開後有沒有捲動
+                if r not in ("ok", "scroll") or pen.pos(addr)[0] < C.EDGE:
+                    raise RuntimeError(f"左頁的豬移不到右邊({r})")
+            C.set_view(False)
+            ref = C.screen()
+            r = held_drag(pen, addr, TRUCK, False, others=others, rank=attempt)
+            if r != "ok":
+                raise RuntimeError(f"沒抓到豬({r})")
+            grabbed = True
         except Exception as e:            # noqa: BLE001
             say(f"拖曳出錯:{e}")
             if ref is None:

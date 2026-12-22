@@ -146,10 +146,12 @@ def move(pen, q, probe=False):
     if not RT.wait_truck():
         print("卡車等不到")
         return 1
-    addr = pen.addr_of(q["tex"], (q["x"], q["y"]), q.get("addr"))
-    n_before = sum(1 for _, t in pen.sprite_addrs() if t.startswith(f"pig{q['tex']:03d}_"))
     for attempt in range(6):
-        x, y = pen.pos(addr) if addr else (q["x"], q["y"])
+        found = RT.locate(pen, q)       # 2026-12-23:每次拖之前確認這頭還在,不在就停,不從舊位置盲拖(會拖到別頭)
+        if found is None:
+            print(f"no{q['no']} 已經不在小屋 → 沒有拖")
+            return 1
+        x, y = pen.pos(found[0]["addr"])
         if x < C.EDGE:
             ref = RT.edge_drag(x, y)
         else:
