@@ -28,6 +28,7 @@ STATE = os.path.join(HERE, "breed_state.json")
 PAIR_SHOT = os.path.join(HERE, "captures", "breed_pair.png")      # 放開公豬後的畫面(「要讓這兩頭配種嗎?」)
 DONE_SHOT = os.path.join(HERE, "captures", "breed_done.png")      # 按「好」之後的畫面
 MATE_Y = 740                # sprite y 小於這個 = 在上面那一排配種中
+RENT_SHOT = os.path.join(HERE, "captures", "breed_rent.png")      # 接受租借取消不掉時的畫面
 BORN_SHOT = os.path.join(HERE, "captures", "breed_born.png")      # 小豬誕生 / 等待進貨清單
 ASK_YES = (629, 1147)       # 配種視窗的「好」(右上 X 在 808,369);2026-12-22 實測
 GRABS = [(15, 20), (0, 30), (35, 25), (0, 55), (-20, 25)]         # 抓豬的位置,一次沒抓到就換下一個
@@ -349,31 +350,52 @@ class Plaza:
         return None
 
     def no_rent(self, no):
-        """「雄豬管理」把這頭公豬的「接受外部租借」取消(不然可能先被別的玩家租走,租過就不能配)。2026-12-22 實測可用。"""
+        """「雄豬管理」把這頭公豬的「接受外部租借」取消(不然可能先被別的玩家租走,租過就不能配)。
+        2026-12-23:02:51 沒取消成(當時沒存截圖;多半是臨時跳出的通知吃掉第一下)→ 每一步先認出畫面才按,最多重來 3 次。"""
         C = self.C
-        def ticked(img):
-            b = img[830:885, 225:280].astype(int)
-            return int(((b[:, :, 2] > 180) & (b[:, :, 1] < 90)).sum()) > 60
-        males = [k for k, r in self.rows().items() if r.get("place") == "2" and r.get("sex") == "0"]
-        for i in range(min(len(males), 4)):
-            before = {k: r.get("isRental") for k, r in self.rows().items()}
-            if before.get(no) != "1":
+        rent = lambda: (self.rows().get(no) or {}).get("isRental")
+        ticked = lambda b: int(((b[:, :, 2] > 180) & (b[:, :, 1] < 90)).sum()) > 60
+        box = lambda img: img[830:885, 225:280].astype(int)
+        listed = lambda img: on_screen(C, img, "boar_list.png", (280, 310, 620, 430))
+        opened = lambda img: on_screen(C, img, "boar_rent.png", (330, 790, 590, 920))
+        for t in range(3):
+            if rent() != "1":
                 break
+            if t:
+                C.goto_tab("plaza")               # 順便關掉擋住的通知
             C.tap(730, 1375)
             time.sleep(1.6)
-            row = (450, 660 + 140 * i)
-            C.tap(*row)
-            time.sleep(1.6)
-            tick = ticked(C.screen())
-            self.rent_ok(tick)
-            if tick and (self.rows().get(no) or {}).get("isRental") == "1":     # 按到別頭 → 改回來
-                C.tap(*row)
+            for i in range(4):
+                img, y = C.screen(), 660 + 141 * i
+                if not listed(img) or img[y + 40, 500, 0] > 120:      # 清單沒開 / 沒有這一列(有豬的列是金黃色)
+                    break
+                C.tap(450, y)
                 time.sleep(1.6)
-                self.rent_ok(True)
-            C.tap(745, 365)                       # 雄豬管理的 X
-            time.sleep(1.2)
+                img = C.screen()
+                if not opened(img):
+                    break
+                tick = ticked(box(img))
+                self.rent_ok(tick)
+                if not tick:
+                    continue
+                if rent() != "1":
+                    break
+                time.sleep(2)                     # 記憶體可能慢一點才更新
+                if rent() != "1":
+                    break
+                C.tap(450, y)                     # 按到別頭 → 改回來
+                time.sleep(1.6)
+                img = C.screen()
+                if opened(img):
+                    self.rent_ok(not ticked(box(img)))
+            img = C.screen()
+            if rent() == "1":
+                C.imwrite(RENT_SHOT, img)
+            if listed(img):
+                C.tap(745, 365)                   # 雄豬管理的 X
+                time.sleep(1.2)
             C.goto_tab("plaza")
-        return (self.rows().get(no) or {}).get("isRental") == "0"
+        return rent() == "0"
 
     def rent_ok(self, toggle):
         """公豬資料視窗:要改就先按打勾格,再按 OK。"""
@@ -507,8 +529,16 @@ def tend(RT, act=True):
     rows = pz.look()
     if act:
         for p in waiting(st, "♂"):
-            if (rows.get(p["no"]) or {}).get("isRental") == "1" and not pz.no_rent(p["no"]):
-                out.append(f"自動配種:{p['name']} no{p['no']} ♂ 還沒取消接受租借,下次再試")
+            if (rows.get(p["no"]) or {}).get("isRental") == "1":
+                if pz.no_rent(p["no"]):
+                    p.pop("rent_fail", None)
+                    st["log"].append(f"{stamp()} {p['name']} no{p['no']} ♂ 已取消接受租借")
+                    continue
+                p["rent_fail"] = p.get("rent_fail", 0) + 1
+                x = f"{p['name']} no{p['no']} ♂ 取消接受租借沒成功(第 {p['rent_fail']} 次)"
+                out.append(f"自動配種:{x},下次再試")
+                if p["rent_fail"] % FAIL_AI == 0:
+                    out.append(f"需要AI:{x},看 {RENT_SHOT}(breed.py)")
         for p in [p for p in st["pigs"] if p.get("paired") and p["sex"] == "♀" and minutes(p["paired"]) > birth_min(p)
                   and (rows.get(p["no"]) or {}).get("isPair") == "1"]:
             r = pz.deliver(p["no"])
