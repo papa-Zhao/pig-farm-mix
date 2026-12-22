@@ -79,6 +79,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `cleaner_status.py`
 
 **一次性的分析和校正工具(巡場用不到)**
+- 分析用的 12-07~12-09 狩獵紀錄(`debug/throws.jsonl`、`logs/watch*.pkl`、`logs/run*`)2026-12-23 已清掉,要用得先重新錄
 - `analyze_throws.py`、`breakdown.py`、`err_zone.py`、`level_stats.py`、`miss_grid.py`、`streak_stats.py`
 - `sim_forced.py`、`sim_multi.py`、`sim_predict.py`
 - `memscan.py`、`mumu_calib.py`、`mumu_calib2.py`、`mumu_diag.py`、`mumu_dump.py`、`mumu_fit.py`、`mumu_node.py`、`mumu_nodecheck.py`、`mumu_pigs.py`、`mumu_scan.py`、`mumu_test_touch.py`、`mumu_track.py`、`mumu_vptr.py`
