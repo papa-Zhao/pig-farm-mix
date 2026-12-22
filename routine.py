@@ -481,6 +481,14 @@ def locate(pen, pig):
             if (q["tex"] == pig["tex"] and q.get("no") == pig.get("no") and q.get("place") in ("0", None)
                     and (pig.get("ambiguous") or not q.get("ambiguous"))):
                 return q, [o["addr"] for o in pigs if o is not q]
+        # 2026-12-23 05:40 賺錢號 no215:剛長成時只讀到小豬那份舊資料,編號對不上,明明在小屋卻被當成離開。
+        # → 小屋的資料裡這個品種只有牠、畫面上這種成豬也只有一頭,那就是牠。
+        same = [q for q in pigs if q["tex"] == pig["tex"]]
+        if len(same) == 1 and pig["tex"] == pig.get("bType"):
+            kin = [n for n, r in M.rows(pen.p, pen.regs).items() if r["bType"] == str(pig["tex"])
+                   and r.get("isAlive") in ("1", None) and r.get("place") in ("0", None)]
+            if kin == [pig.get("no")]:
+                return same[0], [o["addr"] for o in pigs if o is not same[0]]
     return None
 
 

@@ -179,6 +179,13 @@ def _age(r):
     return (r["lastEat"] or "", len((r["food"] or "").split()), r.get("placeIn") or "", r.get("isExer") == "1")
 
 
+def _newer(a, b):
+    """同一頭的兩份副本,a 比 b 新?進食紀錄一樣時,已長成(nType == bType)的比較新,長成後不會變回小豬。
+    2026-12-23 05:40 賺錢號 no215:剛長成,小豬(710)和長成(55)兩份並存,讀到舊的就對不上畫面、整頭從清單消失。"""
+    grown = lambda r: r["nType"] == r["bType"]
+    return (_age(a), grown(a)) > (_age(b), grown(b))
+
+
 def rows(p, regs):
     """pig_data 列(只取本帳號:no < 1000000)。同一頭有多份副本時取 lastEat 最新、紀錄最長的。
     2026-12-11:記憶體裡留有舊副本,掃描時遊戲剛好改寫資料就可能只掃到舊的(拉丁豬餵 12 次讀成 1 次),
@@ -199,7 +206,7 @@ def rows(p, regs):
             if not FOOD_RE.fullmatch(r["food"] or ""):
                 continue
             k = int(r["no"])
-            if k not in best or _age(r) > _age(best[k]):
+            if k not in best or _newer(r, best[k]):
                 best[k] = r
     for k, r in best.items():
         if k in _seen and _age(r) < _seen[k][0]:
