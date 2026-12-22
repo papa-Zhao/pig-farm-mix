@@ -456,7 +456,7 @@ def main():
     C.subprocess.run([C.ADB, "connect", C.DEVICE], capture_output=True, timeout=20)
     tpl_get_path = os.path.join(C.TPL, "btn_get.png")
     if not os.path.exists(tpl_get_path):
-        print("需要AI:缺「獲得」樣板 templates\\btn_get.png(要重教:python backup\\missions_old_20261214\\missions.py --learn X Y 後把樣板留著)")
+        print("需要AI:缺「獲得」樣板 templates\\btn_get.png(從版控還原:git restore templates/btn_get.png)")
         return 1
     tpl_get = C.imread(tpl_get_path)
     if a.close:

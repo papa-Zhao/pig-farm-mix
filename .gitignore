@@ -3,9 +3,8 @@ __pycache__/
 logs/
 captures/
 debug/
-report/
 codex_img/
-# 改程式前的手動備份(2026-12-23 起改用 git,舊的只留在本機)
+# 手動備份已改用 git;萬一又建了這個資料夾,也不要上傳
 backup/
 
 # ===== 暫存 =====
@@ -41,6 +40,4 @@ backup/
 /account_state.md
 /farm_history.md
 /money_history.md
-/report_page.html
 /report_pending_*.html
-/圖鑑網站/old-index.html

@@ -23,7 +23,11 @@
 | 養豬場 賺錢號 週任務 | 每天 21:10、週一 08:10 | `pythonw weekly_missions.py money` |
 | pig-sweeper-blue / money | 每 5 分鐘 | `pythonw sweeper.py [money]` |
 
-另外,Claude 桌面版的排程任務 `pig-farm-ai-checkin` 每天約 08:15 出一份日報(它的說明檔在 `~/.claude/scheduled-tasks/`,不在這裡)。
+另外,Claude 桌面版的排程任務 `pig-farm-ai-checkin` 每天約 08:15 出一份日報。說明檔的副本在 [scheduled-tasks/pig-farm-ai-checkin/SKILL.md](scheduled-tasks/pig-farm-ai-checkin/SKILL.md);實際執行的是 `~/.claude/scheduled-tasks/pig-farm-ai-checkin/SKILL.md`,改那份之後要複製過來再提交:
+
+```powershell
+Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md" scheduled-tasks\pig-farm-ai-checkin\
+```
 
 ## 文件
 
@@ -93,7 +97,7 @@
 
 ## 不在版控裡的東西
 
-執行狀態(`farm_state.json`、`pending_*.json`、`codex_blue.json` 等)、巡場歷史、`logs/`、`captures/`、`debug/`、`codex_img/`、`backup/` 都只留在本機,清單見 [.gitignore](.gitignore)。根目錄新增的 `.json` 預設會被忽略,設定或資料類的要自己在 `.gitignore` 放行。
+執行狀態(`farm_state.json`、`pending_*.json`、`codex_blue.json` 等)、巡場歷史、`logs/`、`captures/`、`debug/`、`codex_img/` 都只留在本機,清單見 [.gitignore](.gitignore)。根目錄新增的 `.json` 預設會被忽略,設定或資料類的要自己在 `.gitignore` 放行。
 
 `local_ids.json` 也只留在本機,格式是 `{"site_user": "圖鑑網站的使用者 ID"}`,`codex_web_sync.py` 會讀。這個 repo 是公開的,帳號 ID、內網 IP、密碼一類的東西都放在被忽略的檔案裡,不要寫進程式或文件。
 
