@@ -283,7 +283,7 @@ def state():
             b = bd.get(item["bType"])
             if not b:
                 import event_pigs
-                if item["bType"] >= event_pigs.UNKNOWN_FROM:
+                if bd and item["bType"] > 0 and event_pigs.is_event(item["bType"]):   # bd 空的 = 品種表讀不到,不能亂猜
                     b = event_pigs.unknown(item["bType"])
             if b:
                 arr = local(r["arrival"])

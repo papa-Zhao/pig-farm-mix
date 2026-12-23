@@ -53,8 +53,8 @@ Entry formats: something happened `<article class="r"><h2>MM/DD HH:MM 巡場<spa
 - 中國雜種豬 #141(公豬借不到):廣場有中國品種 ♀(金華、無法違抗重力、大花白、海南、內江、西藏、榮昌、桃園)在等時,小屋長成另一種中國品種的 ♂ 會放進廣場,同一輪收尾由 codex_breed.py 直接配,不花租金。廣場沒有這種 ♀ 時 ♂ 照常出貨。
 
 ## 2026-12-23 新活動豬(兩帳號,event_new.py)
-- 編號 1000 以上、攻略資料沒有的豬:每個編號每帳號寫一次需要AI「新活動豬 #N」叫醒 AI 上攻略站查;還沒查到前只餵免費雜糧最多 4 次、長成照常出貨。查到存進 event_pigs_web.json,下一輪就照攻略。
-- 出貨後由日報(步驟 2b)從遊戲的 Event 圖鑑讀資料、裁圖、登上圖鑑網站。攻略站沒收錄的每天日報再查。待辦看 `python event_new.py`。
+- 圖鑑 1-6 卷和活動豬資料都沒有的豬(不分編號大小):每個編號每帳號寫一次需要AI「新活動豬 #N」叫醒 AI 上攻略站查;還沒查到前只餵免費雜糧最多 4 次、長成照常出貨。查到存進 event_pigs_web.json,下一輪就照攻略。
+- 任何豬出貨時,圖鑑網站還沒有牠就登記(使用者 2026-12-23:都要加進圖鑑頁);由日報(步驟 2b)從遊戲的 Event 圖鑑讀資料、裁圖、登上圖鑑網站。攻略站沒收錄的每天日報再查。待辦看 `python event_new.py`。
 
 ## 帳號狀態(2026-12-14 起)
 要給進貨等級/保留點數/設備/配種/圖鑑建議前,先讀 account_state.md(兩帳號場主資訊、週任務、已收錄/未收錄品種;`python account_state.py` 重新產生,圖鑑用 `python codex_scan.py blue|money` 重掃。codex_scan.py 自己建/刪 lock,**不要先建 lock**(有新鮮 lock 它會直接略過);結束代碼 1 = 被占用、2 = 不在豬豬小屋、3 = 掃到的比上次少很多(沒覆蓋,看 codex_*_bad.json)。場主資訊用 `python rank_info.py [money]`,它會印 OCR_SET=… 給 account_state.py set 用(對照截圖確認、補上讀不到的欄位)。

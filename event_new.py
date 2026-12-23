@@ -16,6 +16,7 @@ r"""新活動豬(攻略資料沒有的編號)從抓到到登上圖鑑網站的�
 import atexit, difflib, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SHIPPED = os.path.join(HERE, "event_shipped.json")      # 每帳號出貨過的活動豬 {"blue": [pNo], "money": [pNo]}
 STATE = os.path.join(HERE, "event_new.json")
 WEB = os.path.join(HERE, "event_pigs_web.json")
 SITE_HTML = os.path.join(HERE, "圖鑑網站", "index.html")
@@ -73,11 +74,16 @@ def mark_asked(why, acct):
 
 
 def on_page(pno):
-    return f'"no":{int(pno)}}}' in open(SITE_HTML, encoding="utf-8").read()
+    t = open(SITE_HTML, encoding="utf-8").read()
+    return f'"no":{int(pno)}}}' in t or f"[{int(pno)},'" in t          # 後者 = 隱藏中間豬 800~805(網頁程式自己加的)
 
 
 def shipped(pno, acct):
-    """活動豬出貨了。登記過的、或圖鑑網站還沒有這隻(抓到之前攻略就查到了)才要記。"""
+    """圖鑑 1-6 卷以外的豬出貨了:記下來讓網站勾「已收集」;圖鑑網站還沒有這隻(不管攻略有沒有)→ 登記,由日報加上去。"""
+    done = _load(SHIPPED, {})
+    if int(pno) not in done.setdefault(acct, []):
+        done[acct].append(int(pno))
+        _save(SHIPPED, done)
     st, n = state(), str(int(pno))
     if n not in st and on_page(pno):
         return
@@ -460,9 +466,8 @@ def cmd_paged(nos):
 
 
 def collected(acct):
-    """codex_web_sync 用:已登上網站、這個帳號出貨過的新活動豬 [(pNo, 網站名稱)]。"""
-    a = "blue" if acct == "ai" else "money"
-    return [(int(n), e["page_name"]) for n, e in state().items() if e.get("page") and e.get("acct", {}).get(a, {}).get("shipped")]
+    """codex_web_sync 用:這個帳號出貨過、網站上已經有的活動豬 [(pNo, None)](名稱由編號對)。"""
+    return [(n, None) for n in _load(SHIPPED, {}).get("blue" if acct == "ai" else "money", []) if on_page(n)]
 
 
 def main():

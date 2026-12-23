@@ -51,12 +51,15 @@ def rows():
     return out
 
 
-UNKNOWN_FROM = 1000       # pig_about.json 的編號都小於這個;1000 以上只有活動豬
 UNKNOWN_MEALS = 4         # 沒資料的活動豬最多餵幾次(只餵免費雜糧;活動豬表裡 ★3 最多要 4 次)
 
 
 def is_event(pno):
-    return int(pno) >= UNKNOWN_FROM or any(r["pNo"] == int(pno) for r in rows())
+    """不在 pig_about.json(圖鑑 1-6 卷)的都當活動豬:2026-12-23 起不分編號大小(舊活動豬有 3 位數的)。"""
+    if "about" not in _cache:
+        d = json.load(open(os.path.join(HERE, "pig_about.json"), encoding="utf-8-sig"))
+        _cache["about"] = {int(r[d["cols"].index("pNo")]) for r in d["pigs"]}
+    return int(pno) not in _cache["about"]
 
 
 def unknown(pno):
