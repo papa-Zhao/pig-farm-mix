@@ -43,7 +43,7 @@ TPL_TRUCK = None                        # templates\truck.png:小屋右上的卡
 RETRY = os.path.join(HERE, "ship_retry_ai.json" if IS_BLUE else "ship_retry_money.json")
 RETRY_AI = 3                            # 同一頭連續幾次巡場出貨失敗才交給 AI
 FEED_AI = 3                             # 同一頭連續幾輪餵不到(蓋住/沒人吃)才交給 AI(2026-12-15)
-SLEEP_WAIT = 60                         # 有豬在睡:其他豬餵完後等這麼久(秒)再看一次,只等一次
+WAKE_MAX = 3                            # 有豬在睡/飼料被蓋住:切頁叫醒(wake_pen),一頭或一輪最多切幾次
 PLAZA_AI = 2                           # 同一頭放進廣場連續失敗幾次才交給 AI(第 3 次失敗後改出貨)
 
 LAST_GAIN = None                       # 最近一次出貨賺到的 pt(ship() 寫,feed10 對帳用)
@@ -827,10 +827,10 @@ def snatchers(pigs, food):
 
 
 def soon_hungry(pigs, budget):
-    """剩下的等待秒數(budget)內會餓的豬裡,最快那頭還要幾秒;沒有 → 0。在睡的不等(醒來時間不知道)。"""
+    """剩下的等待秒數(budget)內會餓的豬裡,最快那頭還要幾秒;沒有 → 0。在睡的也等(餓了可以切頁叫醒)。"""
     left = []
     for q in pigs:
-        if q["shippable"] or q["can_eat"] or q.get("asleep") or q.get("minSinceEat") is None or not pick_food(q):
+        if q["shippable"] or q["can_eat"] or q.get("minSinceEat") is None or not pick_food(q):
             continue
         s = (q["breed"]["interval_min"] - q["minSinceEat"]) * 60 + 5     # +5:minSinceEat 只到小數 1 位
         if s <= budget:
@@ -918,6 +918,15 @@ def covered(pt, bodies):
     return any(BODY[0] < pt[0] - bx < BODY[1] and BODY[2] < pt[1] - by < BODY[3] for bx, by in bodies)
 
 
+def wake_pen():
+    """切到圖鑑再切回小屋(約 8 秒)→ 成功 True。2026-12-24 實測:小屋重新載入後,原本在睡的豬 6/6 都醒了,
+    豬的位置重新分布(壓在飼料上的會離開),地上的飼料回到落點 (450,809)。之後 sprite、飼料、圖層的記憶體位址全部換新,要重讀。"""
+    if FEEDING_RANCH:                     # 放牧場裡不切
+        return False
+    C.goto_tab("codex")
+    return bool(to_pen())
+
+
 def feed(pen, pig, food, group):
     """回傳 "ok"(目標/同圖那組吃到)、"stolen"(別頭吃掉了)、"none"(整欄都沒人吃,飼料多半還在地上)、"fail"、
     "asleep"(在睡,沒買飼料)。
@@ -961,7 +970,45 @@ def feed(pen, pig, food, group):
     mp = C.mumu_poop
     layer = (struct.unpack("<Q", read(pen.p, addr + mp.PARENT_OFF, 8))[0] & mp._PTR) if addr else mp.pen_layer(pen.p)
     other_addrs = [a for a, _ in pen.sprite_addrs() if a != addr]
-    for attempt in range(6):
+    wakes, weights = 0, {}
+
+    def ate(watch=None):
+        """有豬吃到了 → "ok"(目標/同圖那組)或 "stolen"(別頭);還沒 → None。"""
+        now = pen.meals_all()
+        eaters = sorted(n for n, c in now.items() if c > before.get(n, 0))
+        if not eaters:
+            return None
+        if watch:
+            row = pen.row(eaters[0])
+            watch.save(eaters[0], food, weights.get(eaters[0]), row and row.get("weight"))
+        cost = f"(-{PRICE[food]}pt)" if PRICE[food] else ""
+        if any(n in group for n in eaters):   # 同圖的豬分不出是哪頭 → 那組有人吃到就算
+            say(f"餵 {tag}{cost}")
+            soft_retry.bump(f"feed:{pig['no']}", reset=True)
+            return "ok"
+        say(f"餵 {tag}{cost}:被 " + "、".join(f"no{n}" for n in eaters) + " 吃掉了")
+        return "stolen"
+
+    def rewake():
+        """切頁叫醒/散開豬,重新認出這頭豬和地上的飼料;不能切、認不出來 → False。"""
+        nonlocal addr, layer, other_addrs, mine, spot, had, wakes
+        if FEEDING_RANCH or not pig.get("linked") or wakes >= WAKE_MAX:
+            return False
+        wakes += 1
+        if not wake_pen():
+            return False
+        addr = next((q.get("addr") for q in pen.pigs()[0] if q.get("no") == pig["no"] and q.get("linked")), None)
+        if not addr:
+            return False
+        layer = struct.unpack("<Q", read(pen.p, addr + mp.PARENT_OFF, 8))[0] & mp._PTR
+        other_addrs = [a for a, _ in pen.sprite_addrs() if a != addr]
+        ground = foods_on_ground(pen, addr)
+        near = [f for f, (fx, fy) in ground.items() if abs(fx - FOOD_DROP[0]) + abs(fy - FOOD_DROP[1]) < 60]
+        mine = (near or list(ground) or [None])[0]     # 飼料會回到落點;疊在一起的分不出來,拖到哪份都一樣
+        had, spot = set(ground) - {mine}, None
+        return True
+
+    for attempt in range(6 + WAKE_MAX):
         x, y = pen.pos(addr) if addr else (pig["x"], pig["y"])   # 每次重讀記憶體的最新座標
         # 2026-12-11:一律從飼料「實際位置」拖。豬蓋在飼料上時拖到的是豬,以前假設飼料到了目的地,之後都從空地拖。
         if mine is not None and struct.unpack("<Q", read(pen.p, mine + mp.PARENT_OFF, 8))[0] & mp._PTR != layer:
@@ -973,12 +1020,18 @@ def feed(pen, pig, food, group):
         elif attempt == 0:
             pos = (FOOD_DROP[0] - C.set_view(x < C.EDGE, layer), FOOD_DROP[1])
         else:
-            break                         # 地上找不到新飼料(被吃掉或讀不到)→ 不亂拖空地
+            r = ate()                     # 地上找不到新飼料(被吃掉或讀不到)→ 不亂拖空地
+            if r:
+                return r
+            break
+        # 2026-12-24:買了飼料牠才睡著 → 切頁叫醒再拖
+        if pig.get("linked") and pen.asleep(addr) and rewake():
+            continue
         stuck = stuck + 1 if spot and abs(pos[0] - spot[0]) + abs(pos[1] - spot[1]) < 8 else 0
         spot = pos
         # x, pos = 右頁座標。切到豬那一頁;飼料不在那一頁時先在飼料那頁拖到兩頁重疊區,下一輪再拖過去。
         shift = C.set_view(x < C.EDGE, layer)
-        if not 0 <= pos[0] + shift <= 900:
+        if not 40 <= pos[0] + shift <= 860:  # 太靠螢幕邊緣也抓不到(切頁後飼料回到落點 x=450,左頁看剛好在 900)
             shift = C.set_view(not x < C.EDGE, layer)
         # 2026-12-15:抓飼料堆上「沒有被豬身體蓋住」的那一點(豬的 sprite 畫在飼料上面,按到的會是豬)。
         # 全部都被蓋住 → 醒著的豬會走開,等幾秒再抓;還是蓋住才照舊輪流換點。
@@ -987,7 +1040,7 @@ def feed(pen, pig, food, group):
         except Exception:                 # noqa: BLE001
             bodies = []
         free = [g for g in GRABS if not covered((pos[0] + g[0], pos[1] + g[1]), bodies)]
-        if not free and mine is not None and attempt < 5:
+        if not free and mine is not None:
             time.sleep(COVER_WAIT)
             try:
                 pos = pen.pos(mine)
@@ -995,6 +1048,8 @@ def feed(pen, pig, food, group):
             except Exception:             # noqa: BLE001
                 pass
             free = [g for g in GRABS if not covered((pos[0] + g[0], pos[1] + g[1]), bodies)]
+            if not free and rewake():  # 2026-12-24:還是蓋住(多半壓著睡著了)→ 切頁讓豬換位置
+                continue
         grab = free[0] if free else GRABS[stuck % len(GRABS)]   # 沒動就換飼料堆的其他位置抓
         src = (round(pos[0] + shift + grab[0]), pos[1] + grab[1])
         # 放在遠離其他「醒著」的豬那一側,減少被搶食(2026-12-15:原本只看最近一頭、固定偏 40px)。
@@ -1019,21 +1074,14 @@ def feed(pen, pig, food, group):
         watch = bubble_log.Watch(C.screen)    # 2026-12-16:截泡泡圖對照增重級距
         for _ in range(4):
             time.sleep(2)
-            now = pen.meals_all()
-            eaters = sorted(n for n, c in now.items() if c > before.get(n, 0))
-            if not eaters:
-                continue
-            row = pen.row(eaters[0])
-            watch.save(eaters[0], food, weights.get(eaters[0]), row and row.get("weight"))
-            cost = f"(-{PRICE[food]}pt)" if PRICE[food] else ""
-            if any(n in group for n in eaters):   # 同圖的豬分不出是哪頭 → 那組有人吃到就算
-                say(f"餵 {tag}{cost}")
-                soft_retry.bump(f"feed:{pig['no']}", reset=True)
-                return "ok"
-            say(f"餵 {tag}{cost}:被 " + "、".join(f"no{n}" for n in eaters) + " 吃掉了")
-            return "stolen"
+            r = ate(watch)
+            if r:
+                return r
         watch.stop()
-    why ="飼料被豬蓋住拖不動" if stuck >= 2 else "飼料拖到牠旁邊但整欄都沒有豬吃(多半在睡)"
+    r = ate()
+    if r:
+        return r
+    why = "飼料被豬蓋住拖不動" if stuck >= 2 else "飼料拖到牠旁邊但整欄都沒有豬吃(多半在睡)"
     # 2026-12-15:下一輪幾乎都餵得到 → 連續 FEED_AI 輪(4 小時內)都失敗才叫醒 AI
     n = soft_retry.bump(f"feed:{pig['no']}")
     if n >= FEED_AI:
@@ -1224,7 +1272,7 @@ def _main():
         # 2026-12-10 改:每餵一頭就重讀記憶體(被搶吃的豬已經飽了就不再買);
         # 順序 = 飼料價格低 → 高(使用者 2026-12-10),同價先餵不挑食的(吃飽後不會搶挑食豬的飼料)。
         tries, skipped = {}, set()
-        sleepers, waited = {}, False       # 2026-12-15:在睡的豬先跳過,其他餵完等一下再看醒了沒
+        sleepers, wakes = {}, 0            # 在睡的豬先跳過,其他餵完再切頁叫醒(2026-12-24,以前是等 60 秒)
         guard_wait = 0                     # 2026-12-22:等會搶吃的豬變餓,已等幾次(每次 30 秒)
         hungry_waited = 0                  # 2026-12-22:等快餓的豬,已等幾秒(上限 HUNGRY_WAIT)
         while True:
@@ -1255,15 +1303,19 @@ def _main():
                                                 HUNGRY_WAIT - hungry_waited)
                 if nap:
                     hungry_waited += nap
-                    waited = waited or hungry_waited >= SLEEP_WAIT     # 在睡的也已經等過了,不再另外等
                     time.sleep(nap)
                     continue
-                if sleepers and not waited and not DRY:
-                    waited = True                  # 只等一次,不拖長巡場
-                    time.sleep(SLEEP_WAIT)
+                if sleepers and wakes < WAKE_MAX and not DRY:
+                    wakes += 1
+                    if not wake_pen():
+                        ai(f"切頁叫醒豬後回不到小屋 → 看 {SHOT}")
+                        return 2
+                    sleepers.clear()               # 迴圈開頭重讀,還在睡的會再列進來
                     continue
                 for no, q in sleepers.items():
-                    say(f"餵食延後 {q['breed']['name']} no{no}:睡覺中,沒買飼料(下次自動巡場再餵)")
+                    if tries.get(no, 0) >= 99:
+                        continue
+                    say(f"餵食延後 {q['breed']['name']} no{no}:睡覺中,切頁 {wakes} 次還在睡,沒買飼料(下次自動巡場再餵)")
                 break
             _, _, no, q, food = min(todo, key=lambda t: t[:3])
             if not auto_ok(q, "feed"):
