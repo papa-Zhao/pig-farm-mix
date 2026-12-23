@@ -274,6 +274,8 @@ def note_codex_pending(pno):
     try:
         import event_pigs
         if event_pigs.is_event(pno):          # 2026-12-22:活動豬不在圖鑑 1-6 卷,不用裁圖
+            import event_new
+            event_new.shipped(pno, "blue" if IS_BLUE else "money")     # 新活動豬:日報去 Event 圖鑑裁圖、登上網站
             return
     except Exception:                         # noqa: BLE001
         pass
@@ -284,6 +286,16 @@ def note_codex_pending(pno):
         cur = []
     if pno not in cur:
         json.dump(cur + [pno], open(path, "w", encoding="utf-8"))
+
+
+def new_event_pig(q):
+    """2026-12-23(使用者要求):攻略資料沒有的新活動豬 → 每個編號每帳號叫醒 AI 查一次(之後由日報每天查)。"""
+    try:
+        import event_new
+        if event_new.seen(q["bType"], "blue" if IS_BLUE else "money", q.get("nType")):
+            ai(f"{event_new.WHY}{q['bType']} no{q['no']}:攻略資料沒有這隻,上 pigfarmmix.net 查(已先用預設值養)")
+    except Exception as e:                    # noqa: BLE001  登記失敗不影響巡場
+        say(f"新活動豬登記失敗:{str(e)[:80]}")
 
 
 def truck_here(img):
@@ -1116,6 +1128,8 @@ def _main():
             ai(f"no{q['no']} bType{q['bType']} 不在 pig_about.json")
         else:
             groups.setdefault(q["tex"], []).append(q)
+            if q["breed"].get("unknown") and not DRY:
+                new_event_pig(q)                   # 照樣用預設值餵/出貨,只是多叫 AI 去查資料
     known = [q for g in groups.values() for q in g]
     nonpicky = lambda q: q["breed"]["likes"] == ["不挑食"]
 

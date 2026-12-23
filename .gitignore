@@ -30,6 +30,7 @@ backup/
 !/game_guard.json
 # 資料(品種、配種、畫面座標、狩獵命中率)
 !/pig_about.json
+!/event_pigs_web.json
 !/breed_tree.json
 !/farm_ui.json
 !/money_ui.json

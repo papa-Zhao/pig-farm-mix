@@ -58,6 +58,11 @@ def collected(acct):
     if acct == "ai":
         for p in J("farm_state.json", {}).get("codex_img", []) + J("codex_pending.json", []):
             out.setdefault(int(p), pname.get(int(p)))
+    try:                                    # 2026-12-23:新活動豬登上網站後,也勾這個帳號「已收集」
+        import event_new
+        out.update(event_new.collected(acct))
+    except Exception as e:                  # noqa: BLE001
+        print(f"新活動豬清單讀不到:{e}")
     return sorted(out.items())
 
 

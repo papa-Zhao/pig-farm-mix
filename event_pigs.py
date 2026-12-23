@@ -41,6 +41,12 @@ def rows():
                         eatable_time=2 if rare >= 5 else 1, isExer=1 if c[6] == "必須放牧" else 0,
                         lifespan=float(c[7]), no_young="", list="0 0 0", price=int(c[9]), rank="", color=c[2],
                         special=0, event=True, foods_zh=foods))
+    try:                                    # 2026-12-23:攻略站後來查到的、遊戲圖鑑讀到的新活動豬(event_new.py)
+        import event_new
+        have = {r["pNo"] for r in out}
+        out += [r for r in event_new.web_rows() if r["pNo"] not in have]
+    except Exception as e:                  # noqa: BLE001  新豬資料壞了不能影響原本的表
+        print(f"新活動豬資料讀不到:{e}")
     _cache["rows"] = out
     return out
 
@@ -54,7 +60,8 @@ def is_event(pno):
 
 
 def unknown(pno):
-    """攻略資料還沒收的新活動豬(2026-12-23 #1222):品種長大前遊戲也不顯示,用保守預設值照顧,不叫 AI。
+    """攻略資料還沒收的新活動豬(2026-12-23 #1222):品種長大前遊戲也不顯示,先用保守預設值照顧,
+    同時叫醒 AI 上攻略站查(event_new.py),查到存檔後下一輪就照攻略。
     飼料、放牧、長成時數都是猜的;長成(nType == bType)照記憶體判斷,出貨不受影響。"""
     return dict(pNo=int(pno), name=f"活動豬(沒資料 #{pno})", rare=3, eatable="", eat_times=UNKNOWN_MEALS, eat_max=None,
                 eatable_time=1, isExer=0, lifespan=10.0, price=0, color="", special=0, event=True, unknown=True,

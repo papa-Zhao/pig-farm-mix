@@ -58,7 +58,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 **決策**
 - `strategy.py`:策略設定與進出貨紀錄;`stock_plan.py`:BLUE 每一格要進貨還是狩獵
 - `breed.py`、`breed_routes.py`、`codex_breed.py`:自動配種與留種路線
-- `event_pigs.py`:活動豬資料
+- `event_pigs.py`:活動豬資料;`event_new.py`:攻略還沒收錄的新活動豬(查攻略、讀遊戲 Event 圖鑑、登上圖鑑網站)
 
 **狩獵**
 - `hunt_auto.py`、`hunt_plan.py`、`hunt_daily.py`、`hunt_test_report.py`
