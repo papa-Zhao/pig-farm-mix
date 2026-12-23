@@ -35,35 +35,55 @@ FLOOR_DAYS = 7
 SICK = 901                     # 病豬的 pNo / 貼圖編號
 
 
-def floor_window():
-    """木屑地板的有效期間 (開始, 到期),本地時間;沒買或讀不到 → None。
-    來源:farm_state.json / money_state.json 的 equipment「木屑地板到期」(巡場買地板時記錄)。"""
+FLOOR_BUY_RE = re.compile(r"木屑地板 (20\d\d-\d\d-\d\d \d\d:\d\d)")     # equipment「其他」的購買紀錄(不含「母豬用地板」)
+
+
+def floor_windows():
+    """木屑地板所有有效期間 [(開始, 到期), ...],本地時間、由舊到新、重疊的合併;沒買或讀不到 → []。
+    來源:farm_state.json / money_state.json 的 equipment「木屑地板到期」和「其他」裡每次購買的時間。
+    2026-12-23:以前只看「到期」,重買後前一週的地板就被忘掉,已經在養的豬預計時間變太晚(埃及豬 16:27 算成 20:57)。"""
     f = os.path.join(HERE, "farm_state.json" if IS_BLUE else "money_state.json")
     try:
-        v = json.load(open(f, encoding="utf-8-sig"))["equipment"].get("木屑地板到期")
+        eq = json.load(open(f, encoding="utf-8-sig"))["equipment"]
+        v, log = eq.get("木屑地板到期"), eq.get("其他")
     except (OSError, ValueError, KeyError, AttributeError):
-        return None
-    if not v:
-        return None
-    v = str(v).strip().replace("/", "-").replace("T", " ")
+        return []
+    week = dt.timedelta(days=FLOOR_DAYS)
+    wins = []
+    for x in log if isinstance(log, list) else []:
+        m = FLOOR_BUY_RE.match(str(x))
+        try:
+            if m:
+                t = dt.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M").astimezone()
+                wins.append((t, t + week))
+        except ValueError:
+            continue
+    v = str(v or "").strip().replace("/", "-").replace("T", " ")
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
             end = dt.datetime.strptime(v[:len(dt.datetime.now().strftime(fmt))], fmt).astimezone()
-            return end - dt.timedelta(days=FLOOR_DAYS), end
+            wins.append((end - week, end))
+            break
         except ValueError:
             continue
-    return None
+    out = []
+    for a, b in sorted(wins):
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(b, out[-1][1]))
+        else:
+            out.append((a, b))
+    return out
 
 
-def grow_eta(arr, hours, win):
-    """依地板期間分段算預計長成時間(木屑期間長得比較快)。"""
+def grow_eta(arr, hours, wins):
+    """依地板期間(floor_windows())分段算預計長成時間(木屑期間長得比較快)。"""
     if not hours or hours <= 0:      # 病豬/老豬(900/901)沒有成豬時間
         return arr
     hours = hours * GROW_FACTOR      # 2026-12-19 pigfarmmix.net 公式:普通 = lifespan×3600×1.01 秒、木屑再 ÷1.25(pig_about 的 lifespan 是取整的)
     t, prog = arr, 0.0
-    marks = sorted(b for b in (win or ()) if b > arr)
+    marks = sorted(b for w in wins for b in w if b > arr)
     while True:
-        wood = bool(win) and win[0] <= t < win[1]
+        wood = any(a <= t < b for a, b in wins)
         rate = 1 / (hours * (WOOD_GROW if wood else 1))       # 每小時完成的比例
         nxt = next((b for b in marks if b > t), None)
         done = t + dt.timedelta(hours=(1 - prog) / rate)
@@ -229,8 +249,9 @@ def state():
     rs = rows(p, regs)
     now = dt.datetime.now().astimezone()
     bd = breeds()
-    win = floor_window()
-    wood_now = bool(win) and win[0] <= now < win[1]
+    wins = floor_windows()
+    win = next((w for w in wins if w[0] <= now < w[1]), None)      # 現在有效的那一段
+    wood_now = win is not None
     out = []
     used = set()
     # 放牧場(2026-12-11):畫面只有小屋或放牧場其中一邊的豬,記憶體可能還留著另一邊的資料列
@@ -294,7 +315,7 @@ def state():
                 item["breed"] = {
                     "name": b["name"], "rare": b["rare"], "likes": b["foods"], "need": b["eat_times"],
                     "fed_ok": ok_eats, "interval_min": iv, "lifespan_h": b["lifespan"],
-                    "grown_eta": grow_eta(arr, b["lifespan"], win).strftime("%m-%d %H:%M"),
+                    "grown_eta": grow_eta(arr, b["lifespan"], wins).strftime("%m-%d %H:%M"),
                     "exer": bool(b["isExer"]), "codex": b["codex"], "price": b["price"],
                     "eat_max": b.get("eat_max"), "event": bool(b.get("event")),
                     "unknown": bool(b.get("unknown")),
@@ -306,7 +327,7 @@ def state():
             else:
                 item["breed"] = None
         out.append(item)
-    return out, now, (win if wood_now else None)
+    return out, now, win
 
 
 def measure_bar(path):
