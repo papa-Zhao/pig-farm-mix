@@ -300,6 +300,18 @@ class Plaza:
         time.sleep(0.8)
         return None
 
+    def take_born(self):
+        """出貨拖曳點到快生的母豬會跳「小豬誕生」擋住畫面(2026-12-23 兩帳號各一次)→ 收進等待進貨。有處理 → True。"""
+        C = self.C
+        if not born(C, C.screen()):
+            return False
+        C.tap(*BORN_WAIT)                         # 右邊是競拍,不按
+        time.sleep(2.5)
+        C.tap(*LIST_X)                            # 選完會打開等待進貨清單 → 關掉
+        time.sleep(1.5)
+        print("出貨途中跳出「小豬誕生」,已收進等待進貨")
+        return True
+
     def drag_truck(self, no):
         """把 no 拖上卡車 → 出貨鈕位置;沒成功 → None。"""
         a = self.sprites().get(no)
@@ -314,6 +326,7 @@ class Plaza:
             if s:
                 break
             time.sleep(1)
+            self.take_born()                      # 沒抓到時放開 = 點一下,可能點開了小豬誕生
         else:
             self.why = f"抓不到牠(位置 {self.pos(a)[0]:.0f},{self.pos(a)[1]:.0f},畫面捲動 {self.shift(a):.0f})"
             return None
@@ -326,6 +339,7 @@ class Plaza:
         btn = self.RT.ship_dialog(self.C.screen())
         if not btn:
             self.why = "拖到卡車後沒出現出貨視窗"
+            self.take_born()
         return btn
 
     def ship_fail(self, pig, why):
@@ -358,6 +372,7 @@ class Plaza:
         if not self.truck_back():
             return self.ship_fail(pig, "等 75 秒卡車還沒回來")
         pt0 = RT.pt_now()
+        self.take_born()
         for _ in range(5):
             btn = self.drag_truck(pig["no"])
             if btn:
