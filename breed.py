@@ -136,6 +136,22 @@ def birth_min(pig):
     return 30 * ((pig.get("rare") or 5) + 1)
 
 
+def floor_on():
+    """這個帳號的母豬用地板(生產時間減半,不含配對後 10 分鐘)還有效嗎。"""
+    f = "money_state.json" if os.environ.get("MUMU_DEV") == "127.0.0.1:16416" else "farm_state.json"
+    try:
+        until = json.load(open(os.path.join(HERE, f), encoding="utf-8-sig"))["equipment"]["母豬用地板到期"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return until > stamp()
+
+
+def early_min(pig):
+    """配對後幾分鐘起可以去點母豬接生。有地板就提早試(對鋪之前就懷的有沒有效不一定,沒生出來不算失敗)。"""
+    full = birth_min(pig)
+    return 10 + (full - 10) / 2 if floor_on() else full
+
+
 def used(row):
     """公豬配過了:配完 10 分鐘後 bleedno 變成 1(2026-12-22 22:21 實測;母豬待產中還是 0)。"""
     return row.get("bleedno") not in (None, "", "0")
@@ -157,7 +173,7 @@ def decide(pig, row, count, st, now=None):
         if pig["sex"] == "♂":
             return ("ship", "配完了") if m >= MALE_MIN else ("wait", f"配種中,約 {MALE_MIN - m:.0f} 分後可出貨")
         left = birth_min(pig) + 1 - m
-        if left > 0:
+        if left > 0 and not pig.get("born"):
             return "wait", f"懷孕中,約 {left:.0f} 分後生"
         if row.get("isPair") == "1":              # 還在上面那一排 = 小豬還沒接出來
             return "wait", "生了,等著把小豬接出來"
@@ -542,18 +558,19 @@ def tend(RT, act=True):
         import pill
         medicine = lambda: out.extend(pill.medicate(RT, pz, st, rows, lambda: pill.mix_gender(st), late))
         medicine()                                # 2026-12-23:懷孕中的先餵生產藥,再接生
-        for p in [p for p in st["pigs"] if p.get("paired") and p["sex"] == "♀" and minutes(p["paired"]) > birth_min(p)
+        for p in [p for p in st["pigs"] if p.get("paired") and p["sex"] == "♀" and minutes(p["paired"]) > early_min(p)
                   and (rows.get(p["no"]) or {}).get("isPair") == "1"]:
             r = pz.deliver(p["no"])
             tag = f"{p['name']} no{p['no']} ♀"
             if r == "ok":
+                p["born"] = True
                 st["born"] += 1
                 rows[p["no"]]["isPair"] = "0"
                 out.append(f"自動配種:{tag} 生了小豬,已排隊等進小屋")
                 st["log"].append(f"{stamp()} {tag} 生了小豬")
             elif r == "full":
                 out.append(f"自動配種:{tag} 生了,但等待進貨已排滿 3 頭,下次再接")
-            else:
+            elif minutes(p["paired"]) > birth_min(p):
                 p["birth_fail"] = p.get("birth_fail", 0) + 1
                 out.append(f"自動配種:{tag} 小豬還沒接出來(第 {p['birth_fail']} 次沒成功,下次再試)")
                 if p["birth_fail"] % FAIL_AI == 0:

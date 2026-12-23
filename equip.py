@@ -1,4 +1,5 @@
 """買設備(2026-12-09 省 token):木屑地板 / 豬豬小屋擴張 / 空調機。hourly.py 的自動步驟會呼叫,也可以手動跑。
+母豬用地板(2026-12-23):跟木屑地板同樣流程;hourly.py 在有母豬懷孕且到期時叫。
 用法(遊戲資料夾):
     python equip.py [money] --item 木屑地板|擴張|空調機 [--keep N] [--dry]
 空調機(2026-12-11):先看小屋畫面(templates\\equip\\aircon_pen.png)和記憶體物件 10025,都正常就結束、不開商店;
@@ -16,7 +17,7 @@ import argparse, datetime, os, sys, time
 
 ap = argparse.ArgumentParser()
 ap.add_argument("who", nargs="?", default="blue")
-ap.add_argument("--item", choices=["木屑地板", "擴張", "空調機", "廣場擴張", "掃除機"], required=True)
+ap.add_argument("--item", choices=["木屑地板", "擴張", "空調機", "廣場擴張", "掃除機", "母豬用地板"], required=True)
 ap.add_argument("--keep", type=int, default=0, help="空調機:買完至少要保留的點數")
 ap.add_argument("--dry", action="store_true", help="打開購買視窗確認後就關掉,不買")
 a = ap.parse_args()
@@ -45,6 +46,7 @@ EXP_PRICE = {4: 10000, 5: 30000, 6: 50000}                    # 目前上限 →
 PLAZA_PRICE = {4: 10000}                                      # 目前廣場上限 → 下一級廣場擴張價格(②;③要場主 5 級,不自動買)
 PLAZA_TAB, PLAZA_TILE = (340, 470), (618, 1050)               # 道具設備的「豬豬廣場」分頁;第一格之下的右邊品項,不用滑
 FLOOR_PRICE = 5000
+SOW_TILE = (280, 1050)                                        # 母豬用地板(2026-12-23):豬豬廣場分頁左下,5000pt、一週
 AIRCON_PRICE = 2000
 AIRCON_TILE = (618, 1050)                                     # 不用滑就看得到
 SWEEPER_PRICE = 1000                                          # 便便掃除機(2026-12-14);壞了要換新的
@@ -179,10 +181,10 @@ def main():
             C.tap(*SWEEPER_TILES[1])
         elif aircon:
             C.tap(*AIRCON_TILE)
-        elif a.item == "廣場擴張":
+        elif a.item in ("廣場擴張", "母豬用地板"):
             C.tap(*PLAZA_TAB)
             time.sleep(2.5)
-            C.tap(*PLAZA_TILE)
+            C.tap(*(PLAZA_TILE if a.item == "廣場擴張" else SOW_TILE))
         else:
             C.adb("shell", "input", "swipe", "450", "1250", "450", "600", "500")
             time.sleep(2)
@@ -242,6 +244,8 @@ def main():
     now = datetime.datetime.now()
     if a.item == "木屑地板":
         eq["木屑地板到期"] = (now + datetime.timedelta(days=7)).strftime("%Y-%m-%d %H:%M")
+    elif a.item == "母豬用地板":
+        eq["母豬用地板到期"] = (now + datetime.timedelta(days=7)).strftime("%Y-%m-%d %H:%M")
     elif sweeper:
         eq["便便掃除機"] = True
     elif aircon:

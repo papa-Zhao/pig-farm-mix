@@ -116,6 +116,7 @@ EXP_PRICE = {4: 10000, 5: 30000, 6: 50000}
 EXP_MAX = 7                                # ④ 之後沒有擴張
 STALL_HOURS = 2                            # 另一台超過這麼久沒紀錄 = 停擺
 SPEND_ALERT = 500                          # 點數比紀錄少這麼多才提醒(小於它多半是辨識誤差)
+SOW_KEEP = 2000                  # 買母豬用地板後至少留的點數
 SHIP_RE = r"^出貨 (.+?) no(\S+) (?:\([^)]*\))?(?: \+(\d+)pt)?"   # (名字, no, 收入)
 
 
@@ -557,6 +558,26 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
     return pt
 
 
+def buy_sow_floor(c, money, st, pt, did, more_ai):
+    """回傳買完的點數(沒買就原樣)。買完至少留 SOW_KEEP。"""
+    pigs = load("codex_breed_state_money.json" if money else "codex_breed_state.json", {}).get("pigs", [])
+    if not money:
+        pigs = pigs + load("breed_state.json", {}).get("pigs", [])
+    until = (load(c["state"], {}).get("equipment") or {}).get("母豬用地板到期") or ""
+    if (not any(p.get("paired") and p.get("sex") == "♀" and not p.get("born") for p in pigs)
+            or until > time.strftime("%Y-%m-%d %H:%M") or pt is None or pt < 5000 + SOW_KEEP
+            or any("回不到" in x for x in more_ai)):
+        return pt
+    _, o = run_py(c, ["equip.py"] + (["money"] if money else []) + ["--item", "母豬用地板"])
+    print(o.strip())
+    more_ai += re.findall(r"^需要AI:(.*)$", o, re.M)
+    m = re.search(r"^買了 (.+?)(\(\d+pt).*?→ (\d+)\)", o, re.M)
+    if not m:
+        return pt
+    did.append(f"買 {m.group(1)}{m.group(2)})")
+    return int(m.group(3))
+
+
 def codex_todo():
     have = {int(x) for x in load("farm_state.json", {}).get("codex_img", [])}
     return [p for p in load("codex_pending.json", []) if int(p) not in have]
@@ -742,6 +763,11 @@ def start(money, auto=False):
     except Exception as e:                  # noqa: BLE001  配種有問題不影響巡場
         print(f"借公豬配種失敗:{str(e)[:80]}")
         more_ai += crash_note(st, "codex_breed.py", type(e).__name__)
+        st["pt_unsure"] = True
+    try:                                    # 2026-12-23(使用者要求):有母豬懷孕、母豬用地板到期 → 買(5000pt,一週,生產時間減半)
+        pt = buy_sow_floor(c, money, st, pt, did, more_ai)
+    except Exception as e:                  # noqa: BLE001  地板沒買到不影響巡場
+        print(f"母豬用地板失敗:{str(e)[:80]}")
         st["pt_unsure"] = True
     for x in did:
         print("自動:" + x)

@@ -272,9 +272,10 @@ def tend(RT):
     # 1 接生、出貨(只管自己配的)
     for p in list(st["pigs"]):
         row, tag = rows.get(p["no"]), f"{p['name']} no{p['no']} {p['sex']}"
-        if p["sex"] == "♀" and row and row.get("isPair") == "1" and breed.minutes(p["paired"]) > breed.birth_min(p):
+        if p["sex"] == "♀" and row and row.get("isPair") == "1" and breed.minutes(p["paired"]) > breed.early_min(p):
             r = pz.deliver(p["no"])
             if r == "ok":
+                p["born"] = True
                 st["born"] += 1
                 row["isPair"] = "0"
                 st["fail"].pop(f"born{p['no']}", None)
@@ -282,7 +283,7 @@ def tend(RT):
                 save(st)
             elif r == "full":
                 out.append(f"自動配種:{tag} 生了,但等待進貨已滿 3 頭,下次再接")
-            else:
+            elif breed.minutes(p["paired"]) > breed.birth_min(p):
                 failed(f"born{p['no']}", f"{tag} 小豬還沒接出來")
         do, why = decide(p, row)
         if do == "ship" and time.time() - t0 > BUDGET:
@@ -370,7 +371,7 @@ def decide(p, row):
     m = breed.minutes(p["paired"])
     if p["sex"] == "♂":
         return ("ship", "配完了") if m >= breed.MALE_MIN and row.get("isPair") != "1" else ("wait", "配種中")
-    if m <= breed.birth_min(p) or row.get("isPair") == "1":
+    if (m <= breed.birth_min(p) and not p.get("born")) or row.get("isPair") == "1":
         return "wait", "懷孕中或小豬還沒接"
     return "ship", "生完了"
 
