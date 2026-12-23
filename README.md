@@ -51,7 +51,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `hourly.py`:每輪巡場的開頭和收尾,呼叫其他程式
 - `routine.py`:出貨、餵食、留種
 - `buy.py`:進貨;`equip.py`:買設備;`pasture.py`:放牧場;`plaza.py`:豬豬廣場
-- `feed10.py`:餵滿 10 次的判斷;`old_pig.py`:養老豬;`ship_price.py`:出貨售價預估
+- `feed10.py`:餵滿 10 次的判斷;`grow_weight.py`:長成時的體重條件;`old_pig.py`:養老豬;`ship_price.py`:出貨售價預估
 - `sweeper.py`:便便掃除機檢查;`game_guard.py`:遊戲重開;`event_board.py`:活動看板;`weekly_missions.py`:週任務
 - `soft_retry.py`:小失敗先重試;`wake_ai.py`:叫醒 AI;`notify.py`:行事曆通知;`logfmt.py`:紀錄排版
 

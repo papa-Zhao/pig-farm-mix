@@ -26,6 +26,7 @@ import pasture as R
 import soft_retry
 import bubble_log
 import feed10
+import grow_weight
 import old_pig
 from mumu_mem import read, IS_BLUE
 
@@ -809,7 +810,7 @@ def ship_or_keep(pen, q):
 
 # 2026-12-22:伊比利亞豬(橡子餵食)pNo7 只能吃橡子才養得成,但牠肚子餓時地上有什麼都吃 → BLUE 3 頭(no124/148/216)
 # 共搶吃 12 次雜糧,全在離上一餐滿間距之後;最後都沒養成(no216 確定變成放牧餵食 pNo8)。別的挑食豬沒有搶吃的紀錄。
-# → 牠一餓就最先餵橡子,吃滿 10 次之後也繼續餵(順便長體重,養成條件還有成豬前 ≥128kg);牠醒著又餓時不放別的飼料。
+# → 牠一餓就最先餵橡子,吃滿 10 次之後也繼續餵(順便長體重,長成時還要 ≥160kg,見 grow_weight.py);牠醒著又餓時不放別的飼料。
 GUARD = {7}
 HUNGRY_WAIT = 180                         # 秒:餵完後最多再等這麼久,等快餓的豬(整輪合計)
 GUARD_MARGIN = 3                         # 再幾分鐘就餓了 → 也先等牠餓、餵完牠再餵別頭
@@ -837,26 +838,38 @@ def soon_hungry(pigs, budget):
     return min(left, default=0)
 
 
-# 2026-12-22:成豬前體重要達標才養得成的豬 {pNo: kg}(pig-list「額外養成條件」)。只餵雜糧(平均一次 +0.68kg)常不夠。
-WEIGHT_MIN = {50: 128, 143: 128}
-GAIN = {"雜糧": 0.68, "素食MIX": 0.68, "紅薯": 0.68, "玉米": 1.56, "草本飼料": 1.56, "橡子": 1.56, "高級MIX": 1.96, "松露": 2.35}
+_WANT = {}
+
+
+def weight_cap(pno):
+    """為了體重最多花多少飼料錢:BLUE 還沒收集的不限(None);其他 = 養成比養失敗多賣的錢(基數差)。"""
+    if pno not in _WANT:
+        try:
+            import hunt_plan
+            got = hunt_plan.collected("blue" if IS_BLUE else "money")[0]
+        except Exception:                 # noqa: BLE001  讀不到圖鑑 → 當作收集過,不亂花錢
+            got = {pno, 163}
+        if IS_BLUE and (pno not in got or (pno == 143 and 163 not in got)):   # 精英豬之後還要留來配純種豬 #163
+            _WANT[pno] = None
+        else:
+            bd, fail = M.breeds(), grow_weight.LIMIT[pno][2]
+            _WANT[pno] = max(0, (bd.get(pno) or {}).get("price", 0) - (bd.get(fail) or {}).get("price", 0)) if fail else 0
+    return _WANT[pno]
+
+
+def weight_plan(pig):
+    """長成時體重有下限、還沒到的豬 → grow_weight.plan 的結果;其他 → None(2026-12-23 門檻改正,見 grow_weight.py)。"""
+    if pig.get("bType") not in grow_weight.LIMIT or not pig.get("breed") or pig["shippable"]:
+        return None
+    b, now = pig["breed"], dt.datetime.now()
+    foods = [f for f in b["likes"] if f in FOOD_X] or list(FOOD_X)
+    times = max(1, int((feed10.eta(b, now) - now).total_seconds() / 60 // feed10.cadence(b)) + 1)
+    return grow_weight.plan(pig, foods, PRICE, times, weight_cap(pig["bType"]))
 
 
 def weight_food(pig):
-    """體重還沒到門檻 → 挑「照剩下的餵食次數來得及長到」的最便宜飼料(抓 8 成);來不及就用長最多的。不需要 → None。"""
-    need = WEIGHT_MIN.get(pig.get("bType"))
-    try:
-        w = float(pig.get("weight")) + feed10.KG_BASE     # 記憶體的體重 + 120 = 長成後畫面上的公斤數
-    except (TypeError, ValueError):
-        return None
-    if not need or pig["shippable"] or w >= need + 0.5:
-        return None
-    b = pig["breed"]
-    foods = [f for f in b["likes"] if f in FOOD_X] or list(FOOD_X)
-    now = dt.datetime.now()
-    times = max(1, int((feed10.eta(b, now) - now).total_seconds() / 60 // feed10.cadence(b)) + 1)
-    ok = [f for f in foods if w + times * GAIN[f] * 0.8 >= need + 0.5]
-    return min(ok, key=lambda f: (PRICE[f], -GAIN[f])) if ok else max(foods, key=lambda f: (GAIN[f], -PRICE[f]))
+    """為了體重現在該餵什麼;不需要、來不及、不划算 → None。"""
+    return (weight_plan(pig) or {}).get("food")
 
 
 def pick_food(pig):
@@ -866,6 +879,8 @@ def pick_food(pig):
         return "雜糧" if len(pig.get("foods") or []) < b["need"] else None
     if b.get("eat_max") and len(pig.get("foods") or []) >= b["eat_max"]:
         return None                       # 「剛好 N 次」的豬,多餵會養成失敗
+    if grow_weight.full(pig):
+        return None                       # 體重有上限的豬,吃滿最少次數就停
     if not likes:                         # 不挑食
         return weight_food(pig) or "雜糧"
     if b["fed_ok"] >= b["need"] and not guarded(pig):
@@ -1330,6 +1345,12 @@ def _main():
             f" ({q['x']},{q['y']}) {picky} 餵{b['fed_ok']}/{b['need']} {eat}"
             f" {'預計' + t.strftime('%m-%d %H:%M') if (t := aging(q)) else '【可出貨】' if q['shippable'] else '預計' + b['grown_eta']}"
             + (" 睡覺中" if q.get("asleep") else ""))
+    for q in [q for q in pigs if "no" in q and q.get("breed")] + ranch:     # hourly.picky_cost 會讀這行來預留飼料錢
+        if t := weight_plan(q):
+            b = q["breed"]
+            base = min((PRICE[f] for f in b["likes"] if f in PRICE), default=0) * max(0, b["need"] - b["fed_ok"])
+            say(f"體重目標 {b['name']} no{q['no']}:{t['kg']:.1f}/{t['need']}kg,"
+                + (f"餵{t['food']},還要約 {max(0, t['cost'] - base)}pt" if t["food"] else f"不追了({t['why']})"))
     if not DRY:
         try:
             import pt_ocr

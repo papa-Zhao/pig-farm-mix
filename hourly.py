@@ -121,8 +121,9 @@ SHIP_RE = r"^出貨 (.+?) no(\S+) (?:\([^)]*\))?(?: \+(\d+)pt)?"   # (名字, no
 
 
 def picky_cost(out):
-    """挑食豬還要花的飼料錢:(最少次數 − 已餵) × 最便宜的喜歡食物(取 routine 現況行)。"""
-    cost = 0
+    """挑食豬還要花的飼料錢:(最少次數 − 已餵) × 最便宜的喜歡食物(取 routine 現況行)。
+    再加上體重還沒到養成門檻的豬要花的增重飼料錢(routine「體重目標」行)。"""
+    cost = sum(int(x) for x in re.findall(r"^體重目標 .*還要約 (\d+)pt", out, re.M))
     for likes, fed, need in re.findall(r"^  no\d+ .*? \(-?\d+,-?\d+\) (\S+) 餵(\d+)/(\d+) ", out, re.M):
         if likes == "不挑食":
             continue
