@@ -304,6 +304,7 @@ class Plaza:
         """把 no 拖上卡車 → 出貨鈕位置;沒成功 → None。"""
         a = self.sprites().get(no)
         if a is None:
+            self.why = "廣場上找不到牠的圖(sprite)"
             return None
         for _ in range(5):                        # 豬在走動,常常第一下抓不到 → 同一輪多抓幾下
             x = self.pos(a)[0]                    # 公豬在左、母豬在右,不在畫面裡就先捲;最多 590,卡車才還在畫面裡
@@ -314,6 +315,7 @@ class Plaza:
                 break
             time.sleep(1)
         else:
+            self.why = f"抓不到牠(位置 {self.pos(a)[0]:.0f},{self.pos(a)[1]:.0f},畫面捲動 {self.shift(a):.0f})"
             return None
         for i in range(2, 11):
             self.touch("MOVE", s[0] + (tx - s[0]) * i / 10, s[1] + (ty - s[1]) * i / 10)
@@ -321,7 +323,20 @@ class Plaza:
         time.sleep(0.3)
         self.touch("UP", tx, ty)
         time.sleep(2)
-        return self.RT.ship_dialog(self.C.screen())
+        btn = self.RT.ship_dialog(self.C.screen())
+        if not btn:
+            self.why = "拖到卡車後沒出現出貨視窗"
+        return btn
+
+    def ship_fail(self, pig, why):
+        """廣場出貨失敗 → 印出卡在哪一步、存當下畫面(2026-12-23 使用者要求:失敗要查得到原因)。"""
+        path = os.path.join("debug", "shipfail", f"{time.strftime('%m%d_%H%M%S')}_plaza_no{pig['no']}.png")
+        img = self.C.screen()
+        if img is not None:
+            os.makedirs(os.path.join(HERE, "debug", "shipfail"), exist_ok=True)
+            self.C.imwrite(os.path.join(HERE, path), img)
+        print(f"廣場出貨失敗原因 no{pig['no']}:{why}(截圖 {path})")
+        return None
 
     def truck_back(self, max_s=75):
         """出貨後卡車會開走一陣子,回來前拖上去沒反應 → 等到畫面上有卡車。"""
@@ -341,17 +356,17 @@ class Plaza:
         """從廣場出貨。成功 → 收入(讀不到點數 → 0);失敗 → None。呼叫端要先在廣場分頁。"""
         RT, C = self.RT, self.C
         if not self.truck_back():
-            return None
+            return self.ship_fail(pig, "等 75 秒卡車還沒回來")
         pt0 = RT.pt_now()
         for _ in range(5):
             btn = self.drag_truck(pig["no"])
             if btn:
                 break
             if C.goto_tab("plaza") is None:
-                return None
+                return self.ship_fail(pig, f"{self.why};之後切不回廣場分頁")
             time.sleep(4)
         else:
-            return None
+            return self.ship_fail(pig, f"試 5 次都沒成功,最後一次:{self.why}")
         for i, (xy, lo, hi) in enumerate(((btn, 7, 12), (RT.SHIP_CLOSE, 2, 5), (RT.SHIP_OK, 2, 4))):   # 同 routine.ship
             C.tap(*xy)
             RT.settle(lo, hi, f"plaza{i}")
@@ -363,7 +378,7 @@ class Plaza:
                     RT.note_codex_pending(pig["bType"])
                     return pt1 - pt0 if pt0 is not None and pt1 is not None and 0 < pt1 - pt0 <= 100000 else 0
             time.sleep(4)
-        return None
+        return self.ship_fail(pig, "按完出貨鈕,豬還在記憶體裡")
 
     def no_rent(self, no):
         """「雄豬管理」把這頭公豬的「接受外部租借」取消(不然可能先被別的玩家租走,租過就不能配)。
