@@ -17,7 +17,7 @@ if MONEY:
     os.environ["MUMU_DEV"] = "127.0.0.1:16416"
 else:
     os.environ.pop("MUMU_DEV", None)
-import breed, breed_routes as B
+import breed, pill, breed_routes as B
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SFX = "_money" if MONEY else ""
@@ -261,6 +261,14 @@ def tend(RT):
             out.append(f"需要AI:{x},連續 {n} 次(codex_breed.py)")
         save(st)
 
+    def medicine():                  # 2026-12-23:生產藥,一律生母的(之後還能借公豬繼續配)
+        for x in pill.medicate(RT, pz, st, rows, lambda: "f", lambda: time.time() - t0 > BUDGET):
+            out.append(x)
+            st["log"].append(f"{breed.stamp()} {x}")
+        save(st)
+
+    medicine()
+
     # 1 接生、出貨(只管自己配的)
     for p in list(st["pigs"]):
         row, tag = rows.get(p["no"]), f"{p['name']} no{p['no']} {p['sex']}"
@@ -346,6 +354,7 @@ def tend(RT):
         say(f"配對成功 {who}♂ × {tag},目標 {goal}" + (f",借公豬(-{price}pt)" if price else ""))
         save(st)
         rows = pz.look()
+    medicine()
     save(st)
     return out
 

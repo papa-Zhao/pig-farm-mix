@@ -539,6 +539,9 @@ def tend(RT, act=True):
                 out.append(f"自動配種:{x},下次再試")
                 if p["rent_fail"] % FAIL_AI == 0:
                     out.append(f"需要AI:{x},看 {RENT_SHOT}(breed.py)")
+        import pill
+        medicine = lambda: out.extend(pill.medicate(RT, pz, st, rows, lambda: pill.mix_gender(st), late))
+        medicine()                                # 2026-12-23:懷孕中的先餵生產藥,再接生
         for p in [p for p in st["pigs"] if p.get("paired") and p["sex"] == "♀" and minutes(p["paired"]) > birth_min(p)
                   and (rows.get(p["no"]) or {}).get("isPair") == "1"]:
             r = pz.deliver(p["no"])
@@ -582,6 +585,7 @@ def tend(RT, act=True):
             if C.goto_tab("plaza") is None:
                 break
             rows = pz.look()
+        medicine()
     for pig in list(st["pigs"]):
         row = rows.get(pig["no"])
         tag = f"{pig['name']} no{pig['no']} {pig['sex']}"

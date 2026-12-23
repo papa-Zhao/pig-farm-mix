@@ -710,7 +710,7 @@ def start(money, auto=False):
             print(o.strip())
             more_ai += crash_note(st, "breed.py", code_)
             more_ai += re.findall(r"^需要AI:(.*)$", o, re.M)
-            did += re.findall(r"^(自動配種:.*(?:配對成功|沒配成|沒看過|沒成功|使用者|沒有對象|滿了|收集到).*)$", o, re.M)
+            did += re.findall(r"^(自動配種:.*(?:配對成功|沒配成|沒看過|沒成功|使用者|沒有對象|滿了|收集到|生產藥).*)$", o, re.M)
             extra = re.findall("^廣場" + SHIP_RE[1:], o, re.M)      # 廣場的豬不佔小屋格子 → 只記進出貨,不動 pen_n
             for name, _, got in extra:
                 record(account, "ship", [name], had, income=int(got) if got else None)
@@ -729,7 +729,7 @@ def start(money, auto=False):
             print(o.strip())
             more_ai += crash_note(st, "codex_breed.py", code_)
             more_ai += re.findall(r"^需要AI:(.*)$", o, re.M)
-            did += re.findall(r"^(自動配種:.*(?:配對成功|生了小豬|沒成功|扣了).*)$", o, re.M)
+            did += re.findall(r"^(自動配種:.*(?:配對成功|生了小豬|沒成功|扣了|生產藥).*)$", o, re.M)
             extra = re.findall("^廣場" + SHIP_RE[1:], o, re.M)
             for name, _, got in extra:
                 record(account, "ship", [name], had, income=int(got) if got else None)
