@@ -45,8 +45,20 @@ def rows():
     return out
 
 
+UNKNOWN_FROM = 1000       # pig_about.json 的編號都小於這個;1000 以上只有活動豬
+UNKNOWN_MEALS = 4         # 沒資料的活動豬最多餵幾次(只餵免費雜糧;活動豬表裡 ★3 最多要 4 次)
+
+
 def is_event(pno):
-    return any(r["pNo"] == int(pno) for r in rows())
+    return int(pno) >= UNKNOWN_FROM or any(r["pNo"] == int(pno) for r in rows())
+
+
+def unknown(pno):
+    """攻略資料還沒收的新活動豬(2026-12-23 #1222):品種長大前遊戲也不顯示,用保守預設值照顧,不叫 AI。
+    飼料、放牧、長成時數都是猜的;長成(nType == bType)照記憶體判斷,出貨不受影響。"""
+    return dict(pNo=int(pno), name=f"活動豬(沒資料 #{pno})", rare=3, eatable="", eat_times=UNKNOWN_MEALS, eat_max=None,
+                eatable_time=1, isExer=0, lifespan=10.0, price=0, color="", special=0, event=True, unknown=True,
+                foods=["不挑食"], interval_min=60, codex="活動圖鑑")
 
 
 def net(r):

@@ -281,6 +281,10 @@ def state():
                 "foods": [FOOD.get(f, f) for f in (r["food"] or "").split()],
             })
             b = bd.get(item["bType"])
+            if not b:
+                import event_pigs
+                if item["bType"] >= event_pigs.UNKNOWN_FROM:
+                    b = event_pigs.unknown(item["bType"])
             if b:
                 arr = local(r["arrival"])
                 eaten = (r["food"] or "").split()
@@ -293,6 +297,7 @@ def state():
                     "grown_eta": grow_eta(arr, b["lifespan"], win).strftime("%m-%d %H:%M"),
                     "exer": bool(b["isExer"]), "codex": b["codex"], "price": b["price"],
                     "eat_max": b.get("eat_max"), "event": bool(b.get("event")),
+                    "unknown": bool(b.get("unknown")),
                 }
                 # 可餵 = 從沒吃過,或離最後進食已滿餵食間距(使用者 2026-12-09:以此取代看滿足度條)
                 m = item["minSinceEat"]

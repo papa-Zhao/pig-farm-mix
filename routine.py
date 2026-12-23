@@ -850,6 +850,8 @@ def weight_food(pig):
 def pick_food(pig):
     b = pig["breed"]
     likes = [f for f in b["likes"] if f in FOOD_X]
+    if b.get("unknown"):                  # 沒資料的新活動豬:只餵免費雜糧,不花 pt
+        return "雜糧" if len(pig.get("foods") or []) < b["need"] else None
     if b.get("eat_max") and len(pig.get("foods") or []) >= b["eat_max"]:
         return None                       # 「剛好 N 次」的豬,多餵會養成失敗
     if not likes:                         # 不挑食
@@ -1129,7 +1131,7 @@ def _main():
     held = {}                              # 2026-12-22:長成但快餵滿 10 次的 {no: 品種名},先留著再餵(feed10.py)
 
     def hold_why(q):
-        if q["no"] in parents or q.get("sick"):
+        if q["no"] in parents or q.get("sick") or q["breed"].get("unknown"):
             return None
         if q["sex"] == "♀" and (keep_routes(q.get("bType")) if IS_BLUE else True):
             return None                    # 會放進廣場配種的母豬不看售價(賺錢號的 ♀ 一律照舊)
