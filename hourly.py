@@ -732,7 +732,7 @@ def start(money, auto=False):
         if not money and load("breed_state.json", {}).get("pigs") and not any("回不到" in x for x in more_ai):
             pen = [[int(n), s, nm.strip(), int(b), t or "可出貨"] for n, s, nm, t, b in re.findall(
                 r"^  no(\d+) ([♂♀]) (.+?)★\d\s+(?:預計(\d\d-\d\d \d\d:\d\d)|【可出貨】).*? p(\d+) ", out, re.M)]
-            code_, o = run_py(c, ["breed.py", "--in-lock", "--pen=" + json.dumps(pen, ensure_ascii=False)], timeout=500)
+            code_, o = run_py(c, ["breed.py", "--in-lock", "--pen=" + json.dumps(pen, ensure_ascii=False)], timeout=600)
             print(o.strip())
             more_ai += crash_note(st, "breed.py", code_)
             more_ai += re.findall(r"^需要AI:(.*)$", o, re.M)

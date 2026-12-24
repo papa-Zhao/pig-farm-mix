@@ -859,7 +859,7 @@ def weight_cap(pno):
 
 def weight_plan(pig):
     """長成時體重有下限、還沒到的豬 → grow_weight.plan 的結果;其他 → None(2026-12-23 門檻改正,見 grow_weight.py)。"""
-    if pig.get("bType") not in grow_weight.LIMIT or not pig.get("breed") or pig["shippable"]:
+    if pig.get("bType") not in grow_weight.LIMIT or not pig.get("breed") or pig["shippable"] or grow_weight.failing(pig):
         return None
     b, now = pig["breed"], dt.datetime.now()
     foods = [f for f in b["likes"] if f in FOOD_X] or list(FOOD_X)
@@ -879,6 +879,8 @@ def pick_food(pig):
         return "雜糧" if len(pig.get("foods") or []) < b["need"] else None
     if b.get("eat_max") and len(pig.get("foods") or []) >= b["eat_max"]:
         return None                       # 「剛好 N 次」的豬,多餵會養成失敗
+    if grow_weight.failing(pig):          # 2026-12-25:要養成社畜豬 / 新娘豬 → 免費雜糧餵滿最少次數就停
+        return "雜糧" if b["fed_ok"] < b["need"] else None
     if grow_weight.full(pig):
         return None                       # 體重有上限的豬,吃滿最少次數就停
     if not likes:                         # 不挑食
@@ -1398,6 +1400,9 @@ def _main():
             f" {'預計' + t.strftime('%m-%d %H:%M') if (t := aging(q)) else '【可出貨】' if q['shippable'] else '預計' + b['grown_eta']}"
             + (" 睡覺中" if q.get("asleep") else ""))
     for q in [q for q in pigs if "no" in q and q.get("breed")] + ranch:     # hourly.picky_cost 會讀這行來預留飼料錢
+        if (f := grow_weight.failing(q)) and not q["shippable"]:
+            say(f"養成目標 {q['breed']['name']} no{q['no']}:故意養成{(M.breeds().get(f) or {}).get('name', f'#{f}')}(圖鑑沒收集),只餵雜糧、"
+                + ("體重不能到 160kg" if q["bType"] == 143 else "不放牧"))
         if t := weight_plan(q):
             b = q["breed"]
             base = min((PRICE[f] for f in b["likes"] if f in PRICE), default=0) * max(0, b["need"] - b["fed_ok"])

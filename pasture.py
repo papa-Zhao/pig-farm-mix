@@ -96,6 +96,9 @@ def pen_pigs():
 
 def needs(q):
     """需要放牧而且還沒完成。"""
+    import grow_weight
+    if grow_weight.failing(q):                    # 2026-12-25:要養成新娘豬的婚禮豬不放牧
+        return False
     return q["breed"]["exer"] and not q["exer_done"] and not q["shippable"] and not q["sick"]
 
 

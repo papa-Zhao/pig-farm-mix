@@ -164,9 +164,14 @@ def male_pair(pno, got, plaza):
 def collected():
     try:
         d = json.load(open(os.path.join(HERE, "codex_blue.json"), encoding="utf-8-sig"))
-        return {c.get("pNo") for c in d.get("collected", [])}
+        got = {c.get("pNo") for c in d.get("collected", [])}
     except (OSError, ValueError):
         return set()
+    try:                                     # 2026-12-25:掃描一天一次 → 加上掃描後巡場出貨的,免得當天還把已收集的當目標
+        got |= {int(x) for x in json.load(open(os.path.join(HERE, "codex_pending.json"), encoding="utf-8-sig"))}
+    except (OSError, ValueError, TypeError):
+        pass
+    return got
 
 
 if __name__ == "__main__":

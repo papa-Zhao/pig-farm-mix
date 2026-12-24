@@ -32,14 +32,16 @@ RENT_SHOT = os.path.join(HERE, "captures", "breed_rent.png")      # 接受租借
 BORN_SHOT = os.path.join(HERE, "captures", "breed_born.png")      # 小豬誕生 / 等待進貨清單
 ASK_YES = (629, 1147)       # 配種視窗的「好」(右上 X 在 808,369);2026-12-22 實測
 GRABS = [(15, 20), (0, 30), (35, 25), (0, 55), (-20, 25)]         # 抓豬的位置,一次沒抓到就換下一個
-GOALS = {143: "精英豬", 164: "婚禮豬"}
+GOALS = {143: "精英豬", 164: "婚禮豬", 142: "精英豬(養成社畜豬)", 165: "婚禮豬(養成新娘豬)"}
+BASE = {142: 143, 165: 164}  # 社畜豬、新娘豬是精英豬、婚禮豬故意養失敗變的(grow_weight.FAIL_WANT),還要再生一頭
+PAIR_S = 110                # 秒:同一輪配對重試超過這麼久就留到下一輪
 FREE = 2                    # 廣場至少留幾格給使用者配種
 WAIT_H = 24                 # 一般豬最多等幾小時對象
 MALE_MIN = 15               # 配對後幾分鐘公豬可以出貨(遊戲 10 分鐘)
 BORN_WAIT = (317, 1053)     # 「小豬誕生」視窗的「等待進貨」(右邊是競拍,不按)
 LIST_BTN, LIST_X = (170, 1375), (745, 367)      # 「等待進貨的小豬」按鈕、清單右上的 X
 GONE_H = 3                  # 連續幾小時都看不到才當作離開
-BUDGET = 300                # 秒:一輪收尾超過這麼久,剩下的配對 / 出貨留到下一輪(hourly.py 最多給 500 秒)
+BUDGET = 300                # 秒:一輪收尾超過這麼久,剩下的配對 / 出貨留到下一輪(hourly.py 最多給 600 秒)
 FAIL_AI = 3                 # 配對 / 從廣場出貨 連續失敗幾次才叫 AI
 LOCK_TEXT = "自動配種"
 
@@ -76,11 +78,12 @@ def is_mix(b):
 def goal_text(got=None):
     """還沒收集的目標(2026-12-25:精英豬收集到之後,報告還一直寫「要配精英豬/婚禮豬」)。"""
     got = B.collected() if got is None else got
-    return "/".join(n for g, n in GOALS.items() if g not in got) or "/".join(GOALS.values())
+    # 社畜豬、新娘豬要等精英豬、婚禮豬本尊收集到才輪到
+    return "/".join(n for g, n in GOALS.items() if g not in got and (g not in BASE or BASE[g] in got)) or "精英豬/婚禮豬"
 
 
 def active(st=None, got=None):
-    """還要不要自動配種:開著,而且精英豬、婚禮豬還沒都收集到。"""
+    """還要不要自動配種:開著,而且精英豬、婚禮豬、社畜豬、新娘豬還沒都收集到。"""
     got = B.collected() if got is None else got
     return (st or load())["mode"] == "on" and bool(got) and any(g not in got for g in GOALS)
 
@@ -212,7 +215,7 @@ def decide(pig, row, count, st, now=None, pen=()):
             return "wait", "生了,等著把小豬接出來"
         return "ship", "生完了"
     if not active(st):
-        return "ship", "精英豬、婚禮豬都收集到了(或已關閉),不用再配"
+        return "ship", "雜種豬能配出的(精英、婚禮、社畜、新娘豬)都收集到了(或已關閉),不用再配"
     if is_mix(pig["bType"]):
         return "wait", wait_text(pig, pen, now, st)
     h = minutes(pig["since"], now) / 60
@@ -529,6 +532,32 @@ class Plaza:
         return True
 
     def pair(self, m, f):
+        """pair_once 沒配成 → 切到圖鑑再回來(豬會醒、站開)當場再試,最多 3 回。
+        2026-12-25(使用者:避免沒配成):以前要等 45 分後的下次巡場;12-22~12-25 沒配成的 3 次,之後再試都成功。"""
+        t0, whys = time.time(), []
+        for i in range(3):
+            self.why = ""
+            r = self.pair_once(m, f)
+            if r != "retry":
+                return r
+            whys.append(self.why)
+            print(f"配對第 {i + 1} 回沒成功:{self.why}")
+            if i == 2 or time.time() - t0 > PAIR_S:
+                break
+            self.C.goto_tab("codex")
+            if self.C.goto_tab("plaza") is None:
+                whys.append("切不回廣場")
+                break
+            time.sleep(1.5)
+        path = os.path.join("debug", "pairfail", f"{time.strftime('%m%d_%H%M%S')}_no{m}_no{f}.png")
+        img = self.C.screen()
+        if img is not None:
+            os.makedirs(os.path.join(HERE, "debug", "pairfail"), exist_ok=True)
+            self.C.imwrite(os.path.join(HERE, path), img)
+        self.why = f"當場試了 {len(whys)} 回,最後:{whys[-1]}(截圖 {path})"
+        return "retry"
+
+    def pair_once(self, m, f):
         """把公豬 m 拖到母豬 f 身上。→ "ok" / "retry"(這輪沒配成)/ "dialog"(跳出沒看過的視窗,已存 PAIR_SHOT)。
         公豬在柵欄左邊(圖層 x < 0)、母豬在右邊,常常離太遠沒辦法同時在畫面裡 → 先把公豬抱到柵欄旁邊。"""
         C = self.C
