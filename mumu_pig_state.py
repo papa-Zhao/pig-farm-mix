@@ -152,6 +152,16 @@ def sprites(p, regs):
     return out
 
 
+# 隱藏中間豬長成後畫面是普通豬的貼圖,資料列 nType 仍是 800~805。
+# 實際看過:802→1(12-19 no190)、803→1(12-17 no149)、804→3(12-24 no235);800、801、805 照同色/同名推的,還沒遇過。
+HIDDEN_TEX = {800: 12, 801: 2, 802: 1, 803: 1, 804: 3, 805: 2}
+
+
+def same_tex(ntype, tex):
+    """資料列的 nType 和畫面貼圖是不是同一種豬。"""
+    return int(ntype) == tex or HIDDEN_TEX.get(int(ntype)) == tex
+
+
 def link(sp, rs):
     """sprite ↔ pig_data 列。sprite +0x1a0 的 tag = 100 + 這頭 no 的排名(2026-12-09 兩帳號 8 頭吻合,
     同圖 no25♂/no26♀ 開面板驗證)。所有豬照 tag 排、資料照 no 排,一對一配;每一對的貼圖都要等於資料的 nType
@@ -164,7 +174,7 @@ def link(sp, rs):
     # 2026-12-16:小豬畫面貼圖可能比資料表的 nType 新(no126 畫面 701、資料 700),一頭對不上就整批作廢
     # → 漏列那頭、別頭重複。兩邊都是小豬(7xx)就算吻合;長成的豬仍要完全一致。
     piglet = lambda n: 700 <= n < 800
-    if any(int(r["nType"]) != s["tex"] and s["tex"] != SICK
+    if any(not same_tex(r["nType"], s["tex"]) and s["tex"] != SICK
            and not (piglet(s["tex"]) and piglet(int(r["nType"]))) for s, r in pairs):
         return {}
     return {id(s): r for s, r in pairs}
@@ -263,8 +273,7 @@ def state():
                 break
     linked = link(sp, rs)
     for s in sp:
-        # 2026-12-19:隱藏品種 #802(特別的雜種豬)長成後貼圖是 pig001,資料列 nType 仍是 802
-        cand = [r for r in rs.values() if (int(r["nType"]) == s["tex"] or (s["tex"] == 1 and int(r["nType"]) == 802))
+        cand = [r for r in rs.values() if same_tex(r["nType"], s["tex"])
                 and r.get("isAlive") in ("1", None)]
         # 長成的豬:nType == bType == 貼圖;小豬:nType == 貼圖(7xx)
         # 先用 tag 一對一配(link);配不起來才退回舊法:同貼圖每頭配一筆還沒用過的資料

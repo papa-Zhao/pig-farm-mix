@@ -93,6 +93,16 @@ def todo(acct, by_no, by_norm, have):
     return miss, unknown
 
 
+def stale(acct):
+    """名單比場主資訊的圖鑑數少 → 提醒先重掃。2026-12-24 日報先列名單、之後才重掃,新掃到的 5 種漏勾。"""
+    key, who = ("blue", "BLUE") if acct == "ai" else ("money", "賺錢號")
+    have, real = J(f"codex_{key}.json", {}).get("total"), J("account_snapshot.json", {}).get(who, {}).get("codex")
+    if have is not None and real and have < real:
+        print(f"⚠ {who} 圖鑑名單還是舊的({have} 種,場主資訊 {real} 種)→ 先跑 python codex_scan.py {key},再跑一次 python codex_web_sync.py,不然會漏勾")
+        return True
+    return False
+
+
 def main():
     a = sys.argv[1:]
     m = mirror()
@@ -107,6 +117,11 @@ def main():
             m[acct] = sorted(d.get("got", d) if isinstance(d, dict) else d)
         save_mirror(m)
         print(f"web_synced.json:{acct} 現在記 {len(m[acct])} 種")
+        by_no, by_norm = site_names()       # 2026-12-24:寫完再對一次,還有缺就當場印出來
+        left = todo(acct, by_no, by_norm, m[acct])[0] if by_no else []
+        if left:
+            print(f"還沒寫完,再寫這些:WEB_TODO_{acct}={json.dumps(left, ensure_ascii=False)}")
+        stale(acct)
         return 0
     by_no, by_norm = site_names()
     if not by_no:
@@ -119,6 +134,7 @@ def main():
         print(f"WEB_TODO_{acct}={json.dumps(miss, ensure_ascii=False)}  doc={DOCS[acct]}")
         if unknown:
             print(f"  網站清單對不到(不寫,報告裡提一下):{'、'.join(unknown)}")
+        stale(acct)
     print("網站都是最新的,不用寫。" if not total else
           "→ 每個有缺的帳號:db_get 該 doc → 已有的(名稱去掉 / ( ) 後相同也算)略過 → db_write 加 got[名]=true、st[名]=[1, 現在 ms](ifVersion、shared_live public)→ codex_web_sync.py --done <帳號> 名稱…")
     return 0

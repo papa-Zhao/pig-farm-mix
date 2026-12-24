@@ -1,0 +1,25 @@
+[
+ {
+  "pNo": 804,
+  "name": "特別的雜種豬(米色)",
+  "rare": 1,
+  "eatable": "",
+  "eat_times": 1,
+  "eat_max": null,
+  "eatable_time": 0.9666666666666667,
+  "isExer": 0,
+  "lifespan": 6.0,
+  "no_young": "",
+  "list": "0 0 0",
+  "price": 700,
+  "rank": "",
+  "color": "米色",
+  "special": 0,
+  "event": true,
+  "foods_zh": [],
+  "place": [
+   2
+  ],
+  "source": "site"
+ }
+]

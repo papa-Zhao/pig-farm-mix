@@ -98,3 +98,4 @@ if len(res) < prev - 3:
     sys.exit(3)
 json.dump(out, open(OUT, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 print("total", len(res), vc)
+print("→ 名單更新了:接著跑 python codex_web_sync.py(之前印過的 WEB_TODO 已過期)")
