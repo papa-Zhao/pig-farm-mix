@@ -203,6 +203,14 @@ def move(pen, q, probe=False):
                 r = peek_count()                # 記下滿的頭數(給 hourly 判斷買廣場擴張)
             print(f"廣場已滿{f'({r[0]}/{r[1]})' if r else ''} → no{q['no']} 沒放進去(看 {AFTER_SHOT})")
             return 3
+        # 2026-12-24:no282 其實 10:58 就進廣場了,只是小屋的記憶體還是舊的 → 被當成失敗,自動配種也不知道有牠
+        there = not full and any(p["no"] == q["no"] for p in pigs_in() or [])
+        if not RT.to_pen():
+            print("需要AI:確認廣場後回不到小屋 → 看", RT.SHOT)
+            return 2
+        if there:
+            print(f"放進豬豬廣場 {q['breed']['name']} no{q['no']} {q.get('sex', '♀')}(小屋資料較慢更新,已在廣場確認)")
+            return 0
         print(f"no{q['no']} 還在小屋 → 沒放進去(看 {DIALOG_SHOT}、{AFTER_SHOT})")
         return 1
     if seen is None:

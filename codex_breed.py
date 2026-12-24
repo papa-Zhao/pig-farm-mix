@@ -10,7 +10,7 @@ r"""廣場母豬自動配種:借公豬 → 接生 → 母豬出貨(2026-12-22 �
     python codex_breed.py [money] --in-lock    巡場收尾用(hourly.py 呼叫)
     python codex_breed.py [money] on / off
 """
-import difflib, json, os, re, sys, time
+import datetime, difflib, json, os, re, sys, time
 
 MONEY = "money" in sys.argv[1:] or os.environ.get("MUMU_DEV") == "127.0.0.1:16416"
 if MONEY:
@@ -131,6 +131,32 @@ def report_lines():
         return ["  借公豬自動配種:關閉"]
     preg = [f"{p['name']}(目標 {p['goal']})" for p in st["pigs"] if p["sex"] == "♀"]
     return [f"  借公豬自動配種:已配 {st['pairs']} 組、生了 {st['born']} 頭、租金共 {st['spent']:,} pt" + (f";懷孕中 {'、'.join(preg)}" if preg else "")]
+
+
+def others(rows, mine, got, names):
+    """廣場裡腳本沒在管的豬,每頭一行:誰放的、為什麼還在(2026-12-24 使用者:北鼻豬留在廣場,報告沒寫原因)。"""
+    log, out = jl("plaza_state_money.json" if MONEY else "plaza_state.json", {}).get("log", []), []
+    for n, r in sorted(rows.items()):
+        if n in mine or r.get("place") != "2" or r.get("isAlive") not in ("1", None):
+            continue
+        b, sex = int(r["bType"]), {"0": "♂", "1": "♀"}.get(r.get("sex"), "?")
+        t = ""
+        try:                                      # 遊戲存的是 UTC
+            t = f"({datetime.datetime.strptime(r['placeIn'], '%Y-%m-%d %H:%M:%S') + datetime.timedelta(hours=8):%m-%d %H:%M} 進廣場)"
+        except (KeyError, TypeError, ValueError):
+            pass
+        why = ["巡場放的" if any(re.search(rf" no{n}$", x) for x in log) else "不是巡場放的(紀錄裡沒有),腳本不會賣牠"]
+        if r.get("isPair") == "1":
+            why.append("配種中")
+        elif breed.used(r):
+            why.append("已經配過,不能再配")
+        elif not MONEY:
+            goals = list(dict.fromkeys(x["goal"] for x in B.routes_for(b, got)))
+            why.append(f"留著可以配:{'、'.join(goals)}" if goals else "留著配不出新圖鑑")
+        if not MONEY and got and 1 <= b < 800 and b not in got:
+            why.append("牠自己圖鑑還沒收集,出貨才會登錄")
+        out.append(f"廣場其他豬:{names.get(b, f'#{b}')} no{n} {sex}{t}:{';'.join(why)}")
+    return out
 
 
 # ---------- 以下會碰遊戲 ----------
@@ -357,6 +383,7 @@ def tend(RT):
         rows = pz.look()
     medicine()
     save(st)
+    out += others(rows, {p["no"] for p in breed.load()["pigs"] + st["pigs"]}, got, names)
     return out
 
 

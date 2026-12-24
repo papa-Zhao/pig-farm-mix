@@ -157,7 +157,30 @@ def used(row):
     return row.get("bleedno") not in (None, "", "0")
 
 
-def decide(pig, row, count, st, now=None):
+def pen_mate(pig, pen):
+    """小屋裡長成後能跟 pig 配的豬,最快長成的一頭 → 說明;沒有 → None。pen = hourly.py 給的 [[no, 性別, 品種名, bType, 長成時間或「可出貨」]]。"""
+    c = [q for q in pen if q[1] != pig["sex"] and 1 <= q[3] < 800 and good(pig["bType"], q[3])]
+    if not c:
+        return None
+    q = min(c, key=lambda q: (q[4] != "可出貨", q[4]))
+    return f"{q[2]} no{q[0]} {q[1]}({'已長成' if q[4] == '可出貨' else q[4] + ' 長成'})"
+
+
+def wait_text(pig, pen=(), now=None):
+    """在等什麼樣的豬、小屋裡最快的是哪頭、等到什麼時候(2026-12-24 使用者:報告只寫「等對象」看不出在等誰)。"""
+    sex, mix = "♀" if pig["sex"] == "♂" else "♂", is_mix(pig["bType"])
+    who = (f"等一頭雜種豬 {sex}(任何顏色),要配精英豬/婚禮豬" if mix
+           else f"等一頭 {sex}(不是雜種豬、和牠沒有配方的品種),要配出雜種豬")
+    m = pen_mate(pig, pen)
+    who += f";小屋裡最快的是 {m}" if m else ";小屋裡目前沒有合適的" if pen else ""
+    who += f";已等 {minutes(pig['since'], now) / 60:.1f} 小時"
+    if not mix:
+        end = dt.datetime.strptime(pig["since"], "%Y-%m-%d %H:%M") + dt.timedelta(hours=WAIT_H)
+        who += f",等到 {end:%m-%d %H:%M} 還沒有就出貨"
+    return who
+
+
+def decide(pig, row, count, st, now=None, pen=()):
     """→ (動作, 原因)。動作:wait / ship / drop(不再管這頭)。pig 會被更新。"""
     if row is None or row.get("isAlive") not in ("1", None):
         pig.setdefault("missing", stamp(now))
@@ -181,13 +204,13 @@ def decide(pig, row, count, st, now=None):
     if not active(st):
         return "ship", "精英豬、婚禮豬都收集到了(或已關閉),不用再配"
     if is_mix(pig["bType"]):
-        return "wait", "等另一頭雜種豬"
+        return "wait", wait_text(pig, pen, now)
     h = minutes(pig["since"], now) / 60
     if count and count[0] >= count[1]:
         return "ship", f"廣場滿了({count[0]}/{count[1]}),先讓出一格"
     if h >= WAIT_H:
         return "ship", f"等了 {WAIT_H} 小時沒有對象"
-    return "wait", f"等對象,已等 {h:.1f} 小時"
+    return "wait", wait_text(pig, pen, now)
 
 
 def next_pair(st, rows):
@@ -206,8 +229,8 @@ def report_lines():
     if st["mode"] != "on" or not (st["pigs"] or st["pairs"]):
         return []
     preg = [p["name"] for p in st["pigs"] if p.get("paired") and p["sex"] == "♀"]
-    wait = [p["name"] + p["sex"] for p in waiting(st)]
-    return [f"  自動配種:已配 {st['pairs']} 組、生了 {st['born']} 頭" + (f";懷孕中 {'、'.join(preg)}" if preg else "") + (f";等對象 {'、'.join(wait)}" if wait else "")]
+    wait = [f"{p['name']} {p['sex']}({wait_text(p)})" for p in waiting(st)]
+    return [f"  自動配種:已配 {st['pairs']} 組、生了 {st['born']} 頭" + (f";懷孕中 {'、'.join(preg)}" if preg else "") + (f";{'、'.join(wait)}" if wait else "")]
 
 
 # ---------- 以下會碰遊戲 ----------
@@ -557,7 +580,7 @@ def seen(row):
     return "|".join(str((row or {}).get(k)) for k in ("place", "isPair", "bleedno", "isRental", "growthdate"))
 
 
-def tend(RT, act=True):
+def tend(RT, act=True, pen=()):
     """到廣場配種、把配完的出貨。回傳要印的行。"""
     import plaza
     C, st, out, t0 = RT.C, load(), [], dt.datetime.now()
@@ -639,7 +662,7 @@ def tend(RT, act=True):
         if seen(row) != pig.get("seen"):          # 欄位一變就記下來(看生產後長怎樣)
             pig["seen"] = seen(row)
             st["log"].append(f"{stamp()} {tag} place|isPair|bleedno|isRental|growthdate = {pig['seen']}")
-        do, why = decide(pig, row, count, st)
+        do, why = decide(pig, row, count, st, pen=pen)
         if do == "ship" and act and late():
             out.append(f"自動配種:{tag} {why},這輪時間不夠,下輪再出貨")
             continue
@@ -677,6 +700,7 @@ def main():
     if not ({"--in-lock", "--look"} & set(a)):
         print(json.dumps(st, ensure_ascii=False, indent=1))
         return 0
+    pen = next((json.loads(x[6:]) for x in a if x.startswith("--pen=")), [])      # 小屋現況(hourly.py 給)
     os.environ.pop("MUMU_DEV", None)              # 只有 BLUE
     sys.argv = sys.argv[:1]
     import routine as RT
@@ -691,7 +715,7 @@ def main():
             return 1
         open(C.LOCK, "w", encoding="utf-8").write(LOCK_TEXT)
     try:
-        for x in tend(RT, act="--look" not in a):
+        for x in tend(RT, act="--look" not in a, pen=pen):
             print(x)
         ok = RT.to_pen()
         if not ok:
