@@ -97,6 +97,10 @@ def give(RT, pz, no, g):
     time.sleep(2)
     img = C.screen()
     C.imwrite(os.path.join(C.HERE, "captures", "pill_ask.png"), img)
+    if match(C, img, "pill_done.png", (280, 650, 620, 740))[0] >= 0.85:      # 「已經吃過藥了」(藥不會扣)
+        C.tap(450, 895)
+        time.sleep(1.5)
+        return "ok", bought
     if match(C, img, "pill_ask.png", (380, 730, 700, 850))[0] < 0.85:
         return "fail", bought
     icon_px = img[670:800, 220:345].astype(int)         # 視窗裡的膠囊:紅 = 母、藍 = 公
@@ -120,6 +124,7 @@ def medicate(RT, pz, st, rows, gender, late=lambda: False):
     for p in st["pigs"]:
         row = rows.get(p["no"])
         if (late() or p["sex"] != "♀" or not p.get("paired") or breed.minutes(p["paired"]) < AFTER_MIN
+                or p.get("pill_for") == p["paired"]         # 2026-12-24 no282:餵過了,記憶體卻讀到沒餵的舊資料
                 or not row or row.get("isPair") != "1" or row.get("drugNo") != "0"):
             continue
         g, tag = gender(), f"{p['name']} no{p['no']} ♀"
@@ -128,6 +133,7 @@ def medicate(RT, pz, st, rows, gender, late=lambda: False):
         if r == "ok":
             row["drugNo"] = "1"
             st["last_pill"] = p["pill"] = g
+            p["pill_for"] = p["paired"]           # 這一胎餵過了(借公豬的母豬會再配,換一胎要重餵)
             p.pop("pill_fail", None)
             out.append(f"自動配種:{tag} 餵了生產藥({NAME[g]}){cost}")
         elif r == "poor":

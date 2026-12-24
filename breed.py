@@ -260,7 +260,19 @@ class Plaza:
         self.regs = heap_regions(self.p)
 
     def rows(self):
-        return self.M.rows(self.p, self.regs)
+        import plaza
+        gone = plaza.shipped()                    # 已出貨、記憶體還留著舊資料的不算(不然 sprites() 頭數對不上)
+        return {k: r for k, r in self.M.rows(self.p, self.regs).items() if k not in gone}
+
+    def count(self):
+        """現在畫面(廣場分頁)的「N/M 頭」→ N;讀不到 → None。"""
+        import plaza
+        img = self.C.screen()
+        if img is None or not self.C.tab_on(img, "plaza"):
+            return None
+        self.C.imwrite(plaza.COUNT_SHOT, img)
+        r = plaza.count_in(plaza.COUNT_SHOT)
+        return r[0] if r else None
 
     def sprites(self):
         """{no: sprite 位址}(tag 順序 = no 順序,同小屋)。"""
@@ -394,8 +406,9 @@ class Plaza:
         RT, C = self.RT, self.C
         if not self.truck_back():
             return self.ship_fail(pig, "等 75 秒卡車還沒回來")
-        pt0 = RT.pt_now()
+        import plaza
         self.take_born()
+        pt0, n0 = RT.pt_now(), self.count()
         for _ in range(5):
             btn = self.drag_truck(pig["no"])
             if btn:
@@ -411,12 +424,18 @@ class Plaza:
         for _ in range(4):
             if C.goto_tab("plaza") is not None:
                 r = self.rows().get(pig["no"])
-                if r is None or r.get("isAlive") not in ("1", None):
-                    pt1 = RT.pt_now()
+                pt1 = RT.pt_now()
+                sold = r is None or r.get("isAlive") not in ("1", None)
+                if not sold and None not in (pt0, pt1, n0) and pt1 > pt0:
+                    # 2026-12-24 no282:賣掉了(+350pt、廣場 2 → 1 頭),記憶體只剩舊資料 → 被當成失敗。改看畫面
+                    n1 = self.count()
+                    sold = n1 is not None and n1 < n0
+                if sold:
+                    plaza.save_shipped(pig["no"])
                     RT.note_codex_pending(pig["bType"])
                     return pt1 - pt0 if pt0 is not None and pt1 is not None and 0 < pt1 - pt0 <= 100000 else 0
             time.sleep(4)
-        return self.ship_fail(pig, "按完出貨鈕,豬還在記憶體裡")
+        return self.ship_fail(pig, "按完出貨鈕,豬還在記憶體裡,廣場頭數或點數也沒變")
 
     def no_rent(self, no):
         """「雄豬管理」把這頭公豬的「接受外部租借」取消(不然可能先被別的玩家租走,租過就不能配)。

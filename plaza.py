@@ -63,6 +63,23 @@ def save_count(n, cap):
     LAST.update(count=n, cap=cap)
 
 
+def shipped():
+    """從廣場出貨成功的豬 no。2026-12-24 no282:出貨後記憶體還留著一份「活著、在廣場」的舊資料 → 讀廣場時要略過。"""
+    try:
+        return set(json.load(open(STATE, encoding="utf-8-sig")).get("shipped", []))
+    except (OSError, ValueError):
+        return set()
+
+
+def save_shipped(no):
+    try:
+        ps = json.load(open(STATE, encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        ps = {}
+    ps["shipped"] = (ps.get("shipped", []) + [no])[-60:]
+    json.dump(ps, open(STATE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
 def peek_count():
     """切到廣場分頁讀頭數、記下來,再回小屋。回 (N, M) 或 None。"""
     img = C.goto_tab("plaza")               # 2026-12-22:「租借的豬已經回來啦」等通知會先關掉
@@ -86,11 +103,12 @@ def pigs_in():
     time.sleep(1)
     import mumu_pig_state as M
     from mumu_poop import ensure_root, heap_regions
-    p = ensure_root()
+    p, gone = ensure_root(), shipped()
     return [dict(no=int(r["no"]), bType=int(r["bType"]), sex={"0": "♂", "1": "♀"}.get(r.get("sex"), "?"),
                  paired=r.get("isPair") == "1", rented=bool(r.get("rentaldate")),
                  used=r.get("bleedno") not in (None, "", "0"))        # 配過了(每頭只能配一次)
-            for r in M.rows(p, heap_regions(p)).values() if r.get("place") == "2" and r.get("isAlive") in ("1", None)]
+            for r in M.rows(p, heap_regions(p)).values()
+            if r.get("place") == "2" and r.get("isAlive") in ("1", None) and int(r["no"]) not in gone]
 
 
 def main():
