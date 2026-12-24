@@ -5,7 +5,8 @@
   python codex_web_sync.py --done ai|money 名稱 …
                                            AI 寫進網站之後執行,記到 web_synced.json(本機鏡像,下次不再列)
   python codex_web_sync.py --seed ai|money 檔案.json
-                                           用 db_get 讀到的 got 名單(JSON list 或 {"got":{...}})重設鏡像
+                                           用 db_get 讀到的 got 名單(JSON list、{"got":{...}},或 db_get as_file 存下的文字檔)重設鏡像
+                                           2026-12-24:日報每次先 db_get 兩個 doc 再 --seed,以網站實際內容為準(埃及豬鏡像標已同步、網站卻沒有,漏了好幾天)
 
 資料來源:BLUE = codex_blue.json(codex_scan.py)+ farm_state.json codex_img + codex_pending.json;賺錢號 = codex_money.json。
 名稱:用 pNo 對到網站清單(圖鑑網站\\index.html 裡的 {"n":名稱,…,"no":pNo});對不到再用去掉 / ( ) 空白後的名稱比。
@@ -66,6 +67,27 @@ def collected(acct):
     return sorted(out.items())
 
 
+def read_seed(path):
+    """--seed 的檔案可以是:純 JSON、{"got":…}、db_get as_file 存下的檔({"…","data":{"got":…}} 一行,或前後夾說明文字)。找不到 got 就停,不寫鏡像。"""
+    t = open(path, encoding="utf-8-sig").read()
+    cands = []
+    try:
+        cands.append(json.loads(t))
+    except ValueError:
+        for i in (m.start() for m in re.finditer(r"\{", t)):
+            try:
+                cands.append(json.JSONDecoder().raw_decode(t[i:])[0])
+                break
+            except ValueError:
+                continue
+    for d in cands:
+        if isinstance(d, dict) and isinstance(d.get("data"), dict):
+            d = d["data"]
+        if isinstance(d, list) or (isinstance(d, dict) and isinstance(d.get("got"), dict)):
+            return d
+    sys.exit(f"{path} 裡找不到 got 名單:這次不核對,先不要寫網站")
+
+
 def mirror():
     return J(MIRROR, {"ai": [], "money": []})
 
@@ -113,7 +135,7 @@ def main():
         if a[0] == "--done":
             m[acct] = sorted(set(m.get(acct, [])) | set(a[2:]))
         else:
-            d = J(a[2], [])
+            d = read_seed(a[2])
             m[acct] = sorted(d.get("got", d) if isinstance(d, dict) else d)
         save_mirror(m)
         print(f"web_synced.json:{acct} 現在記 {len(m[acct])} 種")
