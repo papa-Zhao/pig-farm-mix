@@ -10,6 +10,7 @@ AI 之後只要做 步驟 9a(db_get / db_write)和 9b和一次 publish_files(圖
     --dry-run                       只印每個 pNo 的 卷/頁/格,不點
 
 「已經有圖」= farm_state.json 的 codex_img 有它(AI 做完 9a/9b 後要把 pNo 加進 codex_img,之後就不會再處理)。
+圖鑑已收錄(codex_scan.py)但 codex_img\ 沒有圖的豬也會一起補裁(codex_missing.py,2026-12-24)。
 結束代碼:0 = 全部成功(或沒事做);1 = 有失敗的格子(畫面印原因);2 = 不在遊戲/回不到小屋。
 最後一行固定是 `CODEX_NEW=<json>`,內容 [{pNo,name,vol,page,slot,img}],AI 直接拿去做 db_write 和 publish_files。
 """
@@ -18,6 +19,7 @@ import cv2
 import numpy as np
 
 import clean as C
+import codex_missing
 
 HERE = C.HERE
 STATE = os.path.join(HERE, "farm_state.json")
@@ -231,10 +233,12 @@ def main():
     else:
         have = {int(x) for x in load_json(STATE, {}).get("codex_img", [])}
         pend = [int(x) for x in load_json(PENDING, [])]
+    # 2026-12-24:圖鑑已收錄但沒有圖的(手動出貨、拍賣,沒登記到)也補裁,不管 have 有沒有它
+    lost = codex_missing.missing(a.acct)
     todo = []
     # 2026-12-22:--force 有指定 pNo 時只做那幾頭(pending 會累積全部做過的,一起重裁要 14 分鐘)
-    for no in (a.pnos if a.force and a.pnos else a.pnos + pend):
-        if (a.force or no not in have) and no not in todo:
+    for no in (a.pnos if a.force and a.pnos else a.pnos + pend + lost):
+        if (a.force or no not in have or no in lost) and no not in todo:
             todo.append(no)
     if not todo:
         print("圖鑑:沒有要處理的新豬。")

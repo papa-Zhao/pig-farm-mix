@@ -65,7 +65,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `mumu_hunt.py`、`hunt.py`:狩獵練習場(`hunt.py` 是 BlueStacks 舊版,仍被其他程式引用)
 
 **圖鑑、日報、帳號狀態**
-- `codex_scan.py`、`codex_sync.py`、`codex_web_sync.py`、`codex_crop.ps1`
+- `codex_scan.py`、`codex_sync.py`、`codex_web_sync.py`、`codex_missing.py`(已收錄但缺圖的,自動補裁)、`codex_crop.ps1`
 - `daily_prep.py`、`daily_report.py`、`account_state.py`、`rank_info.py`
 
 **讀遊戲畫面和記憶體(只讀)**

@@ -15,6 +15,8 @@
 """
 import datetime, json, os, re, subprocess, sys, time
 
+import codex_missing
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
 sys.stdout.reconfigure(encoding="utf-8")
@@ -122,15 +124,19 @@ def wake_skips(key, hours=24):
 def codex_todo(key="blue"):
     """BLUE:同 hourly.codex_todo,codex_pending.json 裡還沒有 codex_img 的 pNo。
     賺錢號(2026-12-15 起):codex_pending_money.json 裡不在 codex_done_money.json 的 pNo
-    (done 檔還沒有 → 以 codex_money.json 已收錄當作做過)。"""
+    (done 檔還沒有 → 以 codex_money.json 已收錄當作做過)。
+    2026-12-24:兩帳號都再加上圖鑑已收錄但沒有圖的(手動出貨、拍賣的豬沒登記到)。"""
+    lost = codex_missing.missing(key)
     if key == "money":
         done = load_json("codex_done_money.json", None)
         if done is None:
             done = [x.get("pNo") for x in load_json("codex_money.json", {}).get("collected", [])]
         have = {int(x) for x in done if x is not None}
-        return [int(p) for p in load_json("codex_pending_money.json", []) if int(p) not in have]
+        todo = [int(p) for p in load_json("codex_pending_money.json", []) if int(p) not in have]
+        return todo + [n for n in lost if n not in todo]
     have = {int(x) for x in load_json("farm_state.json", {}).get("codex_img", [])}
-    return [int(p) for p in load_json("codex_pending.json", []) if int(p) not in have]
+    todo = [int(p) for p in load_json("codex_pending.json", []) if int(p) not in have]
+    return todo + [n for n in lost if n not in todo]
 
 
 def check(key):

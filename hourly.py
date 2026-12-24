@@ -15,6 +15,7 @@
 """
 import argparse, datetime, json, os, re, subprocess, sys, time
 
+import codex_missing
 import strategy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -581,7 +582,8 @@ def buy_sow_floor(c, money, st, pt, did, more_ai):
 
 def codex_todo():
     have = {int(x) for x in load("farm_state.json", {}).get("codex_img", [])}
-    return [p for p in load("codex_pending.json", []) if int(p) not in have]
+    todo = [int(p) for p in load("codex_pending.json", []) if int(p) not in have]
+    return todo + [n for n in codex_missing.missing("blue") if n not in todo]     # 手動出貨、拍賣的豬沒登記到
 
 
 def lock_owner(c):
