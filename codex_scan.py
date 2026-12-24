@@ -3,7 +3,7 @@
 用法:  python codex_scan.py money|blue
   它自己建/刪 busy.lock / busy_money.lock;不要先建 lock(有新鮮 lock 就會直接略過,結束代碼 1)。
 輸出 codex_<acct>.json:{"read_at","vol_counts":{卷:數},"collected":[{pNo,name,list}],"missing_count"}
-2026-12-14:開始前確認在豬豬小屋(不在就略過,結束代碼 2);掃到的總數比上次少 3 種以上(圖鑑只增不減 = 沒開到圖鑑/畫面不對)
+2026-12-14:開始前確認在豬豬小屋(不在就略過,結束代碼 2);上次已收錄的這次有任何一種沒掃到(圖鑑只增不減 = 沒開到圖鑑/畫面不對)
   → 不覆蓋 codex_<acct>.json,另存 codex_<acct>_bad.json,印「需要AI」,結束代碼 3。
 """
 import sys, os, json, time, subprocess, math
@@ -89,12 +89,13 @@ if C.goto_tab("pen") is None:
 out ={"read_at": time.strftime("%Y-%m-%d %H:%M"), "vol_counts": vc, "total": len(res), "collected": res, "debug_std": dbg}
 OUT = os.path.join(HERE, f"codex_{ACCT}.json")
 try:
-    prev = json.load(open(OUT, encoding="utf-8-sig")).get("total") or 0
+    prev = {c["list"]: c["name"] for c in json.load(open(OUT, encoding="utf-8-sig")).get("collected", [])}
 except (OSError, ValueError):
-    prev = 0
-if len(res) < prev - 3:
+    prev = {}
+gone = [n for k, n in prev.items() if k not in {c["list"] for c in res}]
+if gone:                                    # 2026-12-25:原本只看總數少 3 種以上,翻頁錯位時總數反而變多、漏掉
     json.dump(out, open(os.path.join(HERE, f"codex_{ACCT}_bad.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    print(f"需要AI:這次只掃到 {len(res)} 種,比上次 {prev} 種少很多(圖鑑不會減少)→ 沒覆蓋 codex_{ACCT}.json,結果在 codex_{ACCT}_bad.json")
+    print(f"需要AI:上次有的 {len(gone)} 種這次沒掃到:{'、'.join(gone[:5])}(圖鑑不會減少,多半是翻頁錯位,重掃一次)→ 沒覆蓋 codex_{ACCT}.json,結果在 codex_{ACCT}_bad.json")
     sys.exit(3)
 json.dump(out, open(OUT, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 print("total", len(res), vc)

@@ -171,7 +171,12 @@ def turn_page(shot, tap_next, tries=3):
         for _ in range(2):
             now = shot()
             if before is not None and now is not None and np.abs(page_area(now) - page_area(before)).mean() > 3:
-                return True
+                for _ in range(8):                 # 2026-12-25:翻頁動畫還沒停就算翻好 → 下一次按被吃掉,整卷錯一頁
+                    last, now = now, shot()
+                    if last is not None and now is not None and np.abs(page_area(now) - page_area(last)).mean() < 0.5:
+                        return True
+                    time.sleep(0.2)
+                return False
             time.sleep(1)
     return False
 

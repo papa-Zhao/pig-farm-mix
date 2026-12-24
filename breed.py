@@ -32,7 +32,7 @@ RENT_SHOT = os.path.join(HERE, "captures", "breed_rent.png")      # 接受租借
 BORN_SHOT = os.path.join(HERE, "captures", "breed_born.png")      # 小豬誕生 / 等待進貨清單
 ASK_YES = (629, 1147)       # 配種視窗的「好」(右上 X 在 808,369);2026-12-22 實測
 GRABS = [(15, 20), (0, 30), (35, 25), (0, 55), (-20, 25)]         # 抓豬的位置,一次沒抓到就換下一個
-GOALS = (143, 164)          # 精英豬、婚禮豬
+GOALS = {143: "精英豬", 164: "婚禮豬"}
 FREE = 2                    # 廣場至少留幾格給使用者配種
 WAIT_H = 24                 # 一般豬最多等幾小時對象
 MALE_MIN = 15               # 配對後幾分鐘公豬可以出貨(遊戲 10 分鐘)
@@ -71,6 +71,12 @@ def minutes(since, now=None):
 
 def is_mix(b):
     return int(b) in B.ANY_MIX
+
+
+def goal_text(got=None):
+    """還沒收集的目標(2026-12-25:精英豬收集到之後,報告還一直寫「要配精英豬/婚禮豬」)。"""
+    got = B.collected() if got is None else got
+    return "/".join(n for g, n in GOALS.items() if g not in got) or "/".join(GOALS.values())
 
 
 def active(st=None, got=None):
@@ -112,7 +118,7 @@ def want(q, st=None, got=None):
     if mates and not any(good(b, m["bType"]) for m in mates):
         return None                               # 等著的那頭跟牠配不出雜種 → 照常出貨
     if mix:
-        return "跟雜種豬配 精英豬/婚禮豬"
+        return f"跟雜種豬配 {goal_text(got)}"
     return "跟 " + mates[0]["name"] + " 配雜種豬" if mates else "等對象配雜種豬"
 
 
@@ -166,10 +172,14 @@ def pen_mate(pig, pen):
     return f"{q[2]} no{q[0]} {q[1]}({'已長成' if q[4] == '可出貨' else q[4] + ' 長成'})"
 
 
-def wait_text(pig, pen=(), now=None):
-    """在等什麼樣的豬、小屋裡最快的是哪頭、等到什麼時候(2026-12-24 使用者:報告只寫「等對象」看不出在等誰)。"""
+def wait_text(pig, pen=(), now=None, st=None):
+    """在等什麼樣的豬、小屋裡最快的是哪頭、等到什麼時候(2026-12-24 使用者:報告只寫「等對象」看不出在等誰)。
+    2026-12-25:廣場裡已經有對象、只是這輪沒配成 → 要寫清楚,不能寫成還在等。"""
     sex, mix = "♀" if pig["sex"] == "♂" else "♂", is_mix(pig["bType"])
-    who = (f"等一頭雜種豬 {sex}(任何顏色),要配精英豬/婚禮豬" if mix
+    mate = next((p for p in waiting(st, sex) if good(pig["bType"], p["bType"])), None) if st else None
+    if mate:
+        return f"對象已經在廣場:{mate['name']} no{mate['no']} {sex},還沒配成,下次巡場再配" + (f"(目標 {goal_text()})" if mix else "")
+    who = (f"等一頭雜種豬 {sex}(任何顏色),要配{goal_text()}" if mix
            else f"等一頭 {sex}(不是雜種豬、和牠沒有配方的品種),要配出雜種豬")
     m = pen_mate(pig, pen)
     who += f";小屋裡最快的是 {m}" if m else ";小屋裡目前沒有合適的" if pen else ""
@@ -204,13 +214,13 @@ def decide(pig, row, count, st, now=None, pen=()):
     if not active(st):
         return "ship", "精英豬、婚禮豬都收集到了(或已關閉),不用再配"
     if is_mix(pig["bType"]):
-        return "wait", wait_text(pig, pen, now)
+        return "wait", wait_text(pig, pen, now, st)
     h = minutes(pig["since"], now) / 60
     if count and count[0] >= count[1]:
         return "ship", f"廣場滿了({count[0]}/{count[1]}),先讓出一格"
     if h >= WAIT_H:
         return "ship", f"等了 {WAIT_H} 小時沒有對象"
-    return "wait", wait_text(pig, pen, now)
+    return "wait", wait_text(pig, pen, now, st)
 
 
 def next_pair(st, rows):
@@ -229,7 +239,7 @@ def report_lines():
     if st["mode"] != "on" or not (st["pigs"] or st["pairs"]):
         return []
     preg = [p["name"] for p in st["pigs"] if p.get("paired") and p["sex"] == "♀"]
-    wait = [f"{p['name']} {p['sex']}({wait_text(p)})" for p in waiting(st)]
+    wait = [f"{p['name']} {p['sex']}({wait_text(p, st=st)})" for p in waiting(st)]
     return [f"  自動配種:已配 {st['pairs']} 組、生了 {st['born']} 頭" + (f";懷孕中 {'、'.join(preg)}" if preg else "") + (f";{'、'.join(wait)}" if wait else "")]
 
 
@@ -522,10 +532,12 @@ class Plaza:
         """把公豬 m 拖到母豬 f 身上。→ "ok" / "retry"(這輪沒配成)/ "dialog"(跳出沒看過的視窗,已存 PAIR_SHOT)。
         公豬在柵欄左邊(圖層 x < 0)、母豬在右邊,常常離太遠沒辦法同時在畫面裡 → 先把公豬抱到柵欄旁邊。"""
         C = self.C
+        no_grab = far = no_ask = 0                # 2026-12-25:沒配成要查得到卡在哪一步(self.why)
         for _ in range(7):
             sp = self.sprites()
             am, af = sp.get(m), sp.get(f)
             if am is None or af is None:
+                self.why = f"廣場上找不到 no{m if am is None else f} 的圖(sprite)"
                 return "retry"
             mx, fx = self.pos(am)[0], self.pos(af)[0]
             if fx - mx > 640:
@@ -534,9 +546,11 @@ class Plaza:
                 time.sleep(1.2)
                 mx, fx = self.pos(am)[0], self.pos(af)[0]
                 if fx - mx > 740:
+                    far += 1
                     continue
             self.view(am, 450 - (mx + fx) / 2)    # 兩頭置中
             if not self.carry(am, lambda: (self.pos(af)[0] + self.shift(am) + 15, self.pos(af)[1] + 20)):
+                no_grab += 1
                 time.sleep(1.5)
                 continue
             time.sleep(2)
@@ -554,7 +568,9 @@ class Plaza:
                 return "dialog"                   # 按了「好」卻沒看到配對 → 看 DONE_SHOT
             if img[560:1400].mean() < 0.8 * getattr(self, "bright", 0):      # 背景變暗 = 有視窗
                 return "dialog"
+            no_ask += 1
             time.sleep(1.5)
+        self.why = f"試 7 次:抓不到公豬 {no_grab} 次、離太遠抱不過來 {far} 次、放到母豬身上沒跳出視窗 {no_ask} 次"
         return "retry"
 
 
@@ -657,7 +673,7 @@ def tend(RT, act=True, pen=()):
             r = pz.pair(m["no"], f["no"])
             if r != "ok":
                 st["fail"] += 1
-                how = f"跳出沒看過的視窗(看 {PAIR_SHOT})" if r == "dialog" else "沒配成"
+                how = f"跳出沒看過的視窗(看 {PAIR_SHOT})" if r == "dialog" else f"沒配成:{pz.why}"
                 out.append(f"自動配種:{tag} {how}(第 {st['fail']} 次,下次再試)")
                 st["log"].append(f"{stamp()} {tag} {how}")
                 if st["fail"] % FAIL_AI == 0:
@@ -667,7 +683,7 @@ def tend(RT, act=True, pen=()):
             m["paired"] = f["paired"] = stamp()
             m["mate"], f["mate"] = f["no"], m["no"]
             st["fail"], st["pairs"] = 0, st["pairs"] + 1
-            goal = "可能是精英豬/婚禮豬(各 20%)" if is_mix(m["bType"]) else "會生雜種豬"
+            goal = f"可能是{goal_text()}(各 20%)" if is_mix(m["bType"]) else "會生雜種豬"
             out.append(f"自動配種:配對成功 {tag},{goal}")
             st["log"].append(f"{stamp()} 配對 {tag}")
             save(st)

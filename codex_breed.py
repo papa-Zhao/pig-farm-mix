@@ -351,7 +351,7 @@ def tend(RT):
             if own and boar[1].get("isRental") == "1":
                 pz.no_rent(boar[0])                # 這輪沒配成的話,別先被別的玩家租走
             res = pz.pair(boar[0], no)
-            res, why, who = ("ok" if res == "ok" else "retry"), f"跟自己的公豬配({res})", ab.get(int(boar[1]["bType"]), {}).get("name", "公豬")
+            res, why, who = ("ok" if res == "ok" else "retry"), f"跟自己的公豬配({res}{':' + pz.why if res == 'retry' else ''})", ab.get(int(boar[1]["bType"]), {}).get("name", "公豬")
         else:
             res, why, price, who = rent_for(RT, pz, pig, want, got, names, ab)
         C.goto_tab("plaza")
