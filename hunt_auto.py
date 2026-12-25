@@ -539,6 +539,66 @@ def badge_count(img, cx):
     return digits(cv2.resize(cv2.cvtColor(m, cv2.COLOR_GRAY2BGR), None, fx=1.6, fy=1.6))
 
 
+# 「使用道具」畫面(2026-12-25 BLUE 實看):上排 蝸牛/紅蘋果/青蘋果、下排 5 個彩色蘑菇,左上角咖啡色徽章 = 個數
+ITEM_BADGE = {"蝸牛": (242, 805), "紅蘋果": (411, 805), "青蘋果": (579, 805),
+              "肉色": (197, 980), "灰色": (310, 980), "米色": (422, 980), "粉紅色": (534, 980), "白色": (647, 980)}
+MUSHROOM_POS = {"肉色": (225, 1040), "灰色": (337, 1040), "米色": (450, 1040), "粉紅色": (562, 1040), "白色": (674, 1040)}
+
+
+def read_items(img):
+    """道具畫面每種道具的個數 {名稱: 數字};任何一個讀不到 → None(不存,免得記錯)。"""
+    out = {}
+    for name, (cx, cy) in ITEM_BADGE.items():
+        g = cv2.cvtColor(img[cy - 16:cy + 17, cx - 26:cx + 27], cv2.COLOR_BGR2GRAY)
+        out[name] = item_digits(g)
+    return out if all(v is not None for v in out.values()) else None
+
+
+def item_glyphs(g):
+    """徽章灰階圖 → 由左到右每個數字的 24×20 去背圖(高度縮成 24、寬度照比例置中)。"""
+    m = (g > 170).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(m)
+    out = []
+    for x, y, w, h in sorted((tuple(st[i][:4]) for i in range(1, n) if 14 <= st[i][3] <= 26 and st[i][4] >= 20)):
+        c = cv2.resize(m[y:y + h, x:x + w] * 255, (max(1, min(20, round(w * 24 / h))), 24), interpolation=cv2.INTER_AREA)
+        k = np.zeros((24, 20), np.uint8)
+        x0 = (20 - c.shape[1]) // 2
+        k[:, x0:x0 + c.shape[1]] = c
+        out.append(k)
+    return out
+
+
+_ITEM_TPL = {}
+
+
+def item_digits(g):
+    """咖啡底白字的小徽章 → 數字;認不得 → None(樣板 templates\\items\\N.png)。"""
+    if not _ITEM_TPL:
+        for d in range(10):
+            t = C.imread(os.path.join(C.TPL, "items", f"{d}.png"))
+            if t is not None:
+                _ITEM_TPL[d] = t[:, :, 0]
+    s = ""
+    for k in item_glyphs(g):
+        v, d = max((float(cv2.matchTemplate(k, t, cv2.TM_CCOEFF_NORMED)[0][0]), d) for d, t in _ITEM_TPL.items())
+        if v < 0.6:
+            return None
+        s += str(d)
+    return int(s) if s else None
+
+
+def use_mushroom(img, color):
+    """點一下蘑菇;圖示附近有變化(選取)而且「開始」還在 → True。前後各留一張圖。"""
+    x, y = MUSHROOM_POS[color]
+    C.tap(x, y); time.sleep(1.0)
+    img2 = screen(); shot(img2, "mushroom")
+    d = cv2.absdiff(img, img2)[480:1150, 150:750].max(axis=2)
+    changed = int((d > 40).sum())
+    ok = changed > 300 and btn(img2, "btn_start") is not None
+    log(f"點{color}蘑菇:畫面變化 {changed} 點,{'已選取' if ok else '沒看到選取'}")
+    return ok
+
+
 def pig_nos():
     """記憶體 pig_data 裡本帳號現有的 no 集合(讀不到回傳 None)。"""
     try:
@@ -732,6 +792,10 @@ def save_state(**kw):
         st = {}
     if "tickets" in kw:
         st["tickets"], st["tickets_at"] = kw["tickets"], time.strftime("%Y-%m-%d %H:%M")
+    if kw.get("items"):
+        st["items"], st["items_at"] = kw["items"], time.strftime("%Y-%m-%d %H:%M")
+    if "mushroom_fail" in kw:                 # 連續沒生效次數;2 次就不再用(hunt_daily.options),修好後改回 0
+        st["mushroom_fail"] = 0 if kw["mushroom_fail"] == 0 else st.get("mushroom_fail", 0) + 1
     if kw.get("kept"):
         st.setdefault("kept", []).append(dict(time=time.strftime("%Y-%m-%d %H:%M"), **kw["kept"]))
         st["kept"] = st["kept"][-50:]
@@ -804,6 +868,7 @@ def hunt(plan):
     aim = ColorAim(plan)
     caught, released, throws, misses = [], [], 0, 0
     kept = None
+    items, mush, mush_checked = None, False, False
     result_note = None
     t_end = time.time() + A.max_min * 60
     unknown = 0
@@ -819,6 +884,11 @@ def hunt(plan):
                 aim.refresh()
                 if not aim.stream:
                     time.sleep(0.3); continue
+                if mush and throws == 0 and not mush_checked and any(aim.colors):   # 場上應該全是這個顏色
+                    mush_checked = True
+                    good = {c for c in aim.colors if c} == {A.mushroom}
+                    log(f"{A.mushroom}蘑菇{'生效' if good else '沒生效'}:場上 {aim.colors}")
+                    save_state(mushroom_fail=0 if good else 1)
                 cmd = force[throws] if throws < len(force) else "auto"
                 aim.low = cmd == "release"
                 rec = aim.throw_miss(img, t_img) if cmd == "miss" else aim.throw(img, t_img)
@@ -912,9 +982,20 @@ def hunt(plan):
                     C.tap(*p); time.sleep(1.5)
                 break
             if throws == 0 and btn(img, "btn_start"):       # 「使用道具」畫面:留一張圖(有哪些道具、各幾個)
-                shot(img, "items")
-                if A.mushroom:                              # 還沒看過這個畫面 → 先不點,照常開始
-                    log(f"想用{A.mushroom}蘑菇,但還不會點選,這次不用")
+                if items is None:                           # 只在第一次看到這個畫面時處理
+                    shot(img, "items")
+                    items = read_items(img) or {}
+                    log(f"道具:{items or '讀不到'}")
+                    want = A.mushroom and any(o["color"] == A.mushroom and o.get("uniq") for o in plan["colors"])
+                    if want and items.get(A.mushroom, 1) > 0:
+                        mush = use_mushroom(img, A.mushroom)
+                        if mush and items:
+                            items[A.mushroom] -= 1
+                        if not mush:
+                            save_state(mushroom_fail=1)
+                    save_state(items=items)
+                    if want:
+                        continue                            # 點過道具 → 重新看畫面再按「開始」
             p = btn(img, "btn_start", "btn_yes", "btn_ok") or find_text(boxes, "開始", "OK")
             if p:
                 C.tap(*p); time.sleep(1.5); unknown = 0
@@ -946,7 +1027,8 @@ def hunt(plan):
     if not kept and not released:
         parts.append("沒抓到")
     left = (n_t - 1) if isinstance(n_t, int) else "?"
-    line = (f"{A.field}{A.ticket}券:" + (f"買 {tbtn} 券 ×1(-{PRICE[tbtn]}pt);" if bought else "") + ";".join(parts)
+    line = (f"{A.field}{A.ticket}券:" + (f"買 {tbtn} 券 ×1(-{PRICE[tbtn]}pt);" if bought else "")
+            + (f"用{A.mushroom}蘑菇;" if mush else "") + ";".join(parts)
             + f";丟 {throws} 繩;剩 {tbtn} {left} 張")
     return 0, line, None
 

@@ -226,7 +226,8 @@ def options(acc, free_pt=None, done=(), owned=None):
     ran = runs_today(acc)
     out, why = [], []
     plist = hunt_plan.pools(acc, owned_now() if owned is None else owned)
-    picks = hunt_plan.mushroom_picks(plist, load(f"hunt_state_{acc}.json", {}).get("items"))   # 2026-12-25 彩色蘑菇
+    hs = load(f"hunt_state_{acc}.json", {})              # 2026-12-25 彩色蘑菇;連續 2 次沒生效就停用
+    picks = hunt_plan.mushroom_picks(plist, hs.get("items")) if hs.get("mushroom_fail", 0) < 2 else {}
     for p in plist:
         tag = f"{p['field']}{p['ticket']}券"
         if p["score"] <= 0:
