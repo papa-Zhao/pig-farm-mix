@@ -159,11 +159,11 @@ def weight(pno):
 
 
 def unique_field(pno):
-    """2026-12-25 使用者:「地區唯一圖鑑為優先狩獵目標」。只在一個場地抓得到(普通/稀有券不分)、
-    而且 C/B/A 進貨買不到 → 回傳那個場地;其他 → None。配種不算管道(同 channels)。"""
+    """2026-12-25 使用者:「地區唯一圖鑑為優先狩獵目標」。同一場地的普通券和稀有券算不同區域,
+    所以 = 只在一個「場地×券別」抓得到、而且 C/B/A 進貨買不到 → 回傳那個場地券別(如「草原普通」);其他 → None。配種不算管道(同 channels)。"""
     ch = channels().get(pno, set())
-    fields = {f for f in FIELDS + GLOBAL for t in TICKETS if f"{f}{t}" in ch}
-    return fields.pop() if len(fields) == 1 and not any(c.startswith("進貨") for c in ch) else None
+    only = next(iter(ch)) if len(ch) == 1 else ""
+    return only if only and not only.startswith("進貨") else None
 
 
 def pools(account, owned=()):
