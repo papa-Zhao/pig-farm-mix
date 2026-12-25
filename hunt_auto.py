@@ -599,6 +599,104 @@ def use_mushroom(img, color):
     return ok
 
 
+# 2026-12-25 使用者:蘑菇成功後把蝸牛和大套索也加入。只跟蘑菇一起用在難抓場地(場上同色,套索變大也不會套錯顏色),
+# 只用手上有的,不買。一次只多試一種:沒落空 → ok、落空 2 次以上或沒抓到 → bad(停用)、落空 1 次 → 下次再試。
+AIDS = ("蝸牛", "大套索")
+SNAIL_POS = (275, 865)
+LASSO_NEXT, LASSO_PREV, LASSO_BADGE = (683, 632), (217, 632), (358, 529)
+
+
+def hunt_state():
+    try:
+        return json.load(open(os.path.join(HERE, f"hunt_state_{A.account}.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def aids_to_use(st, items):
+    """這次要用的輔助道具:蘑菇已確認生效(mushroom_fail == 0)才開始;ok 的全部 + 第一個還沒試過的。"""
+    if st.get("mushroom_fail") != 0:
+        return []
+    out = []
+    for a in AIDS:
+        state = (st.get("aids") or {}).get(a)
+        if state == "bad" or items.get(a, 1 if a == "大套索" else 0) <= 0:
+            continue
+        out.append(a)
+        if state != "ok":
+            break
+    return out
+
+
+def judge_aids(used, aids, throws, caught):
+    """狩獵結束後更新 aids 狀態 {名稱: ok/bad};回傳新的 dict。"""
+    aids = dict(aids or {})
+    test = [a for a in used if aids.get(a) != "ok"] or list(used)
+    miss = throws - caught
+    if used and (miss >= 2 or (throws and not caught)):
+        aids.update({a: "bad" for a in test})
+    elif used and throws and miss == 0:
+        aids.update({a: "ok" for a in test})
+    return aids
+
+
+def lasso_count(img):
+    """上方套索格的個數:∞(普通套索)→ None、讀不到 → -1。"""
+    cx, cy = LASSO_BADGE
+    g = cv2.cvtColor(img[cy - 16:cy + 17, cx - 28:cx + 29], cv2.COLOR_BGR2GRAY)
+    n, _, st, _ = cv2.connectedComponentsWithStats((g > 170).astype(np.uint8))
+    if any(st[i][4] >= 20 and st[i][2] > 1.2 * st[i][3] for i in range(1, n)):   # 橫的 = ∞(數字都是直的)
+        return None
+    n = item_digits(g)
+    return -1 if n is None else n
+
+
+def pick_lasso():
+    """按右箭頭換到手上有的大套索 → 個數;沒有 → 換回普通套索(∞),回傳 0。絕不停在 0 個的套索上。"""
+    for arrow in (LASSO_NEXT, LASSO_PREV):
+        for _ in range(4):
+            C.tap(*arrow); time.sleep(0.8)
+            n = lasso_count(screen())
+            if n is None:
+                return 0
+            if n > 0 and arrow == LASSO_NEXT:
+                return n
+    log("套索換不回普通的")
+    return 0
+
+
+def mushroom_kept(before, selected, now, color):
+    """點了別的道具後,蘑菇還在選取狀態?(圖示比較像選取後還是選取前)"""
+    x, y = MUSHROOM_POS[color]
+    d = lambda a: int(cv2.absdiff(a, now)[y - 85:y + 55, x - 58:x + 58].sum())
+    return d(selected) <= d(before)
+
+
+def add_aids(before, color, want, items):
+    """蘑菇選好後加上輔助道具;蘑菇被取消就重點蘑菇、那個道具停用。回傳 (真的用到的, 要停用的)。"""
+    used, bad = [], []
+    selected = screen()
+    for a in want:
+        img = screen()
+        if a == "蝸牛":
+            C.tap(*SNAIL_POS); time.sleep(1.0)
+            now = screen()
+            ok = int((cv2.absdiff(img, now)[785:925, 195:345].max(axis=2) > 40).sum()) > 100
+        else:
+            n = pick_lasso()
+            now, ok = screen(), n > 0
+            items[a] = max(0, n)
+        kept = mushroom_kept(before, selected, now, color)
+        log(f"加{a}:{'已選取' if ok else '沒選到'};蘑菇{'還在' if kept else '被取消'}")
+        if not kept:
+            bad.append(a)
+            use_mushroom(now, color)
+        elif ok:
+            used.append(a); items[a] = items.get(a, 1) - 1
+    shot(screen(), "aids")
+    return used, bad
+
+
 def pig_nos():
     """記憶體 pig_data 裡本帳號現有的 no 集合(讀不到回傳 None)。"""
     try:
@@ -796,6 +894,8 @@ def save_state(**kw):
         st["items"], st["items_at"] = kw["items"], time.strftime("%Y-%m-%d %H:%M")
     if "mushroom_fail" in kw:                 # 連續沒生效次數;2 次就不再用(hunt_daily.options),修好後改回 0
         st["mushroom_fail"] = 0 if kw["mushroom_fail"] == 0 else st.get("mushroom_fail", 0) + 1
+    if "aids" in kw:                          # 蝸牛/大套索的試用結果 {名稱: ok/bad};bad 要重試就刪掉
+        st["aids"] = kw["aids"]
     if kw.get("kept"):
         st.setdefault("kept", []).append(dict(time=time.strftime("%Y-%m-%d %H:%M"), **kw["kept"]))
         st["kept"] = st["kept"][-50:]
@@ -868,7 +968,7 @@ def hunt(plan):
     aim = ColorAim(plan)
     caught, released, throws, misses = [], [], 0, 0
     kept = None
-    items, mush, mush_checked = None, False, False
+    items, mush, mush_checked, aids_used = None, False, False, []
     result_note = None
     t_end = time.time() + A.max_min * 60
     unknown = 0
@@ -993,7 +1093,16 @@ def hunt(plan):
                             items[A.mushroom] -= 1
                         if not mush:
                             save_state(mushroom_fail=1)
-                    save_state(items=items)
+                        else:
+                            st0 = hunt_state()
+                            have = dict(st0.get("items") or {}, **items)     # 大套索個數不在這個畫面,用上次記的
+                            aid_list = aids_to_use(st0, have)
+                            if aid_list:
+                                aids_used, bad = add_aids(img, A.mushroom, aid_list, have)
+                                items = have
+                                if bad:
+                                    save_state(aids=dict(st0.get("aids") or {}, **{a: "bad" for a in bad}))
+                    save_state(items=dict(hunt_state().get("items") or {}, **items))
                     if want:
                         continue                            # 點過道具 → 重新看畫面再按「開始」
             p = btn(img, "btn_start", "btn_yes", "btn_ok") or find_text(boxes, "開始", "OK")
@@ -1015,6 +1124,10 @@ def hunt(plan):
     finally:
         aim.close()
     back_pen()
+    if aids_used:
+        new_aids = judge_aids(aids_used, hunt_state().get("aids"), throws, len(caught))
+        log(f"輔助道具 {'、'.join(aids_used)}:丟 {throws} 繩抓到 {len(caught)} → {new_aids}")
+        save_state(aids=new_aids)
     parts = []
     if kept:
         save_state(kept=dict(field=A.field, ticket=A.ticket, bType=kept.get("bType"), name=kept.get("name"),
@@ -1028,7 +1141,7 @@ def hunt(plan):
         parts.append("沒抓到")
     left = (n_t - 1) if isinstance(n_t, int) else "?"
     line = (f"{A.field}{A.ticket}券:" + (f"買 {tbtn} 券 ×1(-{PRICE[tbtn]}pt);" if bought else "")
-            + (f"用{A.mushroom}蘑菇;" if mush else "") + ";".join(parts)
+            + ("用" + "+".join([f"{A.mushroom}蘑菇", *aids_used]) + ";" if mush else "") + ";".join(parts)
             + f";丟 {throws} 繩;剩 {tbtn} {left} 張")
     return 0, line, None
 
