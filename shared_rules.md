@@ -29,7 +29,7 @@ Entry formats: something happened `<article class="r"><h2>MM/DD HH:MM 巡場<spa
 ## 留種與進貨(2026-12-15 起,使用者同意)
 - 留種維持原判定:只留能配出新圖鑑的 BLUE ♀(「任何母豬都留」已於同日依使用者要求取消)。
 - 賺錢號(2026-12-22 使用者同意):長成的 ♀ 自動放進廣場給使用者配種,廣場已有 3 頭就照常出貨,配種滿 25 次自動停(routine.py `money_keep`,設定在 breed_keep.json 的 money)。log 印「留種:… 放進豬豬廣場」是正常;不發通知,寫在日報。頭數記在 plaza_state_money.json。
-- BLUE 進貨等級由 stock_plan.py 每一格自己排(2026-12-16 起;排序值 = 分數 ÷ (佔欄小時 + 花費÷200) × 24),strategy.json 裡 BLUE 的 buy_grade 不使用,不用改、不用建議。
+- BLUE 進貨等級由 stock_plan.py 每一格自己排(2026-12-16 起;排序值 = 分數 ÷ (佔欄小時 + 花費÷200) × 24;2026-12-25 起有「地區唯一圖鑑」的狩獵一律排在前面,見 docs/hunt-auto.md 文末),strategy.json 裡 BLUE 的 buy_grade 不使用,不用改、不用建議。
 
 ## 2026-12-22 四項修正(兩帳號)
 - 伊比利亞豬/(橡子餵食) p7 餓的時候會搶吃別頭的雜糧而養成失敗 → routine.py `GUARD`:一餓就最先餵橡子,吃滿 10 次後也繼續餵到長成;牠醒著又餓時不放別的飼料(印「餵食延後 …還餓著會搶吃」,正常,不用處理)。手動餵食也照這個順序。

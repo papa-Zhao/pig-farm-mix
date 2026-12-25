@@ -201,8 +201,10 @@ def options(acc, free_pt=None, done=(), owned=None):
                 why.append(f"{tag}:沒有 NORMAL 券,自由點數 {free_pt} 不夠買")
                 continue
         out.append(dict(kind="hunt", field=p["field"], ticket=p["ticket"], btn=p["btn"], buy=buy, p=p["score"],
+                        p_uniq=p["p_uniq"], uniq=p["uniq_score"], uniq_names=p["uniq_names"],
                         plan=p["plan"], new=p["new"], hunt_new=p["hunt_new"], life=p["life"],
-                        why=f"{tag}:新圖鑑 {p['new']} 種(只能狩獵 {p['hunt_new']}),最好顏色 新圖鑑 {p['p_raw']:.0%}"
+                        why=f"{tag}:新圖鑑 {p['new']} 種(只能狩獵 {p['hunt_new']}、地區唯一 {len(p['uniq_names'])}),"
+                            f"第一順位顏色 地區唯一 {p['p_uniq']:.0%}、新圖鑑 {p['p_raw']:.0%}"
                             f"、加權 {p['best']:.3f}(權重 1/√可用管道數)× 命中 "
                             f"{hunt_plan.HIT[p['field']]};{p['btn']} {n if n is not None else '?'} 張"
                             + (",沒券時用 pt 買" if buy and p["btn"] == "NORMAL" else "")))

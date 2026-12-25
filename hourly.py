@@ -272,7 +272,7 @@ def stock_order_lines(opts):
     import stock_plan
     if not opts:
         return ["進貨順序:沒有可用的選項"]
-    return (["進貨順序(排序值越高越優先;括號 = 新圖鑑分數 / 佔欄小時 / 花費):"]
+    return (["進貨順序(有地區唯一圖鑑的狩獵先,依唯一值排;其餘看排序值;括號 = 新圖鑑分數 / 佔欄小時 / 花費):"]
             + [f"  {i}. {stock_plan.line(o)}" for i, o in enumerate(opts, 1)])
 
 
@@ -286,9 +286,10 @@ def hunt_plan_lines(pick):
         plan = pick["plan"]
         pad = lambda s: s + "　" * max(0, 3 - len(s))       # 顏色名 2~3 字,用全形空白對齊
         lines.append("  瞄準順序:")
-        lines += [f"    {i}. {pad(o['color'])}  新圖鑑 {o['new']}/{o['n']}" for i, o in enumerate(plan["colors"], 1)]
+        lines += [f"    {i}. {pad(o['color'])}  新圖鑑 {o['new']}/{o['n']}"
+                  + (f"(地區唯一:{'、'.join(o['uniq_names'])})" if o.get("uniq") else "") for i, o in enumerate(plan["colors"], 1)]
         lines.append("  每繩:剩 >2.3 秒只瞄第 1 順位 → >1.3 秒放寬到有新圖鑑的顏色 → 最後任何顏色")
-        lines.append(f"  留/放生(該組新圖鑑機率 ≥ {plan['keep_min']:.0%} 才留;"
+        lines.append(f"  留/放生(該組新圖鑑機率 ≥ {plan['keep_min']:.0%} 或可能是地區唯一圖鑑才留;"
                      + ("最後一次抓到的一律留):" if plan["last_keep"] else "最後一次不合也放生):"))
         for t in hunt_plan.keep_table(plan):
             if not t["keep"] and not t["drop"]:

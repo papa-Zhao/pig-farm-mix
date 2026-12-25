@@ -2,6 +2,9 @@ r"""進貨順序:狩獵和 A/B/C 進貨放在同一層,依「每欄位每天拿�
 
     python stock_plan.py blue [自由點數]     # 印出排序,第一名是狩獵時印出它的狩獵規則(不碰遊戲)
 
+2026-12-25 使用者:先排「地區唯一圖鑑」(hunt_plan.unique_field:只在一個場地抓得到、進貨買不到的未收集品種)。
+  第一層:第一順位顏色有地區唯一圖鑑的狩獵,依唯一值(同下面公式,分數換成地區唯一圖鑑的機率)排,一律在第二層前面。
+  第二層:其他狩獵和 A/B/C 進貨,依排序值排。
 排序值 = 分數 ÷ (佔欄小時 + 花費 ÷ PT_PER_HOUR) × 24
   - 分數 = 拿到未收集圖鑑的機率,每種圖鑑再乘權重 1/√可用管道數(hunt_plan.weight,使用者 2026-12-16 選 F)。
       進貨 X級:Σ 未收集且沒在養的品種的實際進貨機率(hunt_plan.buy_rates,網站資料,跟實際進貨紀錄吻合)。
@@ -78,7 +81,8 @@ def rank(acc="blue", free_pt=None, done=(), owned=None):
     for o in opts:
         o["cost"], o["hours"] = cost(o), round(slot_hours(o.get("life")), 1)
         o["value"] = round(o["p"] / (o["hours"] + o["cost"] / PT_PER_HOUR) * 24, 3)
-    opts.sort(key=lambda o: (-o["value"], -o["p"], o["kind"] == "hunt"))
+        o["uniq_value"] = round(o.get("uniq", 0) / (o["hours"] + o["cost"] / PT_PER_HOUR) * 24, 3)
+    opts.sort(key=lambda o: (-o["uniq_value"], -o["value"], -o["p"], o["kind"] == "hunt"))
     return opts, w1 + w2
 
 
@@ -91,7 +95,8 @@ def label(o):
 
 
 def line(o):
-    return f"{o['value']:.2f}  {label(o)}  ({o['p']:.3f} / {o['hours']:g}h / {o['cost']}pt)"
+    tag = f"[地區唯一 {o['uniq_value']:.2f}] " if o.get("uniq_value") else ""
+    return f"{tag}{o['value']:.2f}  {label(o)}  ({o['p']:.3f} / {o['hours']:g}h / {o['cost']}pt)"
 
 
 if __name__ == "__main__":

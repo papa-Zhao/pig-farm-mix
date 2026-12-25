@@ -10,9 +10,9 @@ r"""狩獵計畫:依「該帳號圖鑑還沒收集的品種」決定 先瞄哪�
     codex_blue.json / codex_money.json 已收錄品種(collected[].pNo)
 規則(遊戲機制:同一張券、同一顏色裡每個品種機率相同 → 候選清單的「Artifact 機率」= 1/該色品種數):
     價值  2 = 圖鑑沒有、小屋也沒有(新圖鑑)   1 = 圖鑑沒有但小屋已有一頭在養   0 = 已收錄
-    顏色優先序 = 該色候選裡 價值 2 的比例高的先(同分看 價值≥1 比例、再看平均售價)
+    顏色優先序 = 該色候選裡「地區唯一」新圖鑑比例高的先(2026-12-25),其次看新圖鑑加權分數、比例、平均售價
     抓到後:畫面只看得到 星數 / 挑食 / 放牧 → 該色候選中符合這三項的品種,算「是新圖鑑」的機率 p_new;
-            p_new ≥ keep_min 就留(進貨),否則放生重抓;最後一次機會(或最後一條繩)抓到的一律留(last_keep)。
+            p_new ≥ keep_min、或符合的候選裡有地區唯一新圖鑑(2026-12-25)就留(進貨),否則放生重抓;最後一次機會(或最後一條繩)抓到的一律留(last_keep)。
 狩獵腳本(hunt_auto.py)讀這份計畫執行;它也會把當下小屋裡的 bType 傳進 build(owned=…)。
 """
 import argparse, json, os, re, sys
@@ -158,17 +158,29 @@ def weight(pno):
     return 1 / max(1, k) ** 0.5
 
 
+def unique_field(pno):
+    """2026-12-25 使用者:「地區唯一圖鑑為優先狩獵目標」。只在一個場地抓得到(普通/稀有券不分)、
+    而且 C/B/A 進貨買不到 → 回傳那個場地;其他 → None。配種不算管道(同 channels)。"""
+    ch = channels().get(pno, set())
+    fields = {f for f in FIELDS + GLOBAL for t in TICKETS if f"{f}{t}" in ch}
+    return fields.pop() if len(fields) == 1 and not any(c.startswith("進貨") for c in ch) else None
+
+
 def pools(account, owned=()):
     """各場地+券別:new = 候選中的新圖鑑種數、best = 最好顏色的加權分數(Σ 新圖鑑的 1/√可用管道數 ÷ 該色種數)、
+    「最好顏色」= 瞄準順序第一個(2026-12-25 起先看地區唯一圖鑑比例);uniq_score = 該色地區唯一圖鑑比例 × HIT。
     p_raw = 最好顏色的實際新圖鑑比例;score = best × HIT[場地](stock_plan 再 ÷ 佔欄位時間和花費,跟 A/B/C 進貨比)。"""
     out = []
     for field, ticket in POOLS:
         p = build(account, field, ticket, owned)
-        best = max((o["score"] for o in p["colors"]), default=0.0)
+        top = p["colors"][0]
+        best = top["score"]
         life = [c["life"] for c in p["candidates"] if c["color"] == p["color_order"][0] and c["life"]]
         out.append(dict(field=field, ticket=ticket, btn=TICKETS[ticket], new=sum(o["new"] for o in p["colors"]),
                         hunt_new=sum(o["hunt_new"] for o in p["colors"]),
-                        best=best, p_raw=max((o["p_new"] for o in p["colors"]), default=0.0),
+                        best=best, p_raw=top["p_new"],
+                        p_uniq=top["p_uniq"], uniq_score=round(top["p_uniq"] * HIT[field], 3),
+                        uniq_names=[n for o in p["colors"] for n in o["uniq_names"]],
                         score=round(best * HIT[field], 3), plan=p,
                         life=sum(life) / len(life) if life else None,     # 最好顏色的平均成豬時數(算佔欄位多久)
                         names=[n for o in p["colors"] for n in o["new_names"]]))
@@ -189,7 +201,7 @@ def keep_table(plan):
             p = sum(c["value"] == 2 for c in cs) / len(cs)
             label = f"★{rare}{picky or ''}{'要放牧' if exer else ''}"
             names = [f"#{c['pNo']}{c['name']}" + ("(新)" if c["value"] == 2 else "") for c in cs]
-            (keep if p >= plan["keep_min"] else drop).append((label, round(p, 2), names))
+            (keep if p >= plan["keep_min"] or any(c.get("uniq") for c in cs) else drop).append((label, round(p, 2), names))
         out.append(dict(color=col, keep=keep, drop=drop))
     return out
 
@@ -197,7 +209,8 @@ def keep_table(plan):
 def describe(plan):
     """給人看的狩獵規則:地點、券別、瞄準顏色順序、留/不留條件。"""
     lines = [f"地點:{plan['field']};券:{plan['ticket']}券({plan['ticket_btn']})",
-             "瞄準顏色順序:" + " > ".join(f"{o['color']}(新 {o['new']}/{o['n']})" for o in plan["colors"])
+             "瞄準顏色順序:" + " > ".join(f"{o['color']}(新 {o['new']}/{o['n']}"
+                                         + (f",地區唯一 {o['uniq']}" if o.get("uniq") else "") + ")" for o in plan["colors"])
              + ";每繩剩 >2.3 秒只瞄第一順位、>1.3 秒放寬到有新圖鑑的顏色、最後任何顏色"]
     for t in keep_table(plan):
         if not t["keep"] and not t["drop"]:
@@ -205,7 +218,7 @@ def describe(plan):
         k = "、".join(f"{l}({p:.0%})" for l, p, _ in t["keep"]) or "無"
         d = "、".join(f"{l}({p:.0%})" for l, p, _ in t["drop"]) or "無"
         lines.append(f"{t['color']}:留 {k};放生 {d}")
-    lines.append(f"留的條件:抓到後該組新圖鑑機率 ≥ {plan['keep_min']:.0%};"
+    lines.append(f"留的條件:抓到後該組新圖鑑機率 ≥ {plan['keep_min']:.0%},或該組可能是地區唯一圖鑑;"
                  + ("最後一次(還有 0 次)抓到的一律留" if plan["last_keep"] else "最後一次不合也放生"))
     return lines
 
@@ -232,7 +245,7 @@ def build(account, field, ticket, owned=(), keep_min=0.3, last_keep=True):
         value = 0 if r["pNo"] in have else (1 if r["pNo"] in owned else 2)
         cands.append(dict(pNo=r["pNo"], name=r["name"], color=r["color"], rare=r["rare"],
                           picky=picky_label(info["foods"]), foods=info["foods"], exer=info["exer"],
-                          price=info["price"], value=value, buy=info.get("buy", True), life=info.get("life")))
+                          price=info["price"], value=value, uniq=value == 2 and unique_field(r["pNo"]) is not None, buy=info.get("buy", True), life=info.get("life")))
     colors = {}
     for c in cands:
         colors.setdefault(c["color"], []).append(c)
@@ -240,15 +253,19 @@ def build(account, field, ticket, owned=(), keep_min=0.3, last_keep=True):
     for col, cs in colors.items():
         n = len(cs)
         new = [c for c in cs if c["value"] == 2]
+        uniq = [c for c in new if c["uniq"]]   # 地區唯一的新圖鑑
         hunt = [c for c in new if not c["buy"]]           # 新圖鑑而且進貨買不到(只列出來看)
         order.append(dict(color=col, n=n, new=len(new), p_new=round(len(new) / n, 3),
+                          uniq=len(uniq), p_uniq=round(len(uniq) / n, 3),
+                          uniq_names=[f"#{c['pNo']}{c['name']}" for c in uniq],
                           hunt_new=len(hunt), p_hunt=round(len(hunt) / n, 3),
                           score=round(sum(weight(c["pNo"]) for c in new) / n, 3),     # 2026-12-16:權重 1/√可用管道數
                           p_any=round(sum(c["value"] >= 1 for c in cs) / n, 3),
                           avg_price=round(sum(c["price"] for c in cs) / n),
                           new_names=[f"#{c['pNo']}{c['name']}" + ("*" if not c["buy"] else "") for c in new]))
     # 2026-12-16 使用者:顏色順序 = 加權分數(新圖鑑的 1/√可用管道數 加總 ÷ 該色種數),同分看 p_new、p_any、售價
-    order.sort(key=lambda o: (-o["score"], -o["p_new"], -o["p_any"], -o["avg_price"]))
+    # 2026-12-25 使用者:地區唯一圖鑑比例最優先,其次才是上面的順序
+    order.sort(key=lambda o: (-o["p_uniq"], -o["score"], -o["p_new"], -o["p_any"], -o["avg_price"]))
     return dict(account=account, field=field, ticket=ticket, ticket_btn=TICKETS[ticket],
                 codex_read_at=read_at, owned_now=sorted(owned), keep_min=keep_min, last_keep=last_keep,
                 color_order=[o["color"] for o in order], colors=order, candidates=cands)
@@ -269,9 +286,11 @@ def judge(plan, color, rare, picky, exer):
     m = [c for c in cs if ok(c)]
     if not m and plan.get("others"):            # 2026-12-22 活動狩獵:當月限定跟攻略站列的不一樣 → 查全部活動豬
         m = [c for c in plan["others"] if (color is None or c["color"] == color) and ok(c)]
+    # 2026-12-25:可能是地區唯一圖鑑也留(同組已收集的多,機率常不到 keep_min → 以前瞄到了又放生);讀錯退回整色時不算
+    uniq = any(c.get("uniq") for c in m)
     m = m or cs                                 # 全部篩掉 = 讀錯或資料有缺 → 退回整個顏色
     p_new = sum(c["value"] == 2 for c in m) / len(m) if m else 0.0
-    return p_new >= plan["keep_min"], round(p_new, 3), m
+    return p_new >= plan["keep_min"] or uniq, round(p_new, 3), m
 
 
 def main():
