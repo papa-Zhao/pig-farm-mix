@@ -415,6 +415,9 @@ def tend(RT):
         pending = carrying(st["pigs"], rows, got)
     medicine()
     save(st)
+    if not MONEY:
+        import codex_watch
+        codex_watch.save_plaza(rows)               # 2026-12-25:排序要知道廣場裡有哪些豬(不重複抓)
     out += others(rows, {p["no"] for p in breed.load()["pigs"] + st["pigs"]}, got, names)
     return out
 

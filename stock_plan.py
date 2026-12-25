@@ -46,7 +46,7 @@ def slot_hours(life):
 def buy_options(acc, free_pt=None, owned=None):
     have, _ = hunt_plan.collected(acc)
     have = have - hunt_plan.parents_wanted(acc, have)
-    owned = set(HD.owned_now() if owned is None else owned)
+    owned = set(HD.owned_now() if owned is None else owned) | hunt_plan.plaza_owned(acc)
     about, rates = hunt_plan.about(), hunt_plan.buy_rates()
     out, why = [], []
     for grade, price in strategy.GRADE_PRICE.items():

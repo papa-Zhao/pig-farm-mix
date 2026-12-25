@@ -775,6 +775,13 @@ def start(money, auto=False):
     except Exception as e:                  # noqa: BLE001  地板沒買到不影響巡場
         print(f"母豬用地板失敗:{str(e)[:80]}")
         st["pt_unsure"] = True
+    lost = []
+    if not money:                           # 2026-12-25 使用者同意:未收錄的豬不是巡場出貨就不見了 → 收尾後重掃圖鑑
+        try:
+            import codex_watch
+            lost = codex_watch.check({int(no): (name.strip(), int(bt)) for no, name, _, bt in status})
+        except Exception as e:              # noqa: BLE001  不影響巡場
+            print(f"未收錄豬的檢查失敗:{str(e)[:80]}")
     for x in did:
         print("自動:" + x)
     need_ai += more_ai
@@ -800,7 +807,7 @@ def start(money, auto=False):
            + f"小屋 {pen_n}" + (f";{pt}pt" if pt is not None else "")
            + (";需要AI:" + " / ".join(need_ai) if need_ai else ""))
     return dict(mode="FULL" if need_ai or due else "QUICK", time=now, shipped=shipped, fed=fed, did=did,
-                need_ai=need_ai, due=due, log=log, pt=pt, wake=bool(need_ai))
+                need_ai=need_ai, due=due, log=log, pt=pt, wake=bool(need_ai), rescan=lost)
 
 
 def entries(runs, pt_now):
@@ -915,6 +922,16 @@ def main_auto(money):
         f.write(f"- {r['log']}\n")
     if os.path.exists(lock):
         os.remove(lock)
+    if r.get("rescan") and not r.get("wake"):       # 要叫醒 AI 時不搶畫面,下一輪再掃
+        try:
+            import codex_watch
+            line = codex_watch.rescan(r["rescan"])
+            if line:
+                print(line)
+                with open(c["hist"], "a", encoding="utf-8") as f:
+                    f.write(f"- {time.strftime('%Y-%m-%d %H:%M')} (自動){line}\n")
+        except Exception as e:              # noqa: BLE001
+            print(f"重掃圖鑑失敗:{str(e)[:80]}")
     print(f"MODE={r['mode']}(自動,已收尾)")
     if r["mode"] == "STOP" or r.get("wake"):   # 真的需要 AI 才叫醒(圖鑑等不急的留給下次 AI 巡場)
         # 2026-12-15:到期步驟(圖鑑)CLI 做不了上傳,不放進叫醒原因,留給 08:17 日報

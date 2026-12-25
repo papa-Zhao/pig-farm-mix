@@ -22,6 +22,7 @@ import datetime as dt
 import json, os, struct, sys, time
 
 import breed_routes as B
+import codex_watch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "breed_state.json")
@@ -114,6 +115,8 @@ def want(q, st=None, got=None):
     b, sex = int(q.get("bType") or 0), q.get("sex")
     if sex not in ("♂", "♀") or not 1 <= b < 800:
         return None
+    if codex_watch.unlisted(b, got):
+        return None                               # 2026-12-25 使用者同意:圖鑑還沒收錄 → 先出貨登錄,不拿來配雜種豬
     mix = is_mix(b)
     if len(waiting(st, sex, mix)) >= (2 if mix and sex == "♀" else 1):
         return None
@@ -216,6 +219,8 @@ def decide(pig, row, count, st, now=None, pen=()):
         return "ship", "生完了"
     if not active(st):
         return "ship", "雜種豬能配出的(精英、婚禮、社畜、新娘豬)都收集到了(或已關閉),不用再配"
+    if codex_watch.unlisted(pig["bType"]):
+        return "ship", "圖鑑還沒收錄,先出貨登錄"
     if is_mix(pig["bType"]):
         return "wait", wait_text(pig, pen, now, st)
     h = minutes(pig["since"], now) / 60
@@ -230,7 +235,8 @@ def next_pair(st, rows):
     """下一組要配的 (公, 母);雜種 × 雜種優先,等最久的優先。沒有 → None。"""
     def free(p):
         r = rows.get(p["no"])
-        return r and r.get("place") == "2" and r.get("isPair") != "1" and not used(r) and r.get("isAlive") in ("1", None)
+        return (r and r.get("place") == "2" and r.get("isPair") != "1" and not used(r) and r.get("isAlive") in ("1", None)
+                and not codex_watch.unlisted(p["bType"]))      # 還沒收錄的等一下就出貨(decide)
     c = [(m, f) for m in waiting(st, "♂") for f in waiting(st, "♀") if good(m["bType"], f["bType"]) and free(m) and free(f)]
     c.sort(key=lambda x: (not is_mix(x[0]["bType"]), x[0]["since"], x[1]["since"]))
     return c[0] if c else None

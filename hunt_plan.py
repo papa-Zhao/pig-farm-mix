@@ -114,6 +114,15 @@ def collected(account):
     return have, d.get("read_at")
 
 
+def plaza_owned(account):
+    """2026-12-25:在廣場裡的豬也算「在養」,不再重複抓(codex_watch.py)。出錯 → 照舊只看小屋。"""
+    try:
+        import codex_watch
+        return codex_watch.plaza_species(account)
+    except Exception:                       # noqa: BLE001
+        return set()
+
+
 def parents_wanted(account, have):
     """2026-12-25(使用者同意補黑豬):已收集、但還要拿來配種的親代 → 進貨和狩獵照樣找。
     目前只有 巴克夏豬 #12(♀ 借公的配出 #800,兩頭 #800 配出黑豬 #13);黑豬收集到、或 #800 公母湊齊(codex_breed twins_ok)就停。"""
@@ -251,7 +260,7 @@ def build(account, field, ticket, owned=(), keep_min=0.3, last_keep=True):
     rows = section(field, ticket)
     have, read_at = collected(account)
     have = have - parents_wanted(account, have)
-    owned = set(owned)
+    owned = set(owned) | plaza_owned(account)
     ab = about()
     cands = []
     for r in rows:
