@@ -36,7 +36,7 @@ Entry formats: something happened `<article class="r"><h2>MM/DD HH:MM 巡場<spa
 - 進貨前以畫面上的「飼養頭數 N/M」為準(pen_count.py / pen_label.py,放牧中的也算在內)。「小屋已滿:…」= 頭數讀錯、沒扣點數,不是需要AI。
 - 「空調機/掃除機:小屋沒看到,但商店顯示已設置 → 當作正常」= 沒壞;連續 3 次才會變成需要AI。
 - 稀有券其實用完(hunt_auto 代碼 4)→ 不算當天次數,那一格重新排序。
-- 2026-12-25 使用者同意:BLUE 沒有稀有券時每週最多用 pt 買 3 張(10000pt/張,自由點數 ≥ 13000 才買;`hunt_state_blue.json` 的 `special_buys` 記次數)。看到 -10000pt 是正常的。賺錢號不買。
+- 2026-12-25 使用者同意:BLUE 沒有稀有券時每週最多用 pt 買 7 張(10000pt/張,自由點數 ≥ 13000 才買;`hunt_state_blue.json` 的 `special_buys` 記次數)。看到 -10000pt 是正常的。賺錢號不買。
 
 ## 2026-12-22 第二批修正(兩帳號)
 - 廣場/圖鑑分頁跳「租借的豬已經回來啦」等只有 OK 的視窗:clean.py `goto_tab()` 會先關掉再切頁(以前卡住日報圖鑑和巡場)。codex_sync 確認真的在圖鑑分頁、圖沒被蓋住才存圖。
