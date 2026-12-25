@@ -143,7 +143,8 @@ def parents_wanted(account, have):
 POOLS = [(f, t) for f in FIELDS + GLOBAL for t in TICKETS]
 # 一張券(3 繩)最後有抓到並留下的機率(估計):草原 2026-12-15 BLUE 2/2 次有留;山林樹多,賺錢號實測命中低。
 # 全球:2026-12-21~22 五區實測 14 繩全中、9 張券都有留下豬 → 使用者同意改 0.9(同草原;樣本小,先不到 1.0)。
-HIT = {"草原": 0.9, "山林": 0.5, **{g: 0.9 for g in GLOBAL}}
+# 山林:0.5 是 12-15 剛開發時測的(還讀不到顏色);修好後 12-19 BLUE 6 場都有抓到豬、13 繩中 11 → 2026-12-25 使用者:跟其他場地一樣 0.9。
+HIT = {"草原": 0.9, "山林": 0.9, **{g: 0.9 for g in GLOBAL}}
 FIELD_WEIGHT = HIT
 # 2026-12-16 使用者:圖鑑權重依取得管道 → 權重 = 1 / 管道數(管道越多越好拿、權重越低)。
 # 管道 = 進貨 C/B/A(pig_about rank)+ 狩獵清單全部 14 個 場地×券別(含全球,雖然要 4 級)。配種不算(資料沒有)。
@@ -208,6 +209,42 @@ def pools(account, owned=()):
                         score=round(best * HIT[field], 3), plan=p,
                         life=sum(life) / len(life) if life else None,     # 最好顏色的平均成豬時數(算佔欄位多久)
                         names=[n for o in p["colors"] for n in o["new_names"]]))
+    return out
+
+
+# 2026-12-25 使用者:彩色蘑菇(場上只出現該顏色的小豬)不能買 → 只用在「難抓到的場地」的地區唯一圖鑑。
+MUSHROOM_HARD = 0.2           # 不用蘑菇時一張券抓到目標的機率低於這個才算難
+MUSHROOM_COLORS = ("肉色", "灰色", "米色", "粉紅色", "白色")
+TICKET_PT = {"NORMAL": 500, "SPECIAL": 10000}
+
+
+def mushroom_uses(pool_list):
+    """每個 場地×券別×顏色 用蘑菇的好處(pool_list = pools() 的結果),好處大的先。
+    一局場上 5 隻、3 繩:不用 = 5 隻裡有目標的機率;用 = 3 繩抓該色、抓到目標的機率(模擬對照誤差 1~2%)。
+    saved = 平均少用幾張券;排序 = saved × 券價 → 稀有券的難場地先用。"""
+    out = []
+    for p in pool_list:
+        total = len(p["plan"]["candidates"])
+        for o in p["plan"]["colors"]:
+            if not o["uniq"] or o["color"] not in MUSHROOM_COLORS:
+                continue
+            plain = 1 - (1 - o["uniq"] / total) ** 5
+            mush = 1 - (1 - o["uniq"] / o["n"]) ** 3
+            if plain >= MUSHROOM_HARD or mush <= plain:
+                continue
+            saved = 1 / plain - 1 / mush
+            out.append(dict(field=p["field"], ticket=p["ticket"], btn=p["btn"], color=o["color"], names=o["uniq_names"],
+                            plain=round(plain, 3), mush=round(mush, 3), saved=round(saved, 1), gain=saved * TICKET_PT[p["btn"]]))
+    return sorted(out, key=lambda u: -u["gain"])
+
+
+def mushroom_picks(pool_list, items):
+    """手上的蘑菇 {顏色: 個數} 各該用在哪:每色只留給好處最大的那一處 → {(場地, 券別): use}。"""
+    out, seen = {}, set()
+    for u in mushroom_uses(pool_list):
+        if (items or {}).get(u["color"], 0) > 0 and u["color"] not in seen:
+            seen.add(u["color"])
+            out.setdefault((u["field"], u["ticket"]), u)
     return out
 
 

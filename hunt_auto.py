@@ -37,6 +37,8 @@ ap.add_argument("--buy-normal", action="store_true",
                 help="2026-12-15 使用者同意:NORMAL 券是 0 時用 pt 買 1 張")
 ap.add_argument("--buy-special", action="store_true",
                 help="2026-12-25 使用者同意:SPECIAL 券是 0 時用 10000pt 買 1 張(只有 BLUE;每週上限在 hunt_daily.SPECIAL_WEEKLY_BUY)")
+ap.add_argument("--mushroom", default="", choices=["", "肉色", "灰色", "米色", "粉紅色", "白色"],
+                help="2026-12-25 使用者同意:在「使用道具」畫面用這個顏色的彩色蘑菇(hunt_plan.mushroom_picks 選的)")
 ap.add_argument("--buy-check", choices=["NORMAL", "SPECIAL"], default="",
                 help="測試用:走到購買視窗、核對內容後關掉,不按購買")
 A = ap.parse_args()
@@ -909,6 +911,10 @@ def hunt(plan):
                 if p:
                     C.tap(*p); time.sleep(1.5)
                 break
+            if throws == 0 and btn(img, "btn_start"):       # 「使用道具」畫面:留一張圖(有哪些道具、各幾個)
+                shot(img, "items")
+                if A.mushroom:                              # 還沒看過這個畫面 → 先不點,照常開始
+                    log(f"想用{A.mushroom}蘑菇,但還不會點選,這次不用")
             p = btn(img, "btn_start", "btn_yes", "btn_ok") or find_text(boxes, "開始", "OK")
             if p:
                 C.tap(*p); time.sleep(1.5); unknown = 0

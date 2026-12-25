@@ -83,7 +83,8 @@ def rank(acc="blue", free_pt=None, done=(), owned=None):
         o["cost"], o["hours"] = cost(o), round(slot_hours(o.get("life")), 1)
         o["value"] = round(o["p"] / (o["hours"] + o["cost"] / PT_PER_HOUR) * 24, 3)
         o["uniq_value"] = round(o.get("uniq", 0) / (o["hours"] + o["cost"] / PT_PER_HOUR) * 24, 3)
-    opts.sort(key=lambda o: (-o["uniq_value"], -o["value"], -o["p"], o["kind"] == "hunt"))
+    # 2026-12-25 使用者:有彩色蘑菇就先用在最難抓的場地(hunt_plan.mushroom_picks);沒有蘑菇時順序不變
+    opts.sort(key=lambda o: (not o.get("mushroom"), -o["uniq_value"], -o["value"], -o["p"], o["kind"] == "hunt"))
     return opts, w1 + w2
 
 

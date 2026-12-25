@@ -225,7 +225,9 @@ def options(acc, free_pt=None, done=(), owned=None):
     tickets = load(f"hunt_state_{acc}.json", {}).get("tickets") or {}
     ran = runs_today(acc)
     out, why = [], []
-    for p in hunt_plan.pools(acc, owned_now() if owned is None else owned):
+    plist = hunt_plan.pools(acc, owned_now() if owned is None else owned)
+    picks = hunt_plan.mushroom_picks(plist, load(f"hunt_state_{acc}.json", {}).get("items"))   # 2026-12-25 彩色蘑菇
+    for p in plist:
         tag = f"{p['field']}{p['ticket']}券"
         if p["score"] <= 0:
             why.append(f"{tag}沒有新圖鑑")
@@ -246,7 +248,9 @@ def options(acc, free_pt=None, done=(), owned=None):
             if n == 0 and not buy:
                 why.append(f"{tag}:沒有 NORMAL 券,自由點數 {free_pt} 不夠買")
                 continue
+        mush = picks.get((p["field"], p["ticket"]))
         out.append(dict(kind="hunt", field=p["field"], ticket=p["ticket"], btn=p["btn"], buy=buy, p=p["score"],
+                        mushroom=mush,
                         p_uniq=p["p_uniq"], uniq=p["uniq_score"], uniq_names=p["uniq_names"],
                         plan=p["plan"], new=p["new"], hunt_new=p["hunt_new"], life=p["life"],
                         why=f"{tag}:新圖鑑 {p['new']} 種(只能狩獵 {p['hunt_new']}、地區唯一 {len(p['uniq_names'])}),"
@@ -254,7 +258,8 @@ def options(acc, free_pt=None, done=(), owned=None):
                             f"、加權 {p['best']:.3f}(權重 1/√可用管道數)× 命中 "
                             f"{hunt_plan.HIT[p['field']]};{p['btn']} {n if n is not None else '?'} 張"
                             + (",沒券時用 pt 買" if buy and p["btn"] == "NORMAL" else
-                               f",用 {SPECIAL_PRICE}pt 買 1 張(這週第 {special_bought(acc) + 1}/{SPECIAL_WEEKLY_BUY} 張)" if buy else "")))
+                               f",用 {SPECIAL_PRICE}pt 買 1 張(這週第 {special_bought(acc) + 1}/{SPECIAL_WEEKLY_BUY} 張)" if buy else "")
+                            + (f";用{mush['color']}蘑菇瞄 {'、'.join(mush['names'])}({mush['plain']:.0%} → {mush['mush']:.0%})" if mush else "")))
     return out, why
 
 

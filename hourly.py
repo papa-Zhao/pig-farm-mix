@@ -354,6 +354,8 @@ def run_hunt(c, pick, did, need):
     args = ["hunt_auto.py", "blue", pick["field"], pick["ticket"], "--in-lock", "--max-min", str(HD.MAX_MIN)]
     if pick.get("buy"):
         args += ["--buy-special" if pick["btn"] == "SPECIAL" else "--buy-normal"]
+    if pick.get("mushroom"):
+        args += ["--mushroom", pick["mushroom"]["color"]]
     try:
         code, o = run_py(c, args, timeout=HD.MAX_MIN * 60 + 300)
     except subprocess.TimeoutExpired:
