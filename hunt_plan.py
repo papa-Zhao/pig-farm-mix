@@ -114,6 +114,21 @@ def collected(account):
     return have, d.get("read_at")
 
 
+def parents_wanted(account, have):
+    """2026-12-25(使用者同意補黑豬):已收集、但還要拿來配種的親代 → 進貨和狩獵照樣找。
+    目前只有 巴克夏豬 #12(♀ 借公的配出 #800,兩頭 #800 配出黑豬 #13);黑豬收集到、或 #800 公母湊齊(codex_breed twins_ok)就停。"""
+    if account != "blue":
+        return set()
+    try:
+        import breed_routes as B
+        st = json.load(open(os.path.join(HERE, "codex_breed_state.json"), encoding="utf-8-sig"))
+        if st.get("mode", "on") != "on":
+            return set()
+        return {B.twin_parent(t) for t in B.twins(have) if t not in st.get("twins_ok", [])} - {None}
+    except (OSError, ValueError, ImportError, KeyError, IndexError):
+        return set()
+
+
 # 2026-12-15 使用者:目標全圖鑑 → 自動挑「還有新圖鑑」的場地+券別。
 # 2026-12-21 使用者:加入全球狩獵(BLUE 已 4 級;hunt_auto 用 OCR 找地區)→ 14 個池子都在這裡。
 POOLS = [(f, t) for f in FIELDS + GLOBAL for t in TICKETS]
@@ -235,6 +250,7 @@ def build(account, field, ticket, owned=(), keep_min=0.3, last_keep=True):
         raise SystemExit(f"場地要 {FIELDS + GLOBAL} 之一,券別要 普通/稀有")
     rows = section(field, ticket)
     have, read_at = collected(account)
+    have = have - parents_wanted(account, have)
     owned = set(owned)
     ab = about()
     cands = []

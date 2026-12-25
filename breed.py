@@ -673,7 +673,7 @@ def tend(RT, act=True, pen=()):
                 if p["rent_fail"] % FAIL_AI == 0:
                     out.append(f"需要AI:{x},看 {RENT_SHOT}(breed.py)")
         import pill
-        medicine = lambda: out.extend(pill.medicate(RT, pz, st, rows, lambda: pill.mix_gender(st), late))
+        medicine = lambda: out.extend(pill.medicate(RT, pz, st, rows, lambda p: pill.mix_gender(st), late))
         medicine()                                # 2026-12-23:懷孕中的先餵生產藥,再接生
         for p in [p for p in st["pigs"] if p.get("paired") and p["sex"] == "♀" and minutes(p["paired"]) > early_min(p)
                   and (rows.get(p["no"]) or {}).get("isPair") == "1"]:

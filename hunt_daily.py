@@ -6,7 +6,7 @@ r"""狩獵選項與限制(2026-12-16 起由 stock_plan.rank 跟 A/B/C 進貨一�
 hourly.py 在 BLUE 進貨前呼叫 choose(acc, pen_n, cap, free_pt, done_this_run),每次巡場最多 PER_RUN 次:
   - 小屋有空位(遊戲在小屋滿時不讓狩獵)
   - 稀有券(SPECIAL):手上有券、今天自動用 < SPECIAL_DAILY、草原/山林稀有券池還有新圖鑑 → 用分數高的那個。
-    稀有券不用 pt 買(一張 10000pt)。
+    沒券時每週最多用 pt 買 SPECIAL_WEEKLY_BUY 張(一張 10000pt;使用者 2026-12-25 同意,取代 12-15 的「不買」)。
   - 普通券(NORMAL):每天不限次數。草原/山林普通券池還有新圖鑑 → 用分數高的那個
     (分數 = 該池最好顏色的加權新圖鑑比例(權重 1/√可用管道數,hunt_plan.weight)× 命中率,見 hunt_plan.pools)。
     沒有新圖鑑但週任務狩獵還沒達標 → 草原普通券。
@@ -21,6 +21,9 @@ EVENT_DAILY = 2                   # 活動券每天最多用幾張(2026-12-22 �
 EVENT_STOP = 2                    # 活動狩獵連續失敗幾次就停用(hunt_state event_fail,修好後改回 0)
 PER_RUN = 3                       # 每次巡場最多狩獵幾次(每次約 3–6 分鐘,免得一次巡場拖太久)
 NORMAL_PRICE = 500                # 普通券價格(guide;不夠才用 pt 買)
+SPECIAL_PRICE = 10000             # 稀有券價格(2026-12-25 商店實看)
+SPECIAL_WEEKLY_BUY = 3            # 每週(週一起算)最多用 pt 買幾張稀有券;要改先問使用者
+SPECIAL_KEEP = 3000               # 買完稀有券至少還要剩這麼多自由點數(飼料、進貨、普通券)
 MAX_MIN = 4                       # 狩獵本身的時間上限(分鐘)
 FIELD, TICKET, BTN = "草原", "普通", "NORMAL"     # 週任務用的預設池(沒有新圖鑑時)
 
@@ -113,6 +116,47 @@ def runs_today(acc="blue"):
     return {"n": int(r.get("n", 0)), **{k: int(r.get(k, 0)) for k in ("NORMAL", "SPECIAL", "EVENT")}}
 
 
+def week_now():
+    """這一週的代號(ISO 週,週一 00:00 換週),例 2026-W52。"""
+    import datetime as dt
+    y, w, _ = dt.date.today().isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def special_bought(acc="blue"):
+    """這週已經用 pt 買了幾張稀有券。"""
+    r = load(f"hunt_state_{acc}.json", {}).get("special_buys") or {}
+    return int(r.get("n", 0)) if r.get("week") == week_now() else 0
+
+
+def special_can_buy(acc="blue", free_pt=None):
+    """現在能不能買稀有券 → (能不能, 不能的原因)。"""
+    n = special_bought(acc)
+    if acc != "blue":
+        return False, "只有 BLUE 會買"
+    if n >= SPECIAL_WEEKLY_BUY:
+        return False, f"這週已買 {n} 張"
+    if (load(f"hunt_state_{acc}.json", {}).get("special_buys") or {}).get("fail") == time.strftime("%Y-%m-%d"):
+        return False, "今天買過一次沒成功,明天再試"
+    if free_pt is None or free_pt < SPECIAL_PRICE + SPECIAL_KEEP:
+        return False, f"自由點數 {free_pt},要 {SPECIAL_PRICE + SPECIAL_KEEP} 才買"
+    return True, ""
+
+
+def note_special_buy(acc="blue", ok=None):
+    """hunt_auto 按「購買」前呼叫(ok=None):這週次數先 +1,中途當掉也不會多買。
+    按完沒看到「購買了」→ ok=False:今天不再試;次數不退(不確定有沒有扣點)。"""
+    path = os.path.join(HERE, f"hunt_state_{acc}.json")
+    st = load(f"hunt_state_{acc}.json", {})
+    r = dict(st.get("special_buys") or {})
+    if ok is None:
+        r = dict(week=week_now(), n=special_bought(acc) + 1, at=time.strftime("%Y-%m-%d %H:%M"))
+    elif ok is False:
+        r["fail"] = time.strftime("%Y-%m-%d")
+    st["special_buys"] = r
+    json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
 def event_option(acc="blue", done=()):
     """活動狩獵:手上有 EVENT 券、今天還沒用滿、這輪還沒用過 → 狩獵選項;不能用 → None。只賺點數,不算圖鑑。"""
     st = load(f"hunt_state_{acc}.json", {})
@@ -193,8 +237,10 @@ def options(acc, free_pt=None, done=(), owned=None):
                 why.append(f"{tag}:稀有券今天已用 {ran['SPECIAL']} 次")
                 continue
             if n == 0:
-                why.append(f"{tag}:沒有 SPECIAL 券(不買)")
-                continue
+                buy, no = special_can_buy(acc, free_pt)
+                if not buy:
+                    why.append(f"{tag}:沒有 SPECIAL 券({no})")
+                    continue
         else:
             buy = free_pt is not None and free_pt >= NORMAL_PRICE
             if n == 0 and not buy:
@@ -207,7 +253,8 @@ def options(acc, free_pt=None, done=(), owned=None):
                             f"第一順位顏色 地區唯一 {p['p_uniq']:.0%}、新圖鑑 {p['p_raw']:.0%}"
                             f"、加權 {p['best']:.3f}(權重 1/√可用管道數)× 命中 "
                             f"{hunt_plan.HIT[p['field']]};{p['btn']} {n if n is not None else '?'} 張"
-                            + (",沒券時用 pt 買" if buy and p["btn"] == "NORMAL" else "")))
+                            + (",沒券時用 pt 買" if buy and p["btn"] == "NORMAL" else
+                               f",用 {SPECIAL_PRICE}pt 買 1 張(這週第 {special_bought(acc) + 1}/{SPECIAL_WEEKLY_BUY} 張)" if buy else "")))
     return out, why
 
 

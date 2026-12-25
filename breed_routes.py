@@ -14,7 +14,7 @@ MAX_DEPTH = 3
 HIDDEN = range(800, 806)                 # 圖鑑外的配種中間豬,不算「收集」目標
 ANY_MIX = [1, 2, 3, 4, 5]
 LEGACY = {403, 405, 407, 411, 412, 417}  # 傳承級:父母都要自己養,也不算在 186 種裡(pig-list「傳承級配種」)
-NO_BORROW = {141} | LEGACY               # 結果是這些的配方不能借公豬,公豬要自己留(pig-list 文件註記)
+NO_BORROW = {13, 141} | LEGACY           # 結果是這些的配方不能借公豬,公豬要自己留(pig-list 文件註記;13 黑豬 = 圖鑑外的 #800 互配,租不到)
 _cache = {}
 
 
@@ -118,6 +118,16 @@ def own_goal(a, b, got):
     return next((r for r, x, y in own_recipes(got) if {int(a), int(b)} == {x, y}), None)
 
 
+def twins(got):
+    """同一種圖鑑外中間豬公母互配才有的目標 {中間豬: 目標}。2026-12-25:目前就是 {800 特別的伯克夏豬: 13 黑豬}。"""
+    return {a: r for r, a, b in own_recipes(got) if a == b and a in HIDDEN}
+
+
+def twin_parent(t):
+    """要配出中間豬 t,廣場的 ♀ 該是哪一種(同品種互配,公的可以借)→ pNo;沒有 → None。"""
+    return next((r[1][0] for r in recipes()[0] if r[0] == t and r[1] == r[2] and len(r[1]) == 1), None)
+
+
 def male_goals(pno, got):
     """這頭公豬留下來能配出哪些未收集的豬 [pNo]。只看「另一半自己養、公豬租不到」的配方。"""
     if pno is None:
@@ -136,6 +146,12 @@ def male_pair(pno, got, plaza):
     if not goals:
         return None, []
     rec, names = recipes()
+    if pno in twins(got):                    # 2026-12-25:中間豬很難拿到,不等 ♀ 先來就留;已經有一頭 ♂ 就不用
+        if any(p["bType"] == pno and p["sex"] == "♂" and not p["paired"] and not p.get("used") for p in plaza):
+            return None, []
+        g = twins(got)[pno]
+        step = f"{names.get(pno)}♂ + {names.get(pno)}♀ → {names.get(g)}"
+        return f"等另一頭 {names.get(pno)} ♀ 自動配:{names.get(g)}", [dict(goal=names.get(g), steps=[step])]
     if pno not in ANY_MIX and pno != 143:
         # 2026-12-23:中國品種的 ♂,廣場有另一種中國品種的 ♀ 在等才留(codex_breed.py 同一輪就會配);已經有一頭 ♂ 在等就不留
         idle = [p for p in plaza if not p["paired"] and not p["rented"] and not p.get("used")]

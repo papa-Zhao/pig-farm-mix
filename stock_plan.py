@@ -18,7 +18,7 @@ r"""進貨順序:狩獵和 A/B/C 進貨放在同一層,依「每欄位每天拿�
 限制(不能用的選項不列):
   - 進貨要場主等級夠(A 要 3 級)、自由點數 ≥ 價格。BLUE 的 strategy.json buy_grade 不再當上限(2026-12-16 起由機率決定),
     reserve_pt 照用(自由點數 = pt − 挑食飼料 − reserve_pt,hourly 算好傳進來)。
-  - 狩獵規則同 hunt_daily.options:稀有券每天 2 次、不買;普通券不限,沒券且自由點數 ≥500 用 pt 買;每次巡場最多 3 次。
+  - 狩獵規則同 hunt_daily.options:稀有券每天 2 次、沒券時每週最多買 3 張(hunt_daily.SPECIAL_WEEKLY_BUY);普通券不限,沒券且自由點數 ≥500 用 pt 買;每次巡場最多 3 次。
 hourly.py(BLUE --auto)每一格空位呼叫 rank():第一名是進貨 → 那一級把能買的空位一次買完;
 第一名是狩獵 → 跑 hunt_auto;沒留下豬(沒抓到/放生/失敗)→ 那一格改用排名最高的進貨等級買 1 頭。
 """
@@ -31,7 +31,7 @@ import hunt_plan                            # noqa: E402
 import strategy                             # noqa: E402
 
 # 每一格的花費:進貨 = 該級價格;狩獵 = 一張券的價值。普通券 500pt(商店價)。
-# 稀有券不買、只來自任務獎勵 → 也算 500pt(= 一次狩獵的機會成本;若照商店價 10000 永遠排不到,券會一直放著)
+# 稀有券來自任務獎勵和每週固定買的 3 張(2026-12-25 使用者同意花這筆)→ 也算 500pt(= 一次狩獵的機會成本;若照商店價 10000 永遠排不到,券會一直放著)
 TICKET_COST = {"NORMAL": 500, "SPECIAL": 500}
 PT_PER_HOUR = 200                           # 一個欄位一小時約賺多少 pt(12-15~12-22 兩帳號實際出貨:A 200、C 228)
 GROW = 0.8 * 1.013                          # 木屑地板 ×0.8、實測修正 ×1.013(同 mumu_pig_state)
@@ -45,6 +45,7 @@ def slot_hours(life):
 
 def buy_options(acc, free_pt=None, owned=None):
     have, _ = hunt_plan.collected(acc)
+    have = have - hunt_plan.parents_wanted(acc, have)
     owned = set(HD.owned_now() if owned is None else owned)
     about, rates = hunt_plan.about(), hunt_plan.buy_rates()
     out, why = [], []

@@ -270,7 +270,7 @@ def pair_lines(now):
             for goal in dict.fromkeys(x["goal"] for x in pairs if not x["ok"]):       # 公豬借不到的合併成一句
                 mates = [x["partner"] for x in pairs if not x["ok"] and x["goal"] == goal]
                 seg.append(f"{goal}:公豬借不到,要自己先留一頭公的{'/'.join(mates)}"
-                           + ("(巡場會自動配)" if goal.startswith(("精英豬", "婚禮豬")) else "(巡場長成這種公豬就會留下來自動配)" if goal.startswith("中國雜種豬") else "(巡場長成公的雜種豬會自動留一頭)" if any("雜種" in x for x in mates) else "(巡場會把這種公豬出貨)"))
+                           + ("(巡場會自動配)" if goal.startswith(("精英豬", "婚禮豬")) else "(巡場長成這種公豬就會留下來自動配)" if goal.startswith(("中國雜種豬", "黑豬")) else "(巡場長成公的雜種豬會自動留一頭)" if any("雜種" in x for x in mates) else "(巡場會把這種公豬出貨)"))
             out.append(f"  {label}:{'、'.join(seg)}")
         else:
             rs = [r for n in nos for r in B.routes_for(n, got)]

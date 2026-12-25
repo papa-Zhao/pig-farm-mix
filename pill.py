@@ -2,7 +2,7 @@ r"""生產藥:懷孕中的母豬餵藥,指定小豬性別(2026-12-23 使用者�
 實測(2026-12-23):道具設備 → 豬豬廣場分頁,公 / 母藥各 500pt;廣場左上角有庫存圖示(沒庫存的不顯示),
   拖到懷孕中的母豬身上 → 「生產藥 母 要給嗎?」→ 好。懷孕途中就能餵,記憶體 drugNo 從 0 變成非 0(母藥 = 1)。
 選性別:
-  賺錢號、借公豬配新圖鑑 → 母(母豬之後還能借公豬繼續配)
+  賺錢號、借公豬配新圖鑑 → 母(母豬之後還能借公豬繼續配);黑豬的親代 #800 → 補公母還缺的那一邊(codex_breed.pill_sex)
   雜種豬(breed.py)    → 補等對象的雜種豬比較缺的那一邊,一樣多就公母輪流
 沒庫存就自己買一個(買完至少留 RESERVE)。
 """
@@ -119,7 +119,7 @@ def give(RT, pz, no, g):
 
 
 def medicate(RT, pz, st, rows, gender, late=lambda: False):
-    """st["pigs"] 裡懷孕中、還沒餵藥的母豬餵藥。gender() → "f" / "m"。回傳要印的行(rows 的 drugNo 一併更新)。"""
+    """st["pigs"] 裡懷孕中、還沒餵藥的母豬餵藥。gender(這頭母豬) → "f" / "m"。回傳要印的行(rows 的 drugNo 一併更新)。"""
     out = []
     for p in st["pigs"]:
         row = rows.get(p["no"])
@@ -127,7 +127,7 @@ def medicate(RT, pz, st, rows, gender, late=lambda: False):
                 or p.get("pill_for") == p["paired"]         # 2026-12-24 no282:餵過了,記憶體卻讀到沒餵的舊資料
                 or not row or row.get("isPair") != "1" or row.get("drugNo") != "0"):
             continue
-        g, tag = gender(), f"{p['name']} no{p['no']} ♀"
+        g, tag = gender(p), f"{p['name']} no{p['no']} ♀"
         r, bought = give(RT, pz, p["no"], g)
         cost = f"(買藥 -{PRICE}pt)" if bought else ""
         if r == "ok":

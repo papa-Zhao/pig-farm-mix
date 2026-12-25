@@ -353,7 +353,7 @@ def run_hunt(c, pick, did, need):
     HD.count_run("blue", pick["btn"])
     args = ["hunt_auto.py", "blue", pick["field"], pick["ticket"], "--in-lock", "--max-min", str(HD.MAX_MIN)]
     if pick.get("buy"):
-        args += ["--buy-normal"]
+        args += ["--buy-special" if pick["btn"] == "SPECIAL" else "--buy-normal"]
     try:
         code, o = run_py(c, args, timeout=HD.MAX_MIN * 60 + 300)
     except subprocess.TimeoutExpired:
@@ -508,7 +508,7 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
                 test_done(top_opt, failed=top_opt["rc"] == "2")   # 完成移除;出錯 2 次才移除;小屋滿/沒券/被占用 → 留著
             if spent:
                 pt -= spent                     # 用 pt 買了普通券
-                did.append(f"買 NORMAL 狩獵券(-{spent}pt)")
+                did.append(f"買 {top_opt['btn']} 狩獵券(-{spent}pt)")
             if kept:
                 pen_n += 1
                 continue

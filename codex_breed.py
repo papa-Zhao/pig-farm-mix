@@ -73,6 +73,36 @@ def pct(s):
     return float(re.sub(r"[^\d.]", "", s) or 0)
 
 
+def twin_sexes(t, pigs, rows):
+    """中間豬 t 已經有哪些性別:活著的(小屋、廣場)+ 懷著的。懷著還沒餵藥的記成 "?"。"""
+    out = [{"0": "m", "1": "f"}.get(r.get("sex"), "?") for r in rows.values()
+           if str(r.get("bType")) == str(t) and r.get("isAlive") in ("1", None) and r.get("isPair") != "1" and not breed.used(r)]
+    return out + [(p.get("pill") if p.get("pill_for") == p.get("paired") else None) or "?" for p in pigs
+                  if p["sex"] == "♀" and t in p.get("res", []) and not p.get("born")]
+
+
+def pill_sex(p, pigs, rows, got):
+    """生產藥:平常生母的;懷的是要公母各一頭的中間豬(#800)→ 補還缺的那一邊(2026-12-25)。"""
+    for t in B.twins(got):
+        if t in p.get("res", []):
+            have = twin_sexes(t, [x for x in pigs if x is not p], rows)
+            return "m" if "f" in have and "m" not in have else "f"
+    return "f"
+
+
+def carrying(pigs, rows, got):
+    """已經懷著、不用再配的目標。中間豬要公母各一頭,湊齊(或正懷著缺的那頭)才算。"""
+    out = {g for p in pigs for g in p.get("res", []) if p.get("p", 0) >= 100}
+    for t in B.twins(got):
+        have = twin_sexes(t, pigs, rows)
+        goal = B.twins(got)[t]
+        out.discard(t)
+        if (len({"m", "f"} & set(have)) + have.count("?") >= 2 or goal in out       # 湊齊了 / 已經互配 / 目標正在養
+                or any(str(r.get("bType")) == str(goal) and r.get("isAlive") in ("1", None) for r in rows.values())):
+            out.add(t)
+    return out
+
+
 def plan(b, got, pending=()):
     """BLUE:這頭 ♀ 要借哪種公豬 → dict(mate, res, prob, steps);沒有 → None。步數少的優先,再比機率。
     同一種公豬能配出好幾種沒收集的 → 機率加起來。pending = 已經懷著的目標。"""
@@ -82,6 +112,8 @@ def plan(b, got, pending=()):
             continue
         if res not in got and res not in B.HIDDEN:
             n = 1
+        elif res in B.twins(got):               # 2026-12-25:生出 #800,之後兩頭自己養的互配(公豬不用借)
+            n = 2
         else:
             r = B.routes_for(res, got, B.MAX_DEPTH - 1)
             r = [x for x in r if not any("不能借" in s or "雜種" in s for s in x["steps"])]
@@ -288,7 +320,7 @@ def tend(RT):
         save(st)
 
     def medicine():                  # 2026-12-23:生產藥,一律生母的(之後還能借公豬繼續配)
-        for x in pill.medicate(RT, pz, st, rows, lambda: "f", lambda: time.time() - t0 > BUDGET):
+        for x in pill.medicate(RT, pz, st, rows, lambda p: pill_sex(p, st["pigs"], rows, got), lambda: time.time() - t0 > BUDGET):
             out.append(x)
             st["log"].append(f"{breed.stamp()} {x}")
         save(st)
@@ -334,7 +366,8 @@ def tend(RT):
     free = {n: r for n, r in rows.items() if n not in skip and r.get("place") == "2" and r.get("isPair") != "1"
             and not breed.used(r) and r.get("isAlive") in ("1", None)}
     left = money_left() if MONEY else 99
-    pending = {g for p in st["pigs"] for g in p.get("res", []) if p.get("p", 0) >= 100}
+    pending = carrying(st["pigs"], rows, got)
+    st["twins_ok"] = [t for t in B.twins(got) if t in pending]      # 湊齊了 → 進貨、狩獵不用再找牠的親代(hunt_plan.parents_wanted)
     for no, r in sorted(free.items()):
         if r.get("sex") != "1" or left <= 0 or time.time() - t0 > BUDGET:
             continue
@@ -376,11 +409,10 @@ def tend(RT):
             st["pigs"].append(dict(no=boar[0], name=who, bType=int(boar[1]["bType"]), sex="♂", rare=int(x.get("rare") or 5), paired=breed.stamp(), goal=""))
         st["pairs"], st["spent"], left = st["pairs"] + 1, st["spent"] + price, left - 1
         st["fail"].pop(f"pair{no}", None)
-        if want and want["p"] >= 100:
-            pending |= set(want["res"])
         say(f"配對成功 {who}♂ × {tag},目標 {goal}" + (f",借公豬(-{price}pt)" if price else ""))
         save(st)
         rows = pz.look()
+        pending = carrying(st["pigs"], rows, got)
     medicine()
     save(st)
     out += others(rows, {p["no"] for p in breed.load()["pigs"] + st["pigs"]}, got, names)

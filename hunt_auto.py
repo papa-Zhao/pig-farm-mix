@@ -34,7 +34,11 @@ ap.add_argument("--in-lock", action="store_true",
 ap.add_argument("--max-min", type=float, default=15, help="狩獵本身最多幾分鐘(超過就停手、等這輪結束、回小屋)")
 ap.add_argument("--wait-slot", type=float, default=0, help="小屋滿時最多等幾分鐘有空位(每分鐘看一次小屋頭數,不拿 lock)")
 ap.add_argument("--buy-normal", action="store_true",
-                help="2026-12-15 使用者同意:NORMAL 券是 0 時用 pt 買 1 張(只買普通券;稀有券永不買)")
+                help="2026-12-15 使用者同意:NORMAL 券是 0 時用 pt 買 1 張")
+ap.add_argument("--buy-special", action="store_true",
+                help="2026-12-25 使用者同意:SPECIAL 券是 0 時用 10000pt 買 1 張(只有 BLUE;每週上限在 hunt_daily.SPECIAL_WEEKLY_BUY)")
+ap.add_argument("--buy-check", choices=["NORMAL", "SPECIAL"], default="",
+                help="測試用:走到購買視窗、核對內容後關掉,不按購買")
 A = ap.parse_args()
 MONEY = A.account == "money"
 if MONEY:
@@ -651,13 +655,17 @@ def open_ticket_dialog(btn):
 
 # 道具設備 → 狩獵 分頁 → 狩獵券(NORMAL)(2026-12-15 BLUE 實測;按「購買」直接扣 500pt,沒有確認視窗)
 BTN_SHOP, SHOP_HUNT_TAB, SHOP_NORMAL = (450, 705), (535, 470), (280, 715)
+SHOP_ITEM_X = (740, 575)                       # 購買視窗右上的 X
+SHOP_SPECIAL = (618, 715)                     # 2026-12-25 實看:狩獵分頁右上格
 SHOP_BUY, SHOP_OK, SHOP_CLOSE = (590, 1188), (450, 1005), (745, 340)
 NORMAL_PRICE = 500
+PRICE = {"NORMAL": NORMAL_PRICE, "SPECIAL": 10000}
 
 
-def buy_normal():
-    """用 pt 買 1 張 NORMAL 狩獵券(使用者 2026-12-15 同意:普通券不限次數)。只在每一步畫面都對時才按,
-    「點數儲值」(真錢)那顆鈕永遠不碰。回傳 True = 買到。之後停在養殖中心選單(呼叫端再開狩獵地圖)。"""
+def buy_ticket(kind="NORMAL", check=False):
+    """用遊戲 pt 買 1 張狩獵券。NORMAL 500pt(使用者 2026-12-15 同意,不限次數);SPECIAL 10000pt(2026-12-25 同意,
+    每週上限 hunt_daily.SPECIAL_WEEKLY_BUY)。只在每一步畫面都對時才按,「點數儲值」(真錢)那顆鈕永遠不碰。
+    check=True:核對購買視窗後關掉,不買。回傳 True = 買到(check:視窗內容正確)。之後停在養殖中心選單(呼叫端再開狩獵地圖)。"""
     C.tap(*TAB_BREED); time.sleep(1.5)
     img = screen()
     if "道具設備" not in text_of(ocr(img, (60, 620, 840, 790))):
@@ -670,16 +678,32 @@ def buy_normal():
     if "狩獵券" not in t:
         shot(img, "shop2")
         raise RuntimeError(f"道具設備的狩獵分頁沒看到狩獵券:{t[:60]}")
-    C.tap(*SHOP_NORMAL); time.sleep(1.5)
+    C.tap(*(SHOP_SPECIAL if kind == "SPECIAL" else SHOP_NORMAL)); time.sleep(1.5)
     img = screen()
     t = text_of(ocr(img, (150, 600, 760, 1250)))
     # 「購買」鈕字 OCR 常讀不到 → 只認 NORMAL + 500pt + 擁有N個(稀有券視窗是 SPECIAL / 10000pt)
-    if "NORMAL" not in t or "稀有" in t or f"{NORMAL_PRICE}pt" not in t.replace(" ", "") or "擁有" not in t:
+    tt = t.replace(" ", "")
+    m = re.search(r"擁有(\d+)個", tt)
+    good = (re.search(rf"(?<!\d){PRICE[kind]}pt", tt) and "擁有" in tt
+            and (("NORMAL" in tt and "稀有" not in tt) if kind == "NORMAL" else ("稀有狩獵券" in tt and "NORMAL" not in tt)))
+    if check:
+        log(f"購買視窗 {kind}:{'OK' if good else '不對'} {tt[:80]}")
+        C.tap(*SHOP_ITEM_X); time.sleep(1)
+        C.tap(*SHOP_CLOSE); time.sleep(1)
+        return bool(good)
+    if not good:
         shot(img, "shop3")
         C.tap(*SHOP_CLOSE); time.sleep(1)
         raise RuntimeError(f"狩獵券購買視窗內容不對,沒按購買:{t[:80]}")
-    m = re.search(r"擁有(\d+)個", t)
     before = int(m.group(1)) if m else None
+    if kind == "SPECIAL":
+        import hunt_daily
+        if A.account != "blue" or before != 0 or not hunt_daily.special_can_buy("blue", 10 ** 9)[0]:   # 點數由 hourly 先算過
+            C.tap(*SHOP_ITEM_X); time.sleep(1)
+            C.tap(*SHOP_CLOSE); time.sleep(1)
+            log(f"稀有券不買:擁有 {before} 張,這週已買 {hunt_daily.special_bought('blue')} 張")
+            return False
+        hunt_daily.note_special_buy("blue")             # 按之前先記,當掉也不會多買
     C.tap(*SHOP_BUY); time.sleep(1.5)
     img = screen()
     t = text_of(ocr(img, (150, 740, 760, 1080)))
@@ -689,9 +713,11 @@ def buy_normal():
     p = btn(img, "btn_ok") or (find_text(ocr(img), "OK") if ok else None) or SHOP_OK
     C.tap(*p); time.sleep(1.2)
     C.tap(*SHOP_CLOSE); time.sleep(1.2)
-    log(f"買 NORMAL 狩獵券 ×1:{'OK' if ok else '沒看到「購買了」'}(原本 {before} 張)")
+    log(f"買 {kind} 狩獵券 ×1:{'OK' if ok else '沒看到「購買了」'}(原本 {before} 張)")
     if ok:
-        print(f"BOUGHT={NORMAL_PRICE}pt", flush=True)
+        print(f"BOUGHT={PRICE[kind]}pt", flush=True)
+    elif kind == "SPECIAL":
+        hunt_daily.note_special_buy("blue", ok=False)
     return ok
 
 
@@ -752,11 +778,12 @@ def hunt(plan):
         if not need_buy:
             break                                       # 已經開始(使用道具/狩獵畫面)
         back_pen()
-        # 2026-12-15:普通券用完 → 到「道具設備」用 pt 買 1 張(只有 --buy-normal、只買一次;稀有券永不買)
-        if bought or tbtn != "NORMAL" or not A.buy_normal:
+        # 2026-12-15:普通券用完 → 到「道具設備」用 pt 買 1 張(只有 --buy-normal、只買一次)
+        # 2026-12-25:稀有券同樣做法(--buy-special);活動券不能買
+        if bought or not {"NORMAL": A.buy_normal, "SPECIAL": A.buy_special}.get(tbtn):
             save_state(tickets=dict(tickets, **{tbtn: 0}))      # 徽章讀不到但遊戲說沒券 → 記 0,下一格才不會再選
             return 4, f"{A.field}{A.ticket}券:沒有 {tbtn} 券,沒狩獵" + ("(買了但還是沒券)" if bought else ""), None
-        if not buy_normal():
+        if not buy_ticket(tbtn):
             back_pen()
             return 4, f"{A.field}{A.ticket}券:沒有 {tbtn} 券,用 pt 買失敗,沒狩獵", None
         bought = True
@@ -913,7 +940,7 @@ def hunt(plan):
     if not kept and not released:
         parts.append("沒抓到")
     left = (n_t - 1) if isinstance(n_t, int) else "?"
-    line = (f"{A.field}{A.ticket}券:" + ("買 NORMAL 券 ×1(-500pt);" if bought else "") + ";".join(parts)
+    line = (f"{A.field}{A.ticket}券:" + (f"買 {tbtn} 券 ×1(-{PRICE[tbtn]}pt);" if bought else "") + ";".join(parts)
             + f";丟 {throws} 繩;剩 {tbtn} {left} 張")
     return 0, line, None
 
@@ -946,6 +973,11 @@ def _main():
     if not A.in_lock and not take_lock():
         return 1
     try:
+        if A.buy_check:                     # 2026-12-25:只核對購買視窗,不買、不狩獵
+            ok = buy_ticket(A.buy_check, check=True)
+            back_pen()
+            print(f"CHECK={A.buy_check} {'OK' if ok else 'NG'}")
+            return 0 if ok else 2
         import mumu_poop
         owned = []
         try:
