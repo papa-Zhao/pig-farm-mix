@@ -152,7 +152,7 @@ def to_pen(tries=3, ad_wait=90):
         p = C.popup(img)
         # 活動公告頁(全螢幕,不在小屋分頁):先按 X 關掉。
         # 2026-12-22:停在廣場時的「租借的豬已經回來啦 OK」也要先關,不然點小屋分頁沒反應(12-19 01:03 兩次巡場失敗)
-        if p is not None and p[0] in ("x", "ok"):
+        if p is not None and p[0] in ("x", "ok", "update"):
             C.dismiss(img)
             time.sleep(1)
             continue

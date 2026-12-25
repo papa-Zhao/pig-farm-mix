@@ -13,7 +13,7 @@ r"""養豬場MIX 自動清便便(不用 AI,透過 ADB 截圖 + 樣板比對)
 - busy.lock 存在(而且 30 分鐘內更新過)= 有人正在用遊戲(AI 巡場、hunt.py),這一輪跳過。
 - pause_clean 存在 = 暫停清便便(例如要刻意養出「病豬」時)。刪掉就恢復。
 只在「豬豬小屋」分頁、而且沒有跳出視窗時才會點,其他畫面一律不動。
-2026-12-09:看到有「不好」按鈕的對話框會自動點「不好」(絕不點「好」);在小屋分頁看到豬資料面板會點天空關掉。
+2026-12-09:看到有「不好」按鈕的對話框會自動點「不好」(絕不點「好」,唯一例外:遊戲資料更新,2026-12-25);在小屋分頁看到豬資料面板會點天空關掉。
 每點一下便便都檢查一次,避免點到面板上的「看影片就可以獲得養成提示」。
 還是連續 5 輪點了沒效果 → 存截圖到 debug\stuck_*.png、建立 clean_stuck、停止點擊,等巡場處理。
 """
@@ -138,8 +138,26 @@ TPL_X = None               # templates\btn_x.png:全螢幕公告頁右上角的 
 TPL_OK = None              # 只有一個「OK」的通知視窗(升級到等級N、可以拍賣了…);2026-12-09 它擋住餵食和清便便
 
 
+TPL_UPD = None              # 「有 N MB 的更新數據 / 你要下載嗎?」兩行字(不含數字)+「好」按鈕
+
+
+def update_yes(img):
+    """遊戲自己的「有 N MB 的更新數據,你要下載嗎?」→ 「好」的座標;不是這個視窗 → None。
+    2026-12-25(使用者同意自動按):重開後跳出,按「不好」會退回標題,永遠進不了遊戲。兩行字都要對上才算。"""
+    global TPL_UPD
+    if TPL_UPD is None:
+        TPL_UPD = [imread(os.path.join(TPL, f)) for f in ("update_data.png", "update_ask.png", "btn_yes.png")]
+    at = []
+    for t in TPL_UPD:
+        _, v, _, loc = cv2.minMaxLoc(cv2.matchTemplate(img[600:1000], t, cv2.TM_CCOEFF_NORMED))
+        if v < 0.85:
+            return None
+        at.append((loc[0] + t.shape[1] // 2, 600 + loc[1] + t.shape[0] // 2))
+    return at[2] if at[2][0] < 450 else None      # 「好」一定在左半邊,免得對到「不好」
+
+
 def popup(img):
-    """回傳 ("no", x, y) = 有「不好」按鈕的對話框;("panel", x, y) = 豬資料面板開著;
+    """回傳 ("update", x, y) = 遊戲資料更新的對話框(座標是「好」);("no", x, y) = 有「不好」按鈕的對話框;("panel", x, y) = 豬資料面板開著;
     ("ok", x, y) = 只有 OK 的通知視窗;None = 都沒有。
     豬資料面板開著時小屋背景不會變暗,on_pen 認不出來,所以要另外找。"""
     global TPL_OK, TPL_X
@@ -163,12 +181,16 @@ def popup(img):
             continue
         _, v, _, loc = cv2.minMaxLoc(cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED))
         if v >= 0.8:
+            if kind == "no":
+                yes = update_yes(img)
+                if yes:
+                    return ("update", *yes)
             return kind, loc[0] + tpl.shape[1] // 2, loc[1] + tpl.shape[0] // 2
     return None
 
 
 def dismiss(img):
-    """關掉對話框(點 不好,絕不點 好)和豬資料面板。成功回傳 True。"""
+    """關掉對話框(點 不好;只有遊戲資料更新才點 好)和豬資料面板。成功回傳 True。"""
     for _ in range(4):
         p = popup(img)
         if p is None:
@@ -177,6 +199,10 @@ def dismiss(img):
         if kind == "no":
             log("關掉對話框(點 不好)")
             adb("shell", "input", "tap", str(x), str(y))
+        elif kind == "update":
+            log("遊戲資料更新(點 好 下載)")
+            adb("shell", "input", "tap", str(x), str(y))
+            time.sleep(4)
         elif kind == "x":
             log("關掉活動公告頁(點 X)")
             adb("shell", "input", "tap", str(x), str(y))

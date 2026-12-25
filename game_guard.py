@@ -11,8 +11,9 @@ hourly.py 每輪在 routine.py 之前呼叫 ensure()(lock 已經是巡場自己�
 
 設定 game_guard.json:auto = 有沒有啟用;max_hours = 開滿幾小時就在下一輪重開;
      hard_hours = 畫面不在小屋(可能使用者正在用)時先不重開,最晚到幾小時還是要重開。
-安全:只會 force-stop / 開啟這一個遊戲;只點標題「開始」、公告 ×、「不好」、內容是領獎/公告的 OK。
-     出現登入、驗證、更新、維護、帳號名稱不對 → 停手、存截圖、交給 AI,不亂點。24 小時內最多重開 MAX_PER_DAY 次。
+安全:只會 force-stop / 開啟這一個遊戲;只點標題「開始」、公告 ×、「不好」、內容是領獎/公告的 OK、
+     「有 N MB 的更新數據,你要下載嗎?」的「好」(2026-12-25 使用者同意)。
+     出現登入、驗證、其他更新(商店/App 版本)、維護、帳號名稱不對 → 停手、存截圖、交給 AI,不亂點。24 小時內最多重開 MAX_PER_DAY 次。
 """
 import json, os, re, subprocess, sys, time
 
@@ -166,7 +167,7 @@ def enter(money, wait=ENTER_WAIT):
             time.sleep(4)
             continue
         p = C.popup(img)
-        if p and p[0] in ("x", "no"):
+        if p and p[0] in ("x", "no", "update"):
             C.dismiss(img)
             continue
         import cv2
@@ -231,6 +232,10 @@ def ensure(money):
         img = C.screen() if up is not None else None
         clean_pen = img is not None and C.pen_tab(img) and C.popup(img) is None
         act, why = plan(up, up is not None and in_front(), clean_pen, cf, recent(who))
+        if act == "ok" and up is not None and img is not None and (on_title(img) or C.update_yes(img)):
+            ok, how, seen = enter(money)          # 2026-12-25:停在標題或資料更新視窗 → 直接點進小屋,不用再重開
+            return dict(msgs=[f"遊戲停在標題/資料更新畫面 → {how}"] + [f"開啟時的視窗:{t}" for t in seen],
+                        done="從標題畫面回到小屋" if ok else None, fail=None if ok else f"遊戲停在標題畫面,進不去:{how}")
         if act == "ok":
             return dict(msgs=[why] if why else [], done=None, fail=None)
         if act == "fail":
