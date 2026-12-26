@@ -581,8 +581,15 @@ class Plaza:
                 self.carry(am, lambda: (min(860, -90 + self.shift(am)), 1000))
                 time.sleep(1.2)
                 mx, fx = self.pos(am)[0], self.pos(af)[0]
+                if fx - mx > 740:                 # 2026-12-26 no316 × no305:母豬睡在最右邊不動,公豬貼著柵欄還是太遠 → 把母豬也抱過來
+                    self.view(af, 800 - fx)
+                    self.carry(af, lambda: (130 + self.shift(af), 1000))
+                    time.sleep(1.2)
+                    mx, fx = self.pos(am)[0], self.pos(af)[0]
                 if fx - mx > 740:
                     far += 1
+                    if far >= 3:                  # 別把時間用光,留給 pair() 切頁叫醒豬再試
+                        break
                     continue
             self.view(am, 450 - (mx + fx) / 2)    # 兩頭置中
             if not self.carry(am, lambda: (self.pos(af)[0] + self.shift(am) + 15, self.pos(af)[1] + 20)):
@@ -606,7 +613,7 @@ class Plaza:
                 return "dialog"
             no_ask += 1
             time.sleep(1.5)
-        self.why = f"試 7 次:抓不到公豬 {no_grab} 次、離太遠抱不過來 {far} 次、放到母豬身上沒跳出視窗 {no_ask} 次"
+        self.why = f"沒配成的原因:抓不到公豬 {no_grab} 次、離太遠抱不過來 {far} 次、放到母豬身上沒跳出視窗 {no_ask} 次"
         return "retry"
 
 
