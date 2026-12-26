@@ -252,12 +252,14 @@ def text(x):
 
 
 def card(x):
-    """通知裡的一隻:一行一個重點,手機一行放得下。不寫「剩幾分」(看到時早就過了)和出品者(列表上看不到)。"""
+    """通知裡的一隻:一行一個重點,手機一行放得下。不寫「剩幾分」(看到時早就過了)。
+    出品者要寫:使用者 2026-12-26 說方便找。"""
     import html
     return (f"<b>{html.escape(x['name'], quote=False)} {x['sex']} {x['kg']:.1f}kg</b><br>"
             f"⏰ <b>{x['end']}</b> 結束<br>"
             f"💰 {x['price']}pt" + (f"(出價 {x['bids']} 次)" if x["bids"] else "(沒人出價)") + "<br>"
-            f"🔍 ★{x['rare']} {x['color']}・{x['food']}" + ("・要放牧" if x["graze"] else ""))
+            f"🔍 ★{x['rare']} {x['color']}・{x['food']}" + ("・要放牧" if x["graze"] else "") + "<br>"
+            f"👤 {html.escape(x['seller'], quote=False)}")
 
 
 def report(rows, a, missed=(), hidden=0):
