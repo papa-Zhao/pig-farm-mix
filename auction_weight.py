@@ -251,18 +251,32 @@ def text(x):
             f"|{x['price']}pt({x['bids']} 標)|{x['seller']}" + ("" if x["own"] else "|⚠ 你還沒登錄,搜尋不到"))
 
 
-def report(rows, a, missed=(), hidden=0):
-    """通知的標題和內文(HTML)。"""
+def card(x):
+    """通知裡的一隻:一行一個重點,手機一行放得下。不寫「剩幾分」(看到時早就過了)和出品者(列表上看不到)。"""
     import html
-    n = {s: [x for x in rows if x["size"] == s] for s in "小大"}
-    title = f"🐷 拍賣|小豬 {len(n['小'])} 隻、大豬 {len(n['大'])} 隻快結束(最早 {rows[0]['end']})"
-    body = ""
-    for s, head in (("小", f"小於 {a.low:g}kg"), ("大", f"大於 {a.high:g}kg")):
-        if n[s]:
-            body += f"<b>{head}</b><ul>" + "".join(f"<li>{html.escape(text(x), quote=False)}</li>" for x in n[s]) + "</ul>"
-    return title, body + "找法:拍賣 → 選顏色和星數 → 尋找 → 點「期限↑」,看體重對照。" + (
-        f"<br>(這次{'、'.join(missed)}沒看成,可能有漏)" if missed else "") + (
-        f"<br>(另有 {hidden} 隻是你還沒登錄的品種,沒列;名單日期 {load(MINE).get('date', '?')[5:]})" if hidden else "")
+    return (f"<b>{html.escape(x['name'], quote=False)} {x['sex']} {x['kg']:.1f}kg</b><br>"
+            f"⏰ <b>{x['end']}</b> 結束<br>"
+            f"💰 {x['price']}pt" + (f"(出價 {x['bids']} 次)" if x["bids"] else "(沒人出價)") + "<br>"
+            f"🔍 ★{x['rare']} {x['color']}・{x['food']}" + ("・要放牧" if x["graze"] else ""))
+
+
+def report(rows, a, missed=(), hidden=0):
+    """通知的標題和內文(HTML)。2026-12-26 使用者要求改得好讀:一隻一塊,0 隻的不寫。"""
+    parts, count = [], []
+    for s, icon, limit in (("小", "🔹", f"小於 {a.low:g}kg"), ("大", "🔶", f"大於 {a.high:g}kg")):
+        n = [x for x in rows if x["size"] == s]
+        if n:
+            count.append(f"{s}豬 {len(n)} 隻")
+            parts.append(f"{icon} <b>{s}豬({limit})</b>")
+            parts += [card(x) for x in n]
+    tail = ["找法:選顏色和星數 → 尋找 → 點「期限↑」→ 對體重"]
+    if missed:
+        tail.append(f"⚠️ 這次{'、'.join(missed)}沒看成,可能有漏")
+    if hidden:
+        tail.append(f"另有 {hidden} 隻你還沒登錄,沒列(名單 {load(MINE).get('date', '?')[5:].replace('-', '/')})")
+    first = rows[0]
+    title = f"🐷 {'、'.join(count)}|{'最早 ' if len(rows) > 1 else ''}{first['end']} {first['name']} {first['kg']:.1f}kg"
+    return title, "<br><br>".join(parts + ["<br>".join(tail)])
 
 
 def main():
