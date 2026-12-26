@@ -1,0 +1,298 @@
+# -*- coding: utf-8 -*-
+"""圖鑑的重量獎章(2026-12-26,使用者要求圖鑑網站顯示大小獎章):逐隻開遊戲圖鑑的詳細視窗,讀小章和大章。唯讀。
+
+  python codex_medal.py blue|money [--all] [--max-sec 100]
+      預設只讀:還沒讀過的、上次讀完之後又出貨過的、超過 7 天沒讀的;兩個章都有了就不再讀(獎章不會消失)。
+      --all 全部重讀。到 --max-sec 就先收工並存檔,再跑一次會接著讀。自己建/刪 lock,不要先建。
+  python codex_medal.py seed blue|money <資料夾>     從存好的詳細視窗截圖(檔名 卷-頁-格.png)讀,不開遊戲
+
+輸出 codex_medal_<acct>.json:{"pigs": {pNo: {"s":小章, "l":大章, "max":最高體重, "at":讀的時間}}};codex_web_sync.py 拿去寫圖鑑網站的 md。
+判讀:
+  小章 = 詳細視窗左上角的紅色 S 獎章(templates\\medal_s.png)。「最高體重 ≤ 小章上限」的豬都有,2026-12-26 兩帳號 231 隻全部相符。
+  大章 = 最高體重 ≥ 大章下限(網站 XT 表)。兩個帳號都還沒有,不知道長什麼樣子 → 第一次出現時存 captures\\medal_new_*.png 並印「需要AI」。
+  右上角的金色獎章是「系統圖全部完成」,不是重量獎章。
+  活動豬(Event 圖鑑)用詳細視窗的豬名(文字辨識)對是哪一隻;參考站沒有活動豬的門檻,所以大章只能靠「不認得的獎章」提醒。
+結束代碼:0 = 讀完;1 = lock 存在;2 = 不在豬豬小屋;3 = 有格子讀不到;4 = 時間到還有剩。
+"""
+import atexit, datetime, glob, json, os, re, sys, time
+import cv2
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TPL = os.path.join(HERE, "templates")
+STALE_DAYS = 7
+BAND, S_BOX = (345, 375, 95, 630), (345, 430, 172, 268)      # y0,y1,x0,x1:視窗上框(章會蓋到的地方)、S 獎章
+WEIGHT = (1130, 1180, 562, 772)
+
+
+def J(name, default):
+    try:
+        return json.load(open(os.path.join(HERE, name), encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return default
+
+
+def imread(path):
+    return cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
+
+
+def cut(img, b):
+    return img[b[0]:b[1], b[2]:b[3]].astype(int)
+
+
+def thresholds():
+    """網站的體重門檻 {pNo: (小章上限, 大章下限)};0 = 參考站沒有資料。"""
+    t = open(os.path.join(HERE, "圖鑑網站", "index.html"), encoding="utf-8").read()
+    return {int(k): (v[1:3] + [0, 0])[:2] for k, v in json.loads(re.search(r"const XT=(\{.*?\});", t)[1]).items()}
+
+
+def glyphs(img):
+    """最高體重那格的字 → [(數字圖 或 None=小數點)],由左到右。"""
+    g = 255 - cv2.cvtColor(img[WEIGHT[0]:WEIGHT[1], WEIGHT[2]:WEIGHT[3]], cv2.COLOR_BGR2GRAY)
+    n, _, st, _ = cv2.connectedComponentsWithStats((g > 110).astype(np.uint8))
+    out = []
+    for x, y, w, h, a in st[1:]:
+        if h >= 18 and w < 30:
+            out.append((x, cv2.resize(g[y:y + h, x:x + w], (16, 24)).astype(int)))
+        elif h < 8 and w < 8 and a >= 6 and y > 20:
+            out.append((x, None))
+    return [o[1] for o in sorted(out, key=lambda o: o[0])]
+
+
+def read_weight(img, digits):
+    s = ""
+    for g in glyphs(img):
+        if g is None:
+            s += "."
+        else:
+            d = [np.abs(t - g).mean() for t in digits]
+            if min(d) > 30:
+                return None
+            s += str(int(np.argmin(d)))
+        if re.fullmatch(r"\d+\.\d", s):
+            return float(s)
+    return None
+
+
+class Reader:
+    def __init__(self):
+        self.s, self.blank = imread(os.path.join(TPL, "medal_s.png")).astype(int), imread(os.path.join(TPL, "medal_blank.png")).astype(int)
+        d = cv2.imdecode(np.fromfile(os.path.join(TPL, "medal_digits.png"), np.uint8), cv2.IMREAD_GRAYSCALE)
+        self.digits = [d[:, i * 16:i * 16 + 16].astype(int) for i in range(10)]
+        self.limit = thresholds()
+
+    def read(self, img, no):
+        """→ (紀錄, 有沒有看到不認得的章)"""
+        small = np.abs(cut(img, S_BOX) - self.s).mean() < 8
+        diff = np.abs(cut(img, BAND) - self.blank).max(axis=2) > 60
+        if small:
+            diff[:, S_BOX[2] - BAND[2]:S_BOX[3] - BAND[2]] = False
+        w, big = read_weight(img, self.digits), self.limit.get(no, (0, 0))[1]
+        return {"s": int(small), "l": int(bool(w and big and w >= big)), "max": w}, bool(diff.sum() > 150)
+
+
+def save(acct, pigs):
+    json.dump({"pigs": {str(k): pigs[k] for k in sorted(pigs, key=int)}},
+              open(os.path.join(HERE, f"codex_medal_{acct}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
+def note(acct, no, name, rec, odd, img, had_big):
+    """大章或不認得的章第一次出現 → 存圖請 AI 看。"""
+    if (rec["l"] and not had_big) or odd:
+        path = os.path.join(HERE, "captures", f"medal_new_{acct}_{no}.png")
+        cv2.imencode(".png", img)[1].tofile(path)
+        print(f"需要AI:#{no} {name} {'最高體重 %skg 達到大章門檻' % rec['max'] if rec['l'] else '有不認得的獎章'} → 看 {path},確認大章的樣子後補進 codex_medal.py")
+
+
+def pending(acct, pigs, everything):
+    """要讀的豬:一般圖鑑 [(卷, 頁, 格, pNo, 名稱)]、活動豬 {pNo}。"""
+    norm = lambda s: re.sub(r"[\s/()()]", "", s or "")
+    last = {}
+    for ln in open(os.path.join(HERE, "events.jsonl"), encoding="utf-8"):
+        e = json.loads(ln) if ln.strip() else {}
+        if e.get("account") == acct and e.get("kind") in ("ship", "gone"):
+            last[norm(e.get("name"))] = e["t"].replace("T", " ")
+    old = (datetime.datetime.now() - datetime.timedelta(days=STALE_DAYS)).strftime("%Y-%m-%d %H:%M")
+
+    def due(no, name):
+        r = pigs.get(str(no))
+        return everything or not r or (not (r["s"] and r["l"]) and (r["at"] < old or last.get(norm(name), "")[:16] >= r["at"]))
+
+    out = [(*map(int, x["list"].split("-")), x["pNo"], x["name"]) for x in J(f"codex_{acct}.json", {}).get("collected", [])
+           if x["pNo"] is not None and due(x["pNo"], x["name"])]
+    import event_new
+    known = event_new.known()
+    return sorted(out), {n for n in J("event_shipped.json", {}).get(acct, []) if due(n, known.get(n, {}).get("name"))}
+
+
+def seed(acct, folder):
+    rd, pigs = Reader(), J(f"codex_medal_{acct}.json", {}).get("pigs", {})
+    info = {x["list"]: x for x in J(f"codex_{acct}.json", {}).get("collected", [])}
+    for f in glob.glob(os.path.join(folder, "*-*-*.png")):
+        x, img = info[os.path.basename(f)[:-4]], imread(f)
+        rec, odd = rd.read(img, x["pNo"])
+        note(acct, x["pNo"], x["name"], rec, odd, img, any(p["l"] for p in pigs.values()))
+        pigs[str(x["pNo"])] = {**rec, "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(f)))}
+    save(acct, pigs)
+    return pigs
+
+
+def summary(acct, pigs):
+    print(f"{acct}:讀過 {len(pigs)} 種,小章 {sum(p['s'] for p in pigs.values())}、大章 {sum(p['l'] for p in pigs.values())}")
+
+
+def read_events(C, S, want, shipped, read_open, record, bad):
+    """Event 圖鑑逐頁找 want 裡的豬(shipped = 這個帳號出貨過的全部活動豬)。"""
+    import difflib
+    import event_new as E
+    known, unsure = {n: b for n, b in E.known().items() if n in shipped}, []
+
+    def who(img):
+        """豬名夠像就是牠;字認錯太多(紅茶豬 → 訌尒豬)的先記下來,最後再用刪去法。"""
+        d = E.parse_detail(img, E.ocr(img, "medal_event.png"))
+        ratio = {n: difflib.SequenceMatcher(None, d["name"] or "", b["name"]).ratio() for n, b in known.items()}
+        no = max(ratio, key=ratio.get, default=None)
+        if no is None or ratio[no] < .6:
+            unsure.append((img, d))
+            return None
+        b = known.pop(no)
+        if no not in left:
+            return None
+        left.discard(no)
+        return no, b["name"]
+
+    if C.goto_tab("codex") is None:
+        bad.append("活動圖鑑開不起來")
+        return
+    S.swipe(800, S.TAB_Y, 200, S.TAB_Y)
+    S.tap(E.EVENT_TAB, 2)
+    left = set(want)
+    while left:
+        img = C.screen()
+        head = img[320, 450].astype(int)                       # Event 的紅色標題列(BGR),一般卷是米白
+        if head[2] - head[0] < 60:
+            bad.append("沒有切到活動圖鑑")
+            return
+        for k in range(6):
+            if left and S.looks_collected(S.crop_slot(img, k + 1)) and not read_open(E.cell_xy(k), None, "(活動豬)", who):
+                return
+        if left and not S.turn_page(C.screen, lambda: S.tap(S.NEXT_PAGE, .8), tries=1):
+            break
+    for img, d in unsure:                                      # 名字沒對上的格子:剩下的豬裡星數、時數一樣的只有一隻 → 就是牠
+        same = [n for n, b in known.items() if E.like(d, b)]
+        if len(same) == 1:
+            if same[0] in left:
+                left.discard(same[0])
+                record(img, same[0], known[same[0]]["name"])
+            known.pop(same[0])
+    bad.extend(f"#{no} 在活動圖鑑對不到" for no in sorted(left))
+
+
+def scan(acct, everything, max_sec):
+    pigs = J(f"codex_medal_{acct}.json", {}).get("pigs", {})
+    todo, events = pending(acct, pigs, everything)
+    if not todo and not events:
+        summary(acct, pigs)
+        return 0
+    os.environ["MUMU_DEV"] = "127.0.0.1:16416" if acct == "money" else "127.0.0.1:16384"      # clean.py import 前要設
+    import clean as C
+    import codex_sync as S
+    if os.path.exists(C.LOCK) and time.time() - os.path.getmtime(C.LOCK) < 1800:
+        print("lock 存在,略過:" + open(C.LOCK, encoding="utf-8").read())
+        return 1
+    open(C.LOCK, "w", encoding="utf-8").write("圖鑑獎章")
+    atexit.register(lambda: os.path.exists(C.LOCK) and open(C.LOCK, encoding="utf-8").read() == "圖鑑獎章" and os.remove(C.LOCK))
+    C.subprocess.run([C.ADB, "connect", C.DEVICE], capture_output=True, timeout=20)
+    C.TPL_TAB, C.TPL_NO, C.TPL_PANEL = (C.imread(os.path.join(C.TPL, f)) for f in ("tab_pen.png", "btn_no.png", "panel_time.png"))
+    img = C.screen()
+    if img is None or not C.pen_tab(img):
+        print("畫面不在豬豬小屋,略過(不點任何東西)")
+        return 2
+    is_open = lambda im: im is not None and abs(im[1225, 450].astype(int) - (195, 255, 255)).max() < 25      # 視窗底色
+
+    def wait(want, sec=4):
+        end = time.time() + sec
+        while time.time() < end:
+            im = C.screen()
+            if im is not None and is_open(im) == want:
+                return im
+        return None
+
+    rd, cur, bad, t0, n = Reader(), None, [], time.time(), 0
+    total = len(todo) + len(events)
+
+    def record(img, no, name):
+        nonlocal n
+        rec, odd = rd.read(img, no)
+        note(acct, no, name, rec, odd, img, any(x["l"] for x in pigs.values()))
+        before = pigs.get(str(no), {})
+        rec["s"], rec["l"] = rec["s"] | before.get("s", 0), rec["l"] | before.get("l", 0)
+        if rec["max"] is None:
+            bad.append(f"#{no} {name} 讀不到最高體重")
+        pigs[str(no)] = {**rec, "at": time.strftime("%Y-%m-%d %H:%M")}
+        n += 1
+
+    def read_open(xy, no, name, who=None):
+        """點開一格 → 讀獎章 → 關掉。視窗沒正常開關 → False(要重新翻頁)。
+        who(截圖) → (pNo, 名稱):活動豬打開才知道是哪一隻;None = 不用讀。"""
+        S.tap(xy, .25)
+        if wait(True) is None:
+            bad.append(f"#{no} {name} 點不開")
+            return False
+        time.sleep(.15)                                        # 視窗彈出動畫停了再讀
+        img = C.screen()
+        if who:
+            no, name = who(img) or (None, None)
+            if no is None:
+                S.tap(S.CLOSE_X, .25)
+                return wait(False) is not None
+        record(img, no, name)
+        S.tap(S.CLOSE_X, .25)
+        return wait(False) is not None
+
+    try:
+        for v, p, s, no, name in todo:
+            if time.time() - t0 > max_sec:
+                break
+            if cur != (v, p):
+                if cur and cur[0] == v and p > cur[1]:
+                    ok = all(S.turn_page(C.screen, lambda: S.tap(S.NEXT_PAGE, .6)) for _ in range(p - cur[1]))
+                else:
+                    ok = S.goto_page(v, p)
+                if not ok:
+                    bad.append(f"第{v}卷第{p}頁翻不到")
+                    cur = None
+                    continue
+                cur = (v, p)
+            if not read_open((S.SLOT_XS[(s - 1) % 2] + 170, S.SLOT_YS[(s - 1) // 2] + 110), no, name):
+                cur = None
+        if events and time.time() - t0 <= max_sec:
+            read_events(C, S, events, J("event_shipped.json", {}).get(acct, []), read_open, record, bad)
+    finally:
+        save(acct, pigs)
+        if C.goto_tab("pen") is None:
+            print("需要AI:讀完獎章回不到豬豬小屋(有視窗關不掉)")
+    summary(acct, pigs)
+    print(f"這次讀 {n} 種,{time.time() - t0:.0f} 秒")
+    for b in bad:
+        print("讀不到(下次再試):" + b)
+    left = total - n - len(bad)
+    if left > 0:
+        print(f"時間到,還有約 {left} 種沒讀 → 再跑一次")
+        return 4
+    return 3 if bad else 0
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    a = sys.argv[1:]
+    if a and a[0] == "seed":
+        summary(a[1], seed(a[1], a[2]))
+        return 0
+    if not a or a[0] not in ("blue", "money"):
+        sys.exit(__doc__)
+    return scan(a[0], "--all" in a, float(a[a.index("--max-sec") + 1]) if "--max-sec" in a else 100)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

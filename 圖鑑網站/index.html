@@ -2,7 +2,7 @@
 <title>養豬場MIX 圖鑑-opus-5.5</title>
 <meta name="claude:search" content="養豬場MIX 的豬隻圖鑑與收集紀錄工具。可以搜尋、篩選每隻豬，勾選已收集，點開看獲得方式、配種組合、自動配種路線、養成條件與成豬時間。也能反過來查某種小豬進貨或狩獵券能拿到哪些豬。暖色卡片網格，像遊戲攻略圖鑑。">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fcf8f4,#1e1918);--paper:light-dark(#fff,#2c2524);--ink:light-dark(#3f2a25,#fbefe9);--mut:light-dark(#76625b,#cdb9b2);--line:light-dark(#eadfd7,#4a3d3a);--ctl:light-dark(#d9cbc2,#7d6a65);--acc:light-dark(#b83a52,#ff9eab);--on:light-dark(#fff,#2a1518);--pink:light-dark(#fdebee,#46262e);--soft:light-dark(#f6efe8,#3a302d);--focus:light-dark(#1663aa,#95d4ff);--gold:light-dark(#c98200,#ffc350);--picbg:light-dark(#f6eee4,#c9beb2);--sh:0 2px 8px light-dark(#4c271012,#0007)}
+:root{color-scheme:light dark;--bg:light-dark(#fcf8f4,#1e1918);--paper:light-dark(#fff,#2c2524);--ink:light-dark(#3f2a25,#fbefe9);--mut:light-dark(#76625b,#cdb9b2);--line:light-dark(#eadfd7,#4a3d3a);--ctl:light-dark(#97837a,#85726d);--acc:light-dark(#b83a52,#ff9eab);--on:light-dark(#fff,#2a1518);--pink:light-dark(#fdebee,#46262e);--soft:light-dark(#f6efe8,#3a302d);--focus:light-dark(#1663aa,#95d4ff);--gold:light-dark(#a86b00,#ffc350);--picbg:light-dark(#f6eee4,#c9beb2);--sh:0 2px 8px light-dark(#4c271012,#0007)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -24,7 +24,7 @@ img{max-width:100%}
 h1{font-size:19px;margin:0;line-height:1.2;font-weight:800;white-space:nowrap}
 .seg{display:inline-flex;background:var(--soft);border-radius:12px;padding:3px;gap:3px}
 .seg button{min-height:40px;padding:0 12px;border:0;border-radius:9px;background:none;color:var(--mut);font-weight:700;font-size:14px;white-space:nowrap}
-.seg button[aria-pressed=true]{background:var(--paper);color:var(--ink);box-shadow:var(--sh)}
+.seg button[aria-pressed=true]{background:var(--paper);color:var(--acc);box-shadow:var(--sh)}
 .prog{display:grid;gap:4px;width:min(300px,100%)}
 .pt{display:flex;flex-wrap:wrap;gap:0 10px;font-size:14px;color:var(--mut)}
 .pt b{color:var(--ink)}
@@ -60,7 +60,7 @@ h1{font-size:19px;margin:0;line-height:1.2;font-weight:800;white-space:nowrap}
 .ap span{font-size:17px;line-height:1}
 .apc{min-height:36px;border:0;background:none;color:var(--mut);text-decoration:underline;text-underline-offset:3px;font-size:14px}
 /* 篩選面板：手機從底部滑出，桌面在右上角展開 */
-#fbk{position:fixed;inset:0;background:#0007;z-index:8}
+#fbk,#sbk{position:fixed;inset:0;background:#0007;z-index:8}
 #fpanel{position:fixed;z-index:9;left:0;right:0;bottom:0;max-height:82dvh;display:flex;flex-direction:column;background:var(--paper);border-radius:18px 18px 0 0;box-shadow:0 -4px 24px #0004}
 #fgs{overflow:auto;overscroll-behavior:contain;padding:18px 16px 8px;display:grid;gap:14px}
 @media(min-width:900px){#fpanel{left:auto;right:max(16px,calc((100% - 1240px)/2));bottom:auto;top:var(--pt,140px);width:460px;max-height:min(72vh,680px);border-radius:16px;border:1px solid var(--line)}}
@@ -73,6 +73,8 @@ h1{font-size:19px;margin:0;line-height:1.2;font-weight:800;white-space:nowrap}
 .fc i{font-style:normal;font-size:13px;color:var(--mut)}
 .fc[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on)}
 .fc[aria-pressed=true] i{color:inherit}
+.fc:disabled{opacity:.45;cursor:default}
+.gl i{font-style:normal;font-weight:500;font-size:13px;color:var(--mut);margin-left:6px}
 .fc img{width:30px;height:34px;object-fit:contain;margin-left:-8px}
 #sort{min-height:44px;padding:0 12px;border:1px solid var(--ctl);border-radius:12px;background:var(--paper);justify-self:start}
 .pact{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
@@ -80,9 +82,9 @@ h1{font-size:19px;margin:0;line-height:1.2;font-weight:800;white-space:nowrap}
 .btn.pri{background:var(--acc);color:var(--on)}
 .btn:disabled{opacity:.4;cursor:default}
 /* 主要區域 */
-#own button{min-height:44px}
+#own button,#scope button{min-height:44px}
 main{padding:14px 0 110px}
-.st{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 12px;font-size:14px;color:var(--mut);margin:0 0 10px}
+.st{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;font-size:14px;color:var(--mut);margin:0 0 10px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:12px}
 @media(max-width:420px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
 .rows{display:grid;gap:8px}
@@ -115,7 +117,17 @@ main{padding:14px 0 110px}
 .ck{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;color:var(--mut);font-size:14px;font-weight:700;cursor:pointer;border-top:1px dashed var(--line)}
 .ck input{width:20px;height:20px;margin:0;accent-color:var(--acc);cursor:pointer}
 .got>.ck,.got .ck,.ck:has(:checked){color:var(--acc)}
-/* 列表列（怎麼取得、配種路線） */
+/* 重量獎章：已收集的豬才顯示，點一下切換 */
+.mi{width:22px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.mi text{fill:currentColor;stroke:none;font:800 9px/1 system-ui,sans-serif;text-anchor:middle}
+.mds{display:none;position:relative;z-index:1}
+.got>.mds,.got .mds{display:flex}
+.card .mds{border-top:1px dashed var(--line)}
+.mb{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;padding:0 4px;border:0;border-radius:10px;background:none;color:var(--mut);font-size:14px;font-weight:700;white-space:nowrap}
+.mb .mi{opacity:.6}.mb[aria-pressed=true]{color:var(--acc)}.mb[aria-pressed=true] .mi{opacity:1}
+.mb[aria-pressed=true] .mi{fill:#d5333f;stroke:light-dark(#7a2a22,#ffc9c4)}.mb[aria-pressed=true] .mi .in{stroke:#fff}.mb[aria-pressed=true] .mi text{fill:#fff}
+.dh .mds{gap:6px}.dh .mb{flex:none;padding:0 10px;border:1px solid var(--line);background:var(--paper)}.dh .mb[aria-pressed=true]{border-color:var(--acc)}
+/* 列表列（從來源找豬、配種路線） */
 .row{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto 120px auto;align-items:center;gap:6px 14px;padding:6px 12px;background:var(--paper);border:1px solid var(--line);border-radius:14px}
 .row.got{background:var(--pink)}
 .row .open{display:flex;align-items:center;gap:10px;padding:0;border:0;background:none;font-weight:700;text-align:left;min-height:48px}
@@ -125,7 +137,7 @@ main{padding:14px 0 110px}
 .mini{width:52px;height:42px;object-fit:contain;flex:none;padding:3px;border-radius:9px;background:var(--picbg)}
 .mini.yg{padding:6px 10px}
 .pv{display:grid;gap:3px;text-align:right;font-weight:800}
-.pbr{height:6px;border-radius:9px;background:var(--line);overflow:hidden}.pbr i{display:block;height:100%;background:var(--acc);margin-left:auto}
+.pbr{height:6px;border-radius:9px;background:var(--line);overflow:hidden}.pbr i{display:block;height:100%;min-width:2px;background:var(--acc)}
 @media(max-width:640px){.row{grid-template-columns:minmax(0,1fr) auto;padding:6px 10px}.row .meta{justify-content:flex-start;grid-column:1}.row .pv{grid-row:1;grid-column:2}.row .ck{grid-column:2;grid-row:2}}
 .row .trow{display:grid;grid-template-columns:auto minmax(0,1fr) 100px 84px;align-items:center;gap:10px;width:100%;min-height:58px;text-align:left;font-weight:700}
 .need{font-size:14px;color:var(--mut);white-space:nowrap;text-align:right}.need.easy{color:var(--acc)}
@@ -146,16 +158,50 @@ main{padding:14px 0 110px}
 .rh h2{font-size:21px;margin:0}
 .rh p{margin:0;color:var(--mut)}
 .tg[aria-pressed=true]{background:var(--acc);color:var(--on)}
+/* 來源選單：桌面直接展開，手機從底部滑出 */
+.sh{display:none}
+.xb{flex:none;width:44px;height:44px;border:0;border-radius:99px;background:var(--soft);font-size:24px;line-height:1}
+@media(max-width:760px){#picker{position:fixed;z-index:9;left:0;right:0;bottom:0;max-height:82dvh;overflow:auto;overscroll-behavior:contain;margin:0;border-radius:18px 18px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}.sh{display:flex;align-items:center;justify-content:space-between;font-size:18px;font-weight:800;margin:-6px 0 -4px}}
+@media(min-width:761px){#sbk{display:none}}
+@media(max-width:760px) and (prefers-reduced-motion:no-preference){#picker.in{animation:up .2s ease-out}}
+/* 依小豬顏色分組、搜尋到的豬 */
+.gh{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:16px}.gh:first-child{margin-top:0}
+.gh img{width:30px;height:34px;object-fit:contain}.gh span{font-weight:500;font-size:14px;color:var(--mut)}
+.cj{display:flex;gap:5px;margin:0 0 12px;max-width:560px}.cj button{flex:1;display:grid;justify-items:center;min-height:58px;padding:4px 0;border:1px solid var(--line);border-radius:12px;background:var(--paper);font-size:13px;font-weight:700;line-height:1.3;white-space:nowrap}.cj img{width:26px;height:28px;object-fit:contain}.cj button:hover{border-color:var(--acc)}
+.found{margin-bottom:16px}.found .lead{margin-bottom:4px}.found .srcs{gap:8px}
+.fr{padding:8px 0;border-top:1px dashed var(--line)}.lead+.fr{border:0}
+.s.go{min-height:44px;padding:4px 12px;border:1px solid color-mix(in srgb,currentColor 40%,transparent);cursor:pointer}
+.s.go[aria-pressed=true]{border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
+/* 快速登記 */
+#rc{margin-left:auto}
+/* 手機：範圍和快速登記一列，收集狀態和隻數一列 */
+@media(max-width:640px){.st{gap:8px}#scope{order:1}#qkb{order:2;padding:0 12px}#own{order:3}#rc{order:4;margin-left:0;font-size:13px}}
+.also{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 12px;padding:8px 8px 8px 16px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}.also span{flex:1 1 150px}
+.np{position:absolute;left:15px;top:15px;padding:0 7px;border-radius:8px;background:color-mix(in srgb,var(--paper) 88%,transparent);color:var(--mut);font-size:13px;line-height:1.6;pointer-events:none}
+#qkb[aria-pressed=true]{background:var(--acc);color:var(--on)}
+.qg{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px}
+@media(min-width:700px){.qg{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}}
+.tile{position:relative;display:grid;align-content:start;justify-items:center;gap:2px;padding:6px 4px;border:1px solid var(--line);border-radius:12px;background:var(--paper);font-size:13px;font-weight:700;line-height:1.3;text-align:center;overflow-wrap:anywhere}
+.tile img{width:100%;height:48px;object-fit:contain}.tile img.yg{padding:8px}
+.tile[aria-pressed=true]{background:var(--pink);border-color:var(--acc);color:var(--acc)}
+.tile[aria-pressed=true]::after{content:"✓";position:absolute;right:4px;top:4px;width:20px;height:20px;border-radius:99px;background:var(--acc);color:var(--on);line-height:20px}
+#qbar{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;align-items:center;gap:8px;padding:10px max(16px,calc((100% - 1240px)/2)) calc(10px + env(safe-area-inset-bottom,0px));background:var(--paper);border-top:1px solid var(--line);box-shadow:0 -4px 16px #0002}
+#qn{margin-right:auto;font-size:14px;color:var(--mut)}
+#qbar .btn{flex:none}
+body:has(#qbar:not([hidden])) #totop{bottom:84px}
 /* 配種路線 */
 .route h2{font-size:22px;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .steps{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:0}
-.steps li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px dashed var(--line)}
+.steps li{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;padding:10px 0;border-top:1px dashed var(--line)}
+.steps .ck{border:0;align-self:start;min-width:44px}
+@media(max-width:640px){.steps li{column-gap:8px}.steps .ck>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 .num{width:30px;height:30px;border-radius:99px;display:grid;place-items:center;font-weight:800;font-size:14px;background:var(--soft);color:var(--ink)}
-.k-breed .num{background:var(--acc);color:var(--on)}
+.k-breed .num,.k-fail .num{background:var(--acc);color:var(--on)}
 .k-have .num{background:var(--pink);color:var(--acc)}
 .k-unk .num{border:1.5px dashed var(--mut);background:none}
 .sk{font-size:13px;font-weight:800;color:var(--mut);margin-right:2px}
-.k-breed .sk{color:var(--acc)}
+.k-breed .sk,.k-fail .sk{color:var(--acc)}
+.alts{margin-bottom:16px}
 .pair{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px}
 .x{color:var(--mut)}
 .pl{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 4px;border:0;background:none;color:var(--ink);text-decoration:underline;text-decoration-color:var(--ctl);text-underline-offset:4px;text-align:left}
@@ -165,7 +211,7 @@ main{padding:14px 0 110px}
 .m{margin:2px 0 0;color:var(--mut);font-size:14px}
 .warn{color:var(--acc);font-weight:700}
 /* 詳細資訊抽屜 */
-#dw{padding:0;border:0;margin:0 0 0 auto;height:100%;max-height:none;width:min(520px,100%);background:var(--bg);color:var(--ink);box-shadow:-6px 0 30px #0004;display:none;flex-direction:column}
+#dw{padding:0;border:0;margin:0 0 0 auto;height:100%;max-width:none;max-height:none;width:min(520px,100%);background:var(--bg);color:var(--ink);box-shadow:-6px 0 30px #0004;display:none;flex-direction:column}
 #dw[open]{display:flex}
 #dw::backdrop{background:#0008}
 @media(prefers-reduced-motion:no-preference){#dw[open]{animation:sl .22s ease-out}@keyframes sl{from{transform:translateX(30px);opacity:.4}}}
@@ -183,14 +229,21 @@ main{padding:14px 0 110px}
 .dh .ck{justify-content:flex-start;border:0;margin-top:4px}
 @media(max-width:400px){.dh{grid-template-columns:96px minmax(0,1fr)}.dh .big{width:96px;height:84px}}
 .ds{padding:14px 0;border-top:1px solid var(--line)}
-.ds h3{font-size:16px;margin:0 0 8px}
+.ds h4{font-size:16px;margin:0 0 8px}
+/* 三大段：取得、配種、養成；上方按鈕固定在詳細頁頂端 */
+.dg h3{font-size:20px;margin:0;padding:18px 0 4px}.dg h3:focus:not(:focus-visible){outline:none}
+.dg h3+.ds{border:0;padding-top:4px}.dg+.dg{border-top:6px solid var(--soft)}
+.dn{position:sticky;top:0;z-index:2;display:flex;gap:8px;margin:14px -16px 0;padding:8px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+.dn button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--paper);font-weight:700}
+.dn button[aria-current=true]{border-color:var(--acc);background:var(--pink);color:var(--acc)}
 .pairs{display:grid}
 .pairs .pair{border-bottom:1px dashed var(--line)}.pairs .pair:last-child{border:0}
 .facts{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .facts li{display:grid;padding:8px 10px;border-radius:10px;background:var(--paper);border:1px solid var(--line)}
 .facts span{font-size:13px;color:var(--mut)}
 .cond{margin-top:10px;padding:8px 12px;border-radius:10px;background:var(--pink);font-size:15px}
-.cond .cl{display:none}
+.cond .cl{display:none}.key+.cond .cl{display:block;font-weight:700}
+.facts.key{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:480px){.facts.key{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .cond ul{margin:0;padding-left:1.1em}
 .gt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:hidden}
 .gs{display:grid;padding:6px 10px;border-left:1px solid var(--line);font-weight:800}
@@ -233,27 +286,29 @@ mark{background:light-dark(#fff1bf,#4d3f12);color:inherit;border-radius:3px}
 <div class="brand"><img src="young/712.png" alt=""><h1>養豬場MIX 圖鑑</h1><a class="v3" href="v3.html" aria-label="試用 V3 整合版"><span class="lg">試用&nbsp;</span>V3<span class="lg">&nbsp;整合版</span>&nbsp;→</a></div>
 <div id="prof" class="seg" role="group" aria-label="收集帳號"><button type="button" data-p="me">我的帳號</button><button type="button" data-p="ai">AI 帳號</button><button type="button" data-p="money">賺錢號</button></div>
 <select id="profs" aria-label="收集帳號"><option value="me">我的帳號</option><option value="ai">AI 帳號</option><option value="money">賺錢號</option></select>
-<div class="prog"><div class="pt"><b id="pc"></b><span id="pe"></span><span id="sv"></span></div><div id="pbar" class="bar" role="progressbar" aria-label="一般圖鑑收集進度" aria-valuemin="0"><i id="pb"></i></div></div>
+<div class="prog"><div class="pt"><b id="pc"></b><span id="pe"></span><span id="pm"></span><span id="sv"></span></div><div id="pbar" class="bar" role="progressbar" aria-label="一般圖鑑收集進度" aria-valuemin="0"><i id="pb"></i></div></div>
 </div></header>
 <div class="stick" id="hd"><div class="wrap">
 <div class="row1">
-<div id="tabs" class="tabs" role="tablist" aria-label="檢視方式"><button type="button" role="tab" data-t="圖鑑" aria-controls="list">圖鑑</button><button type="button" role="tab" data-t="取得" aria-controls="list">怎麼取得</button><button type="button" role="tab" data-t="路線" aria-controls="list">配種路線</button></div>
+<div id="tabs" class="tabs" role="tablist" aria-label="檢視方式"><button type="button" role="tab" data-t="圖鑑" aria-controls="list">圖鑑</button><button type="button" role="tab" data-t="取得" aria-controls="list">從來源找豬</button><button type="button" role="tab" data-t="路線" aria-controls="list">配種路線</button></div>
 <div class="sbox"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><label for="q" class="sr">搜尋豬名或編號</label><input type="search" id="q" placeholder="搜尋豬名或編號，例如：撲滿、17" autocomplete="off" enterkeyhint="search"><button type="button" id="qx" aria-label="清除搜尋" hidden>×</button></div>
 <button type="button" id="fbtn" class="fbtn" aria-expanded="false" aria-controls="fpanel"><svg class="ic" aria-hidden="true"><use href="#i-filter"/></svg>篩選<span class="n"></span></button>
 </div>
 <div id="applied" class="applied" aria-label="已套用的條件"></div>
 </div></div>
 <div id="fbk" hidden></div>
+<div id="sbk" hidden></div>
 <div id="fpanel" role="dialog" aria-label="篩選與排序" hidden><div id="fgs"></div><div class="pact"><button type="button" id="fclr" class="btn">清除篩選</button><button type="button" id="fdone" class="btn pri">完成</button></div></div>
 <main class="wrap">
-<section id="intro" class="intro" hidden><div class="txt"><h2>每隻豬從哪裡來、怎麼配出來</h2><ul><li><b>圖鑑</b>：搜尋、篩選、勾選收集</li><li><b>怎麼取得</b>：某種進貨或狩獵券能拿到哪些豬</li><li><b>配種路線</b>：自動算出最省步驟的配種順序</li></ul><p>點任何一隻豬，就能看到牠的完整資料。</p><button type="button" id="introx" class="btn pri">知道了</button></div><div class="scene" aria-hidden="true"><img src="img/6.png" alt=""><img src="img/17.png" alt=""><img src="young/700.png" alt=""></div></section>
-<div class="st"><div id="own" class="seg" role="group" aria-label="收集狀態"><button type="button" data-o="全部">全部</button><button type="button" data-o="未收集">未收集</button><button type="button" data-o="已收集">已收集</button></div><span id="rc" aria-live="polite"></span></div>
+<section id="intro" class="intro" hidden><div class="txt"><h2>每隻豬從哪裡來、怎麼配出來</h2><ul><li><b>圖鑑</b>：搜尋、篩選、勾選收集和重量獎章</li><li><b>從來源找豬</b>：某種進貨或狩獵券能拿到哪些豬</li><li><b>配種路線</b>：自動算出最省步驟的配種順序</li></ul><p>點任何一隻豬，就能看到牠的完整資料。</p><button type="button" id="introx" class="btn pri">知道了</button></div><div class="scene" aria-hidden="true"><img src="img/6.png" alt=""><img src="img/17.png" alt=""><img src="young/700.png" alt=""></div></section>
+<div class="st"><div id="scope" class="seg" role="group" aria-label="豬的範圍"><button type="button" data-s="一般">一般豬</button><button type="button" data-s="活動">活動豬</button><button type="button" data-s="全部">全部豬</button></div><div id="own" class="seg" role="group" aria-label="收集狀態"><button type="button" data-o="全部">全部</button><button type="button" data-o="未收集">未收集</button><button type="button" data-o="已收集">已收集</button></div><button type="button" id="qkb" class="btn" aria-pressed="false">快速登記</button><span id="rc" aria-live="polite"></span></div>
 <div id="list" role="tabpanel"></div>
 <button type="button" id="more" class="btn" hidden></button>
 </main>
 <template id="emptyT"><div class="empty"><div class="scene" aria-hidden="true"><img src="img/6.png" alt=""><img src="img/17.png" alt=""><img src="young/700.png" alt=""></div><p>找不到符合的豬，換個名稱或篩選試試。</p></div></template>
 <dialog id="dw" aria-labelledby="dwt"><div class="dwbar"><button type="button" id="dwback" hidden>‹ 返回</button><button type="button" id="dwx" aria-label="關閉">×</button></div><div id="dwb"></div></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="qbar" role="group" aria-label="快速登記" hidden><span id="qn" aria-live="polite"></span><button type="button" id="qu" class="btn">復原上一步</button><button type="button" id="qd" class="btn pri">完成</button></div>
 <button type="button" id="totop" aria-label="回到頂部" hidden><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button>
 <footer class="wrap" style="padding-bottom:90px;font-size:14px;color:var(--mut)"><p>資料取自 <a href="https://pigfarmmix.net/#/list" style="color:inherit">pigfarmmix.net</a> 資料庫（2026-12-05 快照，2026-12-26 核對並補上配方與條件）。編號 800–805 屬於圖鑑外、只出現在活動的豬另外計算，都不算進一般收集進度。活動豬沒有圖的，先用同色小豬圖代替。</p></footer>
 <script>
@@ -336,7 +391,7 @@ const SL=(k,p)=>k[0]==='b'?'進貨 '+GR[k[1]]+' 級':(EV(+k.slice(1))?'特別活
 const fp=v=>(v>=10?Math.round(v):v>=1?+v.toFixed(1):+v.toPrecision(2))+'%';
 for(const p of D.p){const a=ACQ[p.no]||{},s=[];if(a.b)a.b.forEach((v,i)=>{if(v>0)s.push(['b'+i,v])});if(a.h)Object.keys(a.h).sort((x,y)=>x-y).forEach(k=>s.push(['h'+k,a.h[k]]));p.src=s}
 // 只能從特別活動狩獵取得的豬，收集進度另外算
-const EVP=p=>p.src.length>0&&p.src.every(([k])=>k[0]==='h'&&EV(+k.slice(1)));
+const EVP=p=>p.src.length>0&&p.src.every(([k])=>k[0]==='h'&&EV(+k.slice(1))),isE=p=>!!p.ev||EVP(p);
 // 機率高的先列，最多 3 個；機率不明（0）的排最後
 const acqTxt=p=>p.src.length?p.src.slice().sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>SL(k,p)+(v>0?' '+fp(v):'')).join('、')+(p.src.length>3?' 等':''):p.w;
 // 養成條件（來源：pigfarmmix.net）：[必須餵的飼料, 是否要按順序, 規定餵食次數[比較,次數], 成豬前體重下限[含等於?,kg], 上限[含等於?,kg], 放牧限制, 成豬時段[[時,分],[時,分]], 其他條件]
@@ -374,24 +429,34 @@ const RN=[...MADE.keys()];
 const breedOK=p=>MADE.has(p.n)||/配種/.test(p.w);
 // 取得途徑數：進貨每個等級、每個狩獵地點各算一種，能配種另算一種（不論幾條配方）
 for(const p of D.p)p.np=p.src.length+(breedOK(p)?1:0);
-const PATHS=['全部','只有 1 種','2 種以上'],EVS=['包含','排除'],
- // ex = 排除特別活動狩獵時，不把活動狩獵當作取得途徑
- srcOf=(p,ex)=>ex?p.src.filter(([k])=>!(k[0]==='h'&&EV(+k.slice(1)))):p.src,npOf=(p,ex=evF==='排除')=>ex?srcOf(p,ex).length+(breedOK(p)?1:0):p.np,
- // 只能從來源 k 拿到（依目前「特別活動狩獵」篩選計算）
- only1=(p,k)=>{const s=srcOf(p,evF==='排除');return npOf(p)===1&&s.length===1&&s[0][0]===k},ONLY=k=>D.p.filter(p=>only1(p,k));
-let srcF='全部',rv='b0',tab='圖鑑',col='全部',only='全部',sort='預設',bf='全部',got={},st={},store=null,cloud='wait',note='',busy=false,dirty=false,tmr=0,curQ='',rt=null,food='全部',graze='全部',sf='全部',pathF='全部',rvOnly=false,evF='包含',pk=true,pg=0;
+const PATHS=['全部','只有 1 種','2 種以上'],
+ // 只能從來源 k 拿到
+ only1=(p,k)=>p.np===1&&p.src.length===1&&p.src[0][0]===k,ONLY=k=>D.p.filter(p=>only1(p,k));
+// 顏色、星數、取得方式、飼料可以複選，用陣列存；空陣列 = 全部
+let srcF=[],rv='b0',tab='圖鑑',col=[],only='全部',sort='預設',bf='全部',got={},st={},store=null,cloud='wait',note='',busy=false,dirty=false,tmr=0,curQ='',rt=null,food=[],graze='全部',sf=[],pathF='全部',rvOnly=false,medF='全部',scope='一般',pk=true,pg=0;
+// 獎章：md[豬名] = [重量小章 1/0, 重量大章 1/0, 最後修改時間]；只算已收集的豬（要出貨過才拿得到）
+let md={};
+const MDN=['小章','大章'],MDF=['有小章','缺小章','有大章','缺大章'];
+const fixMd=m=>{m={...(m||{})};for(const o in REN)if(m[o]){const n=REN[o];if(!m[n]||m[o][2]>m[n][2])m[n]=m[o];delete m[o]}return m};
+const hasMd=(n,i)=>!!md[n]?.[i],mdHit=(n,v)=>!!got[n]&&hasMd(n,v.includes('大')?1:0)===(v[0]==='有');
+const mergeMd=(a,b)=>{a=fixMd(a);const m=fixMd(b);for(const k in a)if(!m[k]||a[k][2]>m[k][2])m[k]=a[k];return m};
+const sameMd=(a,b)=>{const k=Object.keys(a);return k.length===Object.keys(b).length&&k.every(n=>b[n]&&a[n].every((x,i)=>x===b[n][i]))};
+const mdSvg=i=>'<svg class="mi" viewBox="0 0 24 28" aria-hidden="true"><path d="M7.5 15 5 26.5l3.7-1.5 2.3 2 1-7 1 7 2.3-2 3.7 1.5L16.5 15z"/><circle cx="12" cy="10" r="9"/><circle class="in" cx="12" cy="10" r="6"/><text x="12" y="13.3">'+'SL'[i]+'</text></svg>';
 const LS=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
 // st[豬名] = [是否已收集 1/0, 最後修改時間]；舊版只有 pig-got，時間記為 0
 // 收集帳號：me = 我的帳號（雲端 pig-farm），ai = AI 帳號（雲端 pig-farm-ai），money = 賺錢號（雲端 pig-farm-money），三邊進度完全分開
 let prof=['ai','money'].includes(LS('pig-prof'))?LS('pig-prof'):'me',unsub=null,cdb=null,cuid=null;
 const K=k=>prof==='me'?k:k+'-'+prof;
-function loadLocal(){st=fixSt(LS(K('pig-st'))||(prof==='me'?Object.fromEntries(Object.keys(LS('pig-got')||{}).map(k=>[k,[1,0]])):{}));syncGot()}
+function loadLocal(){st=fixSt(LS(K('pig-st'))||(prof==='me'?Object.fromEntries(Object.keys(LS('pig-got')||{}).map(k=>[k,[1,0]])):{}));md=fixMd(LS(K('pig-md')));syncGot()}
 const hv=n=>ANYM[n]?ANYM[n].some(m=>got[m]):!!got[n];
 const syncGot=()=>{got={};for(const k in st)if(st[k][0])got[k]=true};loadLocal();
+function setMd(n,i,v){const x=md[n]||[0,0,0],y=[x[0],x[1],Math.max(Date.now(),x[2]+1)];y[i]=v?1:0;md[n]=y;save()}
 function setGot(n,v){st[n]=[v?1:0,Date.now()];if(v)got[n]=true;else delete got[n];save()}
 const Q=()=>$('q').value.trim().toLowerCase(),match=(n,q)=>!q||n.toLowerCase().includes(q)||(/^#?\d+$/.test(q)&&by.get(n)?.no===+q.replace('#',''));
 const SS=[...new Set(D.p.map(p=>p.s))].sort((a,b)=>a-b).map(s=>s?s+' 星':'無星');
-const pass=(p,q,c,o,fd=food,gz=graze,sv=sf,sc=srcF,pt=pathF,ev=evF)=>{const ex=ev==='排除';if(ex&&(p.ev||EVP(p)&&!breedOK(p)))return false;const ss=srcOf(p,ex),np=npOf(p,ex);return(pt==='全部'||(pt==='只有 1 種'?np===1:np>1))&&(sc==='全部'||(sc==='只能配種'?!ss.length&&breedOK(p):ss.some(x=>x[0][0]===SK[sc])))&&(sv==='全部'||p.s===(parseInt(sv)||0))&&match(p.n,q)&&(c==='全部'||p.col===c)&&(o==='全部'||!!got[p.n]===(o==='已收集'))&&(fd==='全部'||p.f.split(' + ').includes(fd))&&(gz==='全部'||p.g===(gz==='要放牧'))};
+// scope：一般豬、活動豬或全部（圖鑑和配種路線共用）；passA 不看範圍
+const inSc=p=>scope==='全部'||isE(p)===(scope==='活動'),pass=(p,...a)=>inSc(p)&&passA(p,...a);
+const passA=(p,q,c,o,fd=food,gz=graze,sv=sf,sc=srcF,pt=pathF,mf=medF)=>{const ss=p.src,np=p.np;return(mf==='全部'||mdHit(p.n,mf))&&(pt==='全部'||(pt==='只有 1 種'?np===1:np>1))&&(!sc.length||sc.some(y=>y==='只能配種'?!ss.length&&breedOK(p):ss.some(x=>x[0][0]===SK[y])))&&(!sv.length||sv.some(v=>p.s===(parseInt(v)||0)))&&match(p.n,q)&&(!c.length||c.includes(p.col))&&(o==='全部'||!!got[p.n]===(o==='已收集'))&&(!fd.length||p.f.split(' + ').some(f=>fd.includes(f)))&&(gz==='全部'||p.g===(gz==='要放牧'))};
 // 飼料選項從資料產生：「不挑」排第一，其餘依使用次數
 const FC={};for(const p of D.p)for(const f of p.f.split(' + '))FC[f]=(FC[f]||0)+1;
 const FOODS=Object.keys(FC).sort((a,b)=>(b==='不挑')-(a==='不挑')||FC[b]-FC[a]);
@@ -400,15 +465,19 @@ const canMake=r=>hv(r[1])&&hv(r[2]),rpass=(r,o)=>o==='全部'||(canMake(r)&&(o==
 const rshow=(r,q)=>(!q||rowHit(r,q))&&rpass(r,bf);
 // 配種路線：可直接取得（商店、地區）的豬當葉節點，其餘遞迴挑最省步驟的配方
 const acq=p=>!!(p&&(p.src.length||p.w&&!/配種|未標示/.test(p.w)));
+// 沒有來源也沒有配方，只能靠別隻豬養成失敗得到的豬 → 那隻豬
+const FSRC=new Map();for(const p of D.p){const f=p.fl;if(f&&f!==p.n&&MADE.has(p.n)&&by.has(f)&&!MADE.has(f)&&!acq(by.get(f))&&!FSRC.has(f))FSRC.set(f,p.n)}
 // memo 只存「沒碰到循環截斷」的結果，否則結果會跟當時的路線有關，不能共用
 const memo=new Map();let cut=false;
-function cost(n,path){if(hv(n))return 0;if(ANYM[n])return 1;const p=by.get(n);if(acq(p))return 1;if(memo.has(n))return memo.get(n);const rs=MADE.get(n);if(!rs)return 1;
+function cost(n,path){if(hv(n))return 0;if(ANYM[n])return 1;const p=by.get(n);if(acq(p))return 1;if(memo.has(n))return memo.get(n);const rs=MADE.get(n);if(!rs)return FSRC.has(n)?1+Math.max(1,cost(FSRC.get(n),path)):1;
  if(path.has(n)||path.size>12){cut=true;return Infinity}const c0=cut;cut=false;path.add(n);let b=Infinity;for(const r of rs)b=Math.min(b,1+cost(r[1],path)+cost(r[2],path));path.delete(n);if(!cut)memo.set(n,b);cut=cut||c0;return b}
 // anc = 目前路線上的祖先，用來避開「A 要靠 B、B 又要靠 A」的循環配方
-function node(n,root,anc){if(ANYM[n])return hv(n)?{n,k:'have'}:{n,k:'get',w:n===ANY?'小豬進貨（任一色雜種豬都可以）':'小豬進貨（不是野豬就可以）'};const p=by.get(n);if(!root&&got[n])return{n,k:'have'};if(!root&&acq(p))return{n,k:'get',w:acqTxt(p)};const rs=MADE.get(n);if(!rs)return acq(p)?{n,k:'get',w:acqTxt(p)}:{n,k:'unk'};
+function node(n,root,anc){if(ANYM[n])return hv(n)?{n,k:'have'}:{n,k:'get',w:n===ANY?'小豬進貨（任一色雜種豬都可以）':'小豬進貨（不是野豬就可以）'};const p=by.get(n);if(!root&&got[n])return{n,k:'have'};if(!root&&acq(p))return{n,k:'get',w:acqTxt(p)};const rs=MADE.get(n);if(!rs)return acq(p)?{n,k:'get',w:acqTxt(p)}:FSRC.has(n)?{n,k:'fail',f:FSRC.get(n)}:{n,k:'unk'};
  memo.clear();let best=rs[0],bc=Infinity;for(const r of rs){const c=cost(r[1],new Set(anc))+cost(r[2],new Set(anc));if(c<bc||(c===bc&&r[3]>best[3])){bc=c;best=r}}return{n,k:'breed',r:best,alt:rs.length-1}}
-function plan(T){memo.clear();const steps=[],seen=new Set(),stack=new Set();
- (function walk(n){if(seen.has(n))return;seen.add(n);stack.add(n);const s=node(n,n===T,stack);
+// redo = 要重新養一隻來失敗的豬，就算收集過也要再配一次
+function plan(T){memo.clear();const steps=[],seen=new Set(),stack=new Set(),redo=new Set();
+ (function walk(n){if(seen.has(n))return;seen.add(n);stack.add(n);const s=node(n,n===T||redo.has(n),stack);s.redo=redo.has(n);
+  if(s.f){redo.add(s.f);if(stack.has(s.f))s.cyc=s.f;else walk(s.f)}
   if(s.r)for(const x of new Set([s.r[1],s.r[2]])){if(stack.has(x)&&!got[x])s.cyc=x;else walk(x)}
   stack.delete(n);steps.push(s)})(T);return steps}
 function hl(n){const f=document.createDocumentFragment(),q=curQ,i=q?n.toLowerCase().indexOf(q):-1;if(i<0){f.append(n);return f}f.append(n.slice(0,i),el('mark',null,n.slice(i,i+q.length)),n.slice(i+q.length));return f}
@@ -417,27 +486,34 @@ const GT=h=>{const s=Math.floor(h*3600+1e-6);return Math.floor(s/3600)+'時'+Str
 function gtime(t){const f=el('span','gt');for(const [n,k] of BED){const s=el('span','gs');s.append(el('span','gn',n),GT(t*1.01*k));f.append(s)}return f}
 const COLY={肉:700,灰:704,米:708,粉:712,白:716,野:720,其他:745},YX={41:724,527:724,546:724,657:724,1003:724,1068:753,1196:753,1205:724,1209:724,142:733,143:733,151:737,900:900,901:901,904:729,905:729,920:765,921:765,161:741,163:745,164:749,165:749,181:761,412:720};
 const yno=p=>YX[p.no]||COLY[p.col];
-const SVT={wait:'連線中…',on:'已雲端同步',off:'只存在此裝置'};
-const saveLocal=()=>{try{localStorage.setItem(K('pig-st'),JSON.stringify(st));localStorage.setItem(K('pig-got'),JSON.stringify(got))}catch(e){}};
+const SVT={wait:'連線中…',on:'已雲端同步',off:'只存在此裝置',err:'連不上雲端，會自動再試'};
+// 連不上或存不進雲端時自動再試：5 秒起，每次加倍，最多隔 1 分鐘。這些錯誤重試也沒用
+const DEAD=['invalid_argument','quota_exceeded','revoked','not_granted','capability_disabled','capability_removed'];
+let tries=0,rtm=0;
+function again(f,e){if(DEAD.includes(e?.code))return;clearTimeout(rtm);rtm=setTimeout(f,Math.min(60000,5000*2**tries++))}
+const saveLocal=()=>{try{localStorage.setItem(K('pig-md'),JSON.stringify(md));localStorage.setItem(K('pig-st'),JSON.stringify(st));localStorage.setItem(K('pig-got'),JSON.stringify(got))}catch(e){}};
 async function save(){saveLocal();
  if(!store)return;dirty=true;if(busy)return;busy=true;
  // 每次寫入都先記下當時的帳號文件，切換帳號時不會寫錯邊
- while(dirty&&store){dirty=false;const ref=store,data={got:{...got},st:{...st}};try{await ref.set(data);note=''}catch(e){note='（上次儲存失敗，已存在此裝置）'}progress()}busy=false}
+ while(dirty&&store){dirty=false;const ref=store,data={got:{...got},st:{...st},md:{...md}};try{await ref.set(data);note='';tries=0}catch(e){note='尚未上傳，已存在此裝置';again(()=>{if(store===ref)save()},e)}progress()}busy=false}
 const rd=s=>typeof s?.data==='function'?s.data():(s&&typeof s==='object'&&'data' in s?s.data:s);
 // 逐隻比較時間，較新的勾選狀態為準；取消勾選也會同步到其他裝置
 const mergeSt=(a,b)=>{a=fixSt(a);b=fixSt(b);const m={...b};for(const k in a){const x=a[k],y=b[k];if(!y||x[1]>y[1]||(x[1]===y[1]&&x[0]>y[0]))m[k]=x}return m};
+// 雲端會重新排列豬名順序，所以比內容、不比順序
+const sameSt=(a,b)=>{const k=Object.keys(a);return k.length===Object.keys(b).length&&k.every(n=>b[n]&&a[n][0]===b[n][0]&&a[n][1]===b[n][1])};
 async function connect(){const P=prof;try{unsub?.()}catch(e){}unsub=null;store=null;
  try{if(!cdb){const db=await window.claude?.use('db'),user=db&&await window.claude.use('user');if(!db||!user){cloud='off';progress();return}cdb=db;cuid=await user.id()}
   // data/users/<id> 是集合，文件要再往下一層（路徑段數為偶數）
   const ref=cdb.collection('data/users/'+cuid).doc(P==='me'?'pig-farm':'pig-farm-'+P),s=await ref.get();if(P!==prof)return;
   const v=rd(s),cst=v?.st||Object.fromEntries(Object.keys(v?.got||{}).map(k=>[k,[1,0]]));
-  const m=mergeSt(st,cst),diff=!v?.st||JSON.stringify(m)!==JSON.stringify(cst);st=m;syncGot();store=ref;cloud='on';
+  const cmd=fixMd(v?.md),mm=mergeMd(md,cmd),m=mergeSt(st,cst),diff=!v?.st||!sameSt(m,cst)||!sameMd(mm,cmd);st=m;md=mm;syncGot();store=ref;cloud='on';tries=0;
   if(diff)save();else saveLocal();
   draw();
   // 其他裝置、分頁或 AI 改了進度時即時套用，避免舊頁面把過時的狀態寫回雲端
-  try{const u=ref.onSnapshot?.(snap=>{if(P!==prof)return;const w=rd(snap);if(!w?.st)return;const m=mergeSt(st,w.st);
-   if(JSON.stringify(m)!==JSON.stringify(st)){st=m;syncGot();saveLocal();draw()}});if(typeof u==='function')unsub=u}catch(e){}
- }catch(e){if(P===prof){cloud='off';progress()}}}
+  try{const u=ref.onSnapshot?.(snap=>{if(P!==prof)return;const w=rd(snap);if(!w?.st)return;const m=mergeSt(st,w.st),mm=mergeMd(md,w.md);
+   if(!sameSt(m,st)||!sameMd(mm,md)){st=m;md=mm;syncGot();saveLocal();draw();if($('dw').open)refreshDrawer(drawerFor)}},e=>{if(P===prof&&e?.code==='unavailable')again(connect,e)});if(typeof u==='function')unsub=u}catch(e){}
+ }catch(e){if(P===prof){cloud=cdb&&!DEAD.includes(e?.code)?'err':'off';progress();if(cdb)again(connect,e)}}}
+addEventListener('online',()=>{if(note&&store)save();else if(cloud==='err')connect()});
 // ===== 新版介面 =====
 const PAGE=60,TABS=['圖鑑','取得','路線'];
 let shownN=PAGE,drawerFor=null,lastFocus=null,dwHist=[];
@@ -446,188 +522,264 @@ const stype=k=>k[0]==='b'?'buy':EV(+k.slice(1))?'ev':PREM(+k.slice(1))?'prem':'h
 const slab=(k,p)=>{const t=stype(k),i=k.slice(1);return t==='buy'?'進貨 '+GR[k[1]]+' 級':t==='ev'?'活動・'+(p&&k==='h99'?LV(p):SITE[i]):SITE[i]+(t==='prem'?' 稀有券':' 普通券')};
 const ICN={buy:'i-buy',hunt:'i-hunt',prem:'i-hunt',ev:'i-ev',br:'i-br',oth:'i-oth'};
 function chip(t,label,v){const s=el('span','s '+t);s.innerHTML='<svg class="ic" aria-hidden="true"><use href="#'+ICN[t]+'"/></svg>';s.append(label);if(v>0)s.append(el('i',null,fp(v)));return s}
-function srcList(p){const s=srcOf(p,evF==='排除').slice().sort((a,b)=>b[1]-a[1]).map(([k,v])=>[stype(k),slab(k,p),v]);
+function srcList(p){const s=p.src.slice().sort((a,b)=>b[1]-a[1]).map(([k,v])=>[stype(k),slab(k,p),v]);
  if(breedOK(p))s.push(['br',!MADE.has(p.n)?p.w:SYSNO[p.no]===0?'活動限定系統圖配種':SYSNO[p.no]?'系統圖交換所配種':'配種',0]);
  if(!s.length)s.push(['oth',p.w&&p.w!=='未標示'?p.w:'其他／活動',0]);return s}
 const badge=(t,title)=>{const b=el('span','bd',t);if(title)b.title=title;return b};
-function badges(p){const f=document.createDocumentFragment();if(p.s>=6&&SYSNO[p.no]!=null)f.append(badge('系統圖','6 星，用系統圖交換所的配方配出'));else if(p.s>=6&&(!p.ev||brOf(p.no)))f.append(badge(LV(p),'6 星，特別活動狩獵的'+LV(p)));if(p.hid)f.append(badge('圖鑑外','遊戲圖鑑中隱藏，不算收集進度'));if(npOf(p)===1)f.append(badge('唯一','只有一種取得途徑'));return f}
+function badges(p){const f=document.createDocumentFragment();if(p.s>=6&&SYSNO[p.no]!=null)f.append(badge('系統圖','6 星，用系統圖交換所的配方配出'));else if(p.s>=6&&(!p.ev||brOf(p.no)))f.append(badge(LV(p),'6 星，特別活動狩獵的'+LV(p)));if(p.hid)f.append(badge('圖鑑外','遊戲圖鑑中隱藏，不算收集進度'));if(p.np===1&&!isE(p))f.append(badge('唯一','只有一種取得途徑'));return f}
 function stars(p){const s=el('span','stv',p.s?'★'.repeat(p.s):'無星');s.setAttribute('role','img');s.setAttribute('aria-label',p.s?p.s+' 星':'無星');return s}
 // 豬的圖片：沒有成豬圖時改用同色小豬圖
 function img(p,c){const i=el('img',c);i.alt='';i.loading='lazy';i.decoding='async';if(p.yg){i.dataset.f=1;i.classList.add('yg')}i.src=p.yg?'young/'+yno(p)+'.png':'img/'+p.no+'.png';i.onerror=()=>{if(!i.dataset.f){i.dataset.f=1;i.classList.add('yg');i.src='young/'+yno(p)+'.png'}else i.style.visibility='hidden'};return i}
 function ck(p){const l=el('label','ck'),c=el('input');c.type='checkbox';c.checked=!!got[p.n];c.dataset.n=p.n;l.append(c,el('span',null,'已收集'),el('span','sr',' '+p.n));c.onchange=()=>toggleGot(p.n,c.checked);return l}
 function toggleGot(n,v){setGot(n,v);afterGot(n);toast((v?'已收集':'已取消收集')+'「'+n+'」',()=>{setGot(n,!v);afterGot(n)})}
+// 重量獎章：小章 = 出貨時夠輕，大章 = 夠重
+function mds(p){const d=el('div','mds');d.setAttribute('role','group');d.setAttribute('aria-label',p.n+' 的重量獎章');MDN.forEach((t,i)=>{const b=el('button','mb');b.type='button';b.innerHTML=mdSvg(i);b.append(t);b.dataset.m=p.n;b.dataset.i=i;b.setAttribute('aria-pressed',hasMd(p.n,i));const w=wtOf(p);if(w?.[i])b.title='重量'+t+'：長成後 '+w[i];b.onclick=()=>toggleMd(p.n,i);d.append(b)});return d}
+function toggleMd(n,i){const v=!hasMd(n,i),f=v=>{setMd(n,i,v);for(const b of document.querySelectorAll('.mb'))if(b.dataset.m===n)b.setAttribute('aria-pressed',hasMd(n,+b.dataset.i));progress();if(tab==='圖鑑')$('rc').textContent=count()};f(v);toast('「'+n+'」'+(v?'已拿到':'已取消')+MDN[i],()=>f(!v))}
 function afterGot(n){progress();for(const c of document.querySelectorAll('input[data-n]'))if(c.dataset.n===n){c.checked=!!got[n];c.closest('.card,.row,.dh')?.classList.toggle('got',!!got[n])}
- if(tab==='路線')draw();else{$('rc').textContent=count();if(tab==='取得'){$('picker')?.replaceWith(picker());$('tg').textContent=onlyTxt(rvAll())}}
+ if(tab==='路線'){const f=document.activeElement?.dataset?.n===n;draw();if(f)[...$('list').querySelectorAll('input[data-n]')].find(x=>x.dataset.n===n)?.focus({preventScroll:true})}else{$('rc').textContent=count();if(tab==='取得'){$('picker')?.replaceWith(picker());$('tg').textContent=onlyTxt(rvAll())}}
  if($('dw').open)refreshDrawer(n)}
 function plink(n){if(ANYM[n]){const s=el('span','any',n);s.title=n===ANY?MUT.join('、')+' 任一隻都可以':'不是野豬就可以，野家混合豬也行';return s}
  const p=by.get(n);if(!p){const s=el('span','any',n);s.title='資料中還沒有這隻豬';return s}
- const b=el('button','pl'+(got[n]?' own':''));b.type='button';b.append(img(p,''),hl(n));if(got[n])b.append(el('span','sr','（已收集）'));b.onclick=()=>openPig(n,b);return b}
+ const b=el('button','pl'+(got[n]?' own':''));b.type='button';const nm=el('span');nm.append(hl(n));b.append(img(p,''),nm);if(got[n])b.append(el('span','sr','（已收集）'));b.onclick=()=>openPig(n,b);return b}
 function pairEl(r){const d=el('div','pair');d.append(plink(r[1]),el('span','x','×'),plink(r[2]));if(r[1]===r[2])d.append(badge('需 2 隻'));if(r[3]<100)d.append(badge('機率 '+r[3]+'%'));return d}
 // ---- 卡片與列表列 ----
 function card(p){const c=el('article','card'+(got[p.n]?' got':''));c.style.setProperty('--k',COL[p.col]);
  const b=el('button','open');b.type='button';b.append(img(p,'pic'));const nm=el('span');nm.append(hl(p.n));b.append(nm);b.onclick=()=>openPig(p.n,b);
- const m=el('div','meta');m.append(stars(p),badges(p));
+ const m=el('div','meta');m.append(stars(p),badges(p));if(p.yg)c.append(el('span','np','暫無圖'));
  const s=el('div','srcs'),L=srcList(p);for(const x of L.slice(0,2))s.append(chip(...x));if(L.length>2){const mo=el('span','more','+'+(L.length-2));mo.title='還有 '+(L.length-2)+' 種取得方式';s.append(mo)}
- c.append(b,m,s,ck(p));return c}
-function prow(p,v,max){const r=el('div','row'+(got[p.n]?' got':''));const b=el('button','open');b.type='button';b.append(img(p,'mini'));const nm=el('span');nm.append(hl(p.n));b.append(nm);b.onclick=()=>openPig(p.n,b);
- const m=el('div','meta');m.append(stars(p),badges(p));const pc=el('div','pv');pc.append(v>0?fp(v):'機率不明');if(v>0){const br=el('span','pbr'),i=el('i');i.style.width=(v/max*100)+'%';br.append(i);pc.append(br)}
+ c.append(b,m,s,ck(p),mds(p));return c}
+function prow(p,v){const r=el('div','row'+(got[p.n]?' got':''));const b=el('button','open');b.type='button';b.append(img(p,'mini'));const nm=el('span');nm.append(hl(p.n));b.append(nm);b.onclick=()=>openPig(p.n,b);
+ const m=el('div','meta');m.append(stars(p),badges(p));const pc=el('div','pv');pc.append(v>0?fp(v):'機率不明');if(v>0){const br=el('span','pbr'),i=el('i');i.style.width=v+'%';br.append(i);pc.append(br)}
  r.append(b,m,pc,ck(p));return r}
 function trow(n,need){const p=by.get(n),r=el('div','row'+(got[n]?' got':''));r.style.gridTemplateColumns='1fr';const b=el('button','open trow');b.type='button';if(p)b.append(img(p,'mini'));const nm=el('span');nm.append(hl(n));b.append(nm);b.append(p?stars(p):el('span'));b.append(el('span','need'+(!got[n]&&need<=1?' easy':''),got[n]?'已收集':'還要 '+need+' 步'));
- b.onclick=()=>{rt=n;draw(true);scrollTo(0,0);$('list').querySelector('h2')?.focus({preventScroll:true})};r.append(b);return r}
+ b.onclick=()=>goRoute(n);r.append(b);return r}
 // ---- 配種路線 ----
 // 同一隻豬自己配自己時要準備 2 隻
 const twice=steps=>new Set(steps.filter(s=>s.r&&s.r[1]===s.r[2]).map(s=>s.r[1]));
-function routeList(T){const steps=plan(T),two=twice(steps),ol=el('ol','steps'),L={have:'已有',get:'取得',breed:'配種',unk:'不明'};
+function routeList(T){const steps=plan(T),two=twice(steps),ol=el('ol','steps'),L={have:'已有',get:'取得',breed:'配種',fail:'養成失敗',unk:'不明'};
  steps.forEach((s,i)=>{const li=el('li','k-'+s.k),d=el('div'),top=el('div','pair');li.append(el('span','num',String(i+1)));top.append(el('span','sk',L[s.k]));
-  if(s.k==='breed'){top.append(plink(s.n),el('span','x','＝'),plink(s.r[1]),el('span','x','×'),plink(s.r[2]));if(s.r[1]===s.r[2])top.append(badge('需 2 隻'));if(s.r[3]<100)top.append(badge('機率 '+s.r[3]+'%'))}else{top.append(plink(s.n));if(two.has(s.n))top.append(badge('需 2 隻'))}
+  if(s.k==='breed'){top.append(plink(s.n),el('span','x','＝'),plink(s.r[1]),el('span','x','×'),plink(s.r[2]));if(s.r[1]===s.r[2])top.append(badge('需 2 隻'));if(s.r[3]<100)top.append(badge('機率 '+s.r[3]+'%'))}else if(s.f)top.append(plink(s.n),el('span','x','＝'),plink(s.f));else{top.append(plink(s.n));if(two.has(s.n))top.append(badge('需 2 隻'))}
   d.append(top);if(s.k==='breed'&&s.r[3]<100)d.append(el('p','m','成功率 '+s.r[3]+'%，平均約要試 '+ +(100/s.r[3]).toFixed(1)+' 次'));
   if(s.k==='breed'&&recNote(s.r))d.append(el('p','m',recNote(s.r)));
   if(s.k!=='get'&&two.has(s.n))d.append(el('p','m','後面的步驟要用 2 隻「'+s.n+'」，請先確認數量夠'));
-  if(s.k==='get')d.append(el('p','m','取得：'+s.w));if(s.k==='unk')d.append(el('p','m','資料中沒有取得方式'));
+  if(s.k==='get')d.append(el('p','m','取得：'+s.w));if(s.f)d.append(el('p','m','「'+s.f+'」的小豬沒達成養成條件，就會變成牠'));if(s.k==='unk')d.append(el('p','m','資料中沒有取得方式'));
   if(s.cyc)d.append(el('p','m warn','需要先有「'+s.cyc+'」，但它也要靠這條路線配出（資料中是循環），要先用其他方式得到其中一隻。'));
-  if(s.alt)d.append(el('p','m','另有 '+s.alt+' 種配方，點豬名看「配種組合」'));li.append(d);ol.append(li)});return [ol,steps]}
-function routeSum(T,steps){const c=k=>steps.filter(s=>s.k===k).length,two=twice(steps),g=steps.reduce((n,s)=>n+(s.k==='get'?two.has(s.n)?2:1:0),0);return [got[T]?'你已經有這隻了':'','配種 '+c('breed')+' 步',g&&'至少取得 '+g+' 隻',c('have')&&'已有 '+c('have')+' 種',c('unk')&&c('unk')+' 種取得方式不明'].filter(Boolean).join('・')}
-const RLEAD='由上往下依序進行：先取得、再配種。自動挑最省步驟的配方，步驟一樣時選機率較高的；勾選收集後路線會自動更新。';
+  if(s.alt)d.append(el('p','m','另有 '+s.alt+' 種配方，點豬名看「配種組合」'));li.append(d);
+  // 要養成失敗的那隻不會真的收集到，不放勾選框
+  if(by.has(s.n)&&!s.redo)li.append(ck(by.get(s.n)));ol.append(li)});return [ol,steps]}
+function routeSum(T,steps){const c=k=>steps.filter(s=>s.k===k).length,two=twice(steps),g=steps.reduce((n,s)=>n+(s.k==='get'?two.has(s.n)?2:1:0),0);return [got[T]?'你已經有這隻了':'','配種 '+c('breed')+' 步',c('fail')&&'養成失敗 '+c('fail')+' 步',g&&'至少取得 '+g+' 隻',c('have')&&'已有 '+c('have')+' 種',c('unk')&&c('unk')+' 種取得方式不明'].filter(Boolean).join('・')}
+const RLEAD='由上往下依序進行：先取得、再配種。自動挑最省步驟的配方，步驟一樣時選機率較高的；完成一步就勾右邊的框（已收集），路線會自動更新。';
 function routeView(T){const p=by.get(T),c=el('section','panel route'),h=el('div','rh'),t=el('h2');t.tabIndex=-1;t.append('目標：',plink(T));if(p)t.append(stars(p));
- const b=el('button','btn','換一隻');b.type='button';b.onclick=()=>{rt=null;draw(true);$('q').focus()};h.append(t,b,copyBtn());
+ const b=el('button','btn','換一隻');b.type='button';b.onclick=()=>{leave();rt=null;draw(true);$('q').focus()};h.append(t,b,copyBtn());
  const [ol,steps]=routeList(T);c.append(h,el('p','lead',RLEAD),el('p','m',routeSum(T,steps)),ol);return c}
+// 可配出的豬，步數少的在前；all = 不看收集狀態
+function routeArr(q,all){const a=[];for(const n of RN){if(!match(n,q)||!all&&!(onlyOK(n)&&inSc(by.get(n))))continue;a.push([n,plan(n).filter(s=>s.k!=='have').length])}
+ return a.sort((a,b)=>(!!got[a[0]]-!!got[b[0]])||(by.get(a[0])?.ev||0)-(by.get(b[0])?.ev||0)||a[1]-b[1]||(by.get(a[0])?.s||0)-(by.get(b[0])?.s||0))}
+// 開著路線時搜尋：其他目標列在路線上方，選了才換
+function altRoutes(q){const a=routeArr(q,true).filter(x=>x[0]!==rt),s=el('section','alts'),r=el('div','rows');s.setAttribute('aria-label','其他目標');
+ s.append(el('p','lead',a.length?'點一隻，換成牠的路線'+(a.length>5?'（共 '+a.length+' 隻符合，先列 5 隻）':''):'沒有其他符合的可配種豬，下面仍是目前的路線'));r.append(...a.slice(0,5).map(x=>trow(...x)));s.append(r);return s}
 // ---- 網址：#pig-編號、#src-來源代號、#route-編號、#pigs、#routes ----
 const LINK='https://claude.ai/artifact/W936jLDxncmU4KgTLLLGvc',byNo=new Map(D.p.map(p=>[p.no,p]));let ready=false,home='';
 const viewHash=()=>tab==='圖鑑'?'pigs':tab==='取得'?'src-'+rv:rt?'route-'+by.get(rt).no:'routes',curHash=()=>$('dw').open&&drawerFor?'pig-'+by.get(drawerFor).no:viewHash();
+// 離開畫面前記下捲動位置、已展開筆數、來源選單和搜尋字，按返回時還原
+const VPOS=new Map(),setQ=v=>{$('q').value=v;$('qx').hidden=!v};
+function leave(){VPOS.set(viewHash(),{y:scrollY,n:shownN,pk,o:rvOnly,q:$('q').value})}
+function goRoute(n){leave();setQ('');tab='路線';rt=n;draw(true);scrollTo(0,0);$('list').querySelector('h2')?.focus({preventScroll:true})}
+function goSrc(k){leave();setQ('');tab='取得';rv=k;rvOnly=false;pk=false;pg=rvGrp(k);draw(true);scrollTo(0,0);$('pkb').focus({preventScroll:true})}
 // rep = 取代目前這筆瀏覽紀錄，不新增
 function syncHash(rep){const h=curHash();if(!ready||(location.hash.slice(1)||home)===h)return;if(rep)location.replace('#'+h);else location.hash=h}
-function openHash(h){h=h||home;if(h===curHash())return;const m=/^(pig|route|src)-(\w+)$/.exec(h),p=m&&byNo.get(+m[2]);
+function openHash(h){h=h||home;if(h===curHash())return;
+ // 按返回只是要關掉詳細頁：底下的畫面不動
+ if($('dw').open&&h===viewHash()){$('dw').close();return}
+ const m=/^(pig|route|src)-(\w+)$/.exec(h),p=m&&byNo.get(+m[2]);
  if(m?.[1]==='pig'){if(!p)return;if($('dw').open&&dwHist.at(-1)===p.n){dwHist.pop();renderDrawer(p.n);$('dwb').scrollTop=0}else openPig(p.n);return}
  if(m?.[1]==='route'){if(!p||!MADE.has(p.n))return;tab='路線';rt=p.n}else if(m){if(!RVK.has(m[2]))return;tab='取得';rv=m[2];rvOnly=false;pk=false;pg=rvGrp(rv)}else if(h==='routes'){tab='路線';rt=null}else if(h==='pigs')tab='圖鑑';else return;
- if($('dw').open)$('dw').close();setPanel(false);draw(true);scrollTo(0,0)}
+ if($('dw').open)$('dw').close();setPanel(false);
+ const v=VPOS.get(h);if(v){shownN=v.n;setQ(v.q);if(tab==='取得'){pk=v.pk&&!NAR.matches;rvOnly=v.o}}else if(tab==='路線'&&rt)setQ('');
+ draw(!v);scrollTo(0,v?v.y:0)}
 function copyBtn(){const b=el('button','btn','複製連結');b.type='button';b.onclick=async()=>{let t='已複製 ✓';try{await navigator.clipboard.writeText(LINK+'#'+curHash())}catch(e){t='無法複製'}b.textContent=t;setTimeout(()=>b.textContent='複製連結',2000)};return b}
 // ---- 詳細資訊抽屜 ----
 function openPig(n,from){const d=$('dw');if(!by.get(n))return;
  if(d.open){if(drawerFor&&drawerFor!==n)dwHist.push(drawerFor)}else{lastFocus=from||document.activeElement;dwHist=[];try{d.showModal()}catch(e){d.setAttribute('open','')}}
  renderDrawer(n);$('dwb').scrollTop=0;$('dwt').focus({preventScroll:true});syncHash()}
-function refreshDrawer(n){const y=$('dwb').scrollTop;renderDrawer(drawerFor);$('dwb').scrollTop=y;const c=[...$('dwb').querySelectorAll('input[data-n]')].find(x=>x.dataset.n===n);c?.focus({preventScroll:true})}
+function refreshDrawer(n){const y=$('dwb').scrollTop,L=()=>[...$('dwb').querySelectorAll('input[data-n]')].filter(x=>x.dataset.n===n),i=L().indexOf(document.activeElement);renderDrawer(drawerFor);$('dwb').scrollTop=y;const c=L();(c[i]||c[0])?.focus({preventScroll:true})}
 function renderDrawer(n){const p=by.get(n),b=$('dwb'),bk=$('dwback');drawerFor=n;bk.hidden=!dwHist.length;if(dwHist.length)bk.textContent='‹ 返回 '+dwHist[dwHist.length-1];b.replaceChildren();
- const hd=el('div','dh'+(got[n]?' got':''));hd.style.setProperty('--k',COL[p.col]);const hx=el('div'),t=el('h2',null,n);t.id='dwt';t.tabIndex=-1;const m=el('div','meta');m.append(stars(p),badges(p),el('span','no','No.'+p.no));hx.append(t,m,ck(p));hd.append(img(p,'big'),hx);b.append(hd);
- const S=(title,...k)=>{const s=el('section','ds');s.append(el('h3',null,title),...k);b.append(s)};
- const sc=el('div','srcs');for(const x of srcList(p))sc.append(chip(...x));S('獲得方式',sc,...(p.src.some(([k])=>k[0]==='h')?[el('p','m',HNOTE)]:[]),...(huntT(p)?[el('div','cond',huntT(p))]:[]),...(fromFail(n)?[el('p','m',fromFail(n))]:[]));
+ const hd=el('div','dh'+(got[n]?' got':''));hd.style.setProperty('--k',COL[p.col]);const hx=el('div'),t=el('h2',null,n);t.id='dwt';t.tabIndex=-1;const m=el('div','meta');m.append(stars(p),badges(p),el('span','no','No.'+p.no));hx.append(t,m,ck(p),mds(p));hd.append(img(p,'big'),hx);b.append(hd);
+ const bo=brOf(p.no),cc=COND[p.no]||bo?.c||[],cn=cc[2],cg=cc[5];
+ const facts=a=>{const u=el('ul','facts');for(const [k,v] of a.filter(Boolean)){const li=el('li');li.append(el('span',null,k),el('b',null,v));u.append(li)}return u};
+ // 最上方：養豬時最常查的四項，和特別的養成條件
+ const key=facts([p.t&&['普通地板成豬',GT(p.t*1.01)],['飼料',p.f],['餵食',cn?FEED[cn[0]](cn[1]):p.c?'至少餵 '+p.c+' 次':'不限'],['放牧',cg!=null?(cg%2?'一定要放牧':'不能放牧'):p.g?'要放牧':'免放牧']]);key.classList.add('key');b.append(key);
+ const cd=condRow(p);if(cd)b.append(cd);
+ if(bo){const d=el('div','cond'),h=el('div','pair'),u=el('ul');h.append('和',plink(bo.main),'是同一隻小豬，這樣養會長成牠：');for(const x of [...brTxt(bo.c),...bo.more])u.append(el('li',null,x));d.append(el('span','cl','養成條件'),h,u);b.append(d)}
+ const nav=el('nav','dn');nav.setAttribute('aria-label','跳到段落');b.append(nav);let G;
+ const grp=t=>{const g=G=el('section','dg'),h=el('h3',null,t),x=el('button',null,t);h.tabIndex=-1;g.append(h);b.append(g);x.type='button';x.onclick=()=>{b.scrollTo({top:b.scrollTop+g.getBoundingClientRect().top-b.getBoundingClientRect().top-nav.offsetHeight,behavior:RM?'auto':'smooth'});h.focus({preventScroll:true})};nav.append(x)};
+ const S=(title,...k)=>{const s=el('section','ds');if(title)s.append(el('h4',null,title));s.append(...k);G.append(s)};
+ grp('取得');const sc=el('div','srcs');for(const x of srcList(p))sc.append(chip(...x));S('',sc,...(p.src.some(([k])=>k[0]==='h')?[el('p','m',HNOTE)]:[]),...(huntT(p)?[el('div','cond',huntT(p))]:[]),...(fromFail(n)?[el('p','m',fromFail(n))]:[]));
  const made=MADE.get(n),use=USE.get(n);
+ if(made||use||selfNote(p)||p.w===EVW)grp('配種');
  if(made){const w=el('div','pairs');w.append(...made.map(pairEl));S('配種組合（'+made.length+' 種）',...(recNote(made[0])?[el('p','m',recNote(made[0]))]:[]),w)}else if(p.w===EVW)S('配種組合',el('p','m','要靠配種得到，但 pigfarmmix.net 沒有列出配方'));
  if(selfNote(p))S(MUT.includes(n)?'雜種豬互配':'同種互配',el('p','m',selfNote(p)));
  if(use)for(const [ev,h] of [[0,'可配出'],[1,'用系統圖可配出的活動豬']]){const a=[...use].filter(x=>(by.get(x)?.ev||0)===ev),k=el('div','kids');if(a.length){k.append(...a.map(plink));S(h+'（'+a.length+' 種）',k)}}
- if(made){const [ol,steps]=routeList(n),g=el('button','btn','在「配種路線」分頁開啟');g.type='button';g.onclick=()=>{$('dw').close();tab='路線';rt=n;draw(true);scrollTo(0,0)};S('配種路線',el('p','m',routeSum(n,steps)),el('p','m',RLEAD),ol,g)}
- const bo=brOf(p.no),cc=COND[p.no]||bo?.c||[],cn=cc[2],cg=cc[5],ul=el('ul','facts');
- for(const [k,v] of [['顏色',p.col==='其他'?'特別':p.col+'色'],['飼料',p.f],['餵食',cn?FEED[cn[0]](cn[1]):p.c?'至少餵 '+p.c+' 次':'不限'],['放牧',cg!=null?(cg%2?'一定要放牧':'不能放牧'):p.g?'要放牧':'免放牧'],p.pr&&['售價基數','$'+p.pr.toLocaleString()],rentOf(p)&&['借公豬費用',rentOf(p)],p.fl&&['養成失敗',(p.fl===n?'還是':'會變成')+p.fl]].filter(Boolean)){const li=el('li');li.append(el('span',null,k),el('b',null,v));ul.append(li)}
- const cd=condRow(p);S('養成條件',ul,...(cd?[cd]:[]));
+ if(made){const [ol,steps]=routeList(n),g=el('button','btn','在「配種路線」分頁開啟');g.type='button';g.onclick=()=>{$('dw').close();goRoute(n)};S('配種路線',el('p','m',routeSum(n,steps)),el('p','m',RLEAD),ol,g)}
+ grp('養成');
  if(BR[p.no])S('其他分支',el('p','m','同一隻小豬，照不同條件養會長成別的豬：'),...BR[p.no].map(([no,bn,c])=>{const d=el('div','cond'),u=el('ul');d.append(plink(bn));for(const x of brTxt(c))u.append(el('li',null,x));d.append(u);return d}));
- if(bo){const h=el('div','pair'),d=el('div','cond'),u=el('ul');h.append('和',plink(bo.main),'是同一隻小豬，這樣養會長成牠：');for(const x of [...brTxt(bo.c),...bo.more])u.append(el('li',null,x));d.append(u);S('分支條件',h,d)}
  if(p.t)S('成豬時間（依地板）',gtime(p.t));
  const gp=gapOf(p),wt=wtOf(p);
  if(gp){const f=el('span','gt');for(const [k,v] of gp){const s=el('span','gs');s.append(el('span','gn',k),v);f.append(s)}S('餵食間距（依地板）',el('p','m','餵完要隔這麼久才能再餵'),f)}
  if(wt){const u=el('ul','facts');for(const [i,k] of [[0,'重量小章'],[1,'重量大章']])if(wt[i]){const li=el('li');li.append(el('span',null,k),el('b',null,wt[i]));u.append(li)}S('體重門檻',el('p','m',wt.length?'長成後的體重':'參考站沒有資料'),...(wt.length?[u]:[]))}
- const a=el('a','ext','在 pigfarmmix.net 查看 No.'+p.no+' ↗');a.href='https://pigfarmmix.net/#/pig/'+p.no;a.target='_blank';a.rel='noopener noreferrer';b.append(a)}
+ S('其他資料',facts([['顏色',p.col==='其他'?'特別':p.col+'色'],p.pr&&['售價基數','$'+p.pr.toLocaleString()],rentOf(p)&&['借公豬費用',rentOf(p)],p.fl&&['養成失敗',(p.fl===n?'還是':'會變成')+p.fl]]));
+ const a=el('a','ext','在 pigfarmmix.net 查看 No.'+p.no+' ↗');a.href='https://pigfarmmix.net/#/pig/'+p.no;a.target='_blank';a.rel='noopener noreferrer';b.append(a);dwSpy()}
+// 標出目前看到的是哪一段
+function dwSpy(){const b=$('dwb'),nav=b.querySelector('.dn');if(!nav)return;const y=nav.getBoundingClientRect().bottom+12,g=[...b.querySelectorAll('.dg')];let i=g.findLastIndex(x=>x.getBoundingClientRect().top<=y);if(b.scrollTop>0&&b.scrollTop+b.clientHeight>=b.scrollHeight-2)i=g.length-1;[...nav.children].forEach((x,j)=>x.setAttribute('aria-current',j===i))}
 // ---- 篩選 ----
-const SORTL={預設:'預設（依顏色，活動豬在後）',星級:'星級（低到高）',星級降:'星級（高到低）',時間:'成豬時間（短到長）',時間降:'成豬時間（長到短）',編號:'網站編號'};
+const SORTL={預設:'預設（依顏色）',星級:'星級（低到高）',星級降:'星級（高到低）',時間:'成豬時間（短到長）',時間降:'成豬時間（長到短）',編號:'網站編號'};
 const SORTF={星級:(a,b)=>a.s-b.s||a.t-b.t,星級降:(a,b)=>b.s-a.s||a.t-b.t,時間:(a,b)=>a.t-b.t||a.s-b.s,時間降:(a,b)=>b.t-a.t||a.s-b.s,編號:(a,b)=>a.no-b.no};
 const cntP=f=>D.p.filter(f).length;
+// m = 可複選
+const M=v=>v==='全部'?[]:[v];
 const FG=[
- {l:'顏色',o:()=>['全部',...COLS],g:()=>col,s:v=>col=v,c:v=>cntP(p=>pass(p,Q(),v,only)),t:v=>v==='其他'?'特別':v,a:v=>v==='其他'?'特別色':v+'色',i:v=>COLY[v]},
- {l:'星數',o:()=>['全部',...SS],g:()=>sf,s:v=>sf=v,c:v=>cntP(p=>pass(p,Q(),col,only,food,graze,v)),a:v=>v},
- {l:'取得方式',o:()=>['全部','進貨','狩獵','只能配種'],g:()=>srcF,s:v=>srcF=v,c:v=>cntP(p=>pass(p,Q(),col,only,food,graze,sf,v)),a:v=>v==='只能配種'?v:'可'+v},
+ {l:'顏色',m:1,o:()=>['全部',...COLS],g:()=>col,s:v=>col=v,c:v=>cntP(p=>pass(p,Q(),M(v),only)),t:v=>v==='其他'?'特別':v,a:v=>v==='其他'?'特別色':v+'色',i:v=>COLY[v]},
+ {l:'星數',m:1,o:()=>['全部',...SS],g:()=>sf,s:v=>sf=v,c:v=>cntP(p=>pass(p,Q(),col,only,food,graze,M(v))),a:v=>v},
+ {l:'取得方式',m:1,o:()=>['全部','進貨','狩獵','只能配種'],g:()=>srcF,s:v=>srcF=v,c:v=>cntP(p=>pass(p,Q(),col,only,food,graze,sf,M(v))),a:v=>v==='只能配種'?v:'可'+v},
  {l:'取得途徑數',h:'進貨每個等級、每個狩獵地點、配種，各算一種',o:()=>PATHS,g:()=>pathF,s:v=>pathF=v,c:v=>cntP(p=>pass(p,Q(),col,only,food,graze,sf,srcF,v)),a:v=>'途徑'+v},
- {l:'活動豬',h:'排除後，只在活動出現的豬會隱藏，特別活動狩獵也不算進取得途徑',o:()=>EVS,d:'包含',g:()=>evF,s:v=>evF=v,c:v=>cntP(p=>pass(p,Q(),col,only,food,graze,sf,srcF,pathF,v)),a:v=>v+'活動豬'},
- {l:'飼料',h:'有用到這項就算',o:()=>['全部',...FOODS],g:()=>food,s:v=>food=v,c:v=>cntP(p=>pass(p,Q(),col,only,v)),a:v=>'飼料：'+v},
+ {l:'重量獎章',h:'只算已收集的豬',o:()=>['全部',...MDF],g:()=>medF,s:v=>medF=v,c:v=>cntP(p=>pass(p,Q(),col,only,food,graze,sf,srcF,pathF,v)),a:v=>v},
+ {l:'飼料',m:1,h:'有用到這項就算',o:()=>['全部',...FOODS],g:()=>food,s:v=>food=v,c:v=>cntP(p=>pass(p,Q(),col,only,M(v))),a:v=>'飼料：'+v},
  {l:'放牧',o:()=>['全部','要放牧','免放牧'],g:()=>graze,s:v=>graze=v,c:v=>cntP(p=>pass(p,Q(),col,only,food,v)),a:v=>v}];
-const onTab=()=>tab==='圖鑑',dflt=g=>g.d||'全部';
-const active=()=>FG.filter(g=>onTab(g)&&g.g()!==dflt(g));
+const onTab=()=>tab==='圖鑑',dflt=g=>g.m?[]:'全部';
+// 已套用的條件：[文字, 移除]
+const active=()=>FG.filter(g=>onTab(g)).flatMap(g=>g.m?g.g().map(v=>[g.a(v),()=>g.s(g.g().filter(x=>x!==v))]):g.g()!==dflt(g)?[[g.a(g.g()),()=>g.s(dflt(g))]]:[]);
 function renderPanel(){const box=$('fgs'),y=box.scrollTop;box.replaceChildren();
- for(const g of FG){if(!onTab(g))continue;const w=el('div','grp'),cs=el('div','fcs');w.setAttribute('role','group');w.setAttribute('aria-label',g.l);w.append(el('span','gl',g.l));if(g.h)w.append(el('p','hint',g.h));
-  g.o().forEach((v,i)=>{const b=el('button','fc');b.type='button';if(g.i&&g.i(v)){const im=el('img');im.src='young/'+g.i(v)+'.png';im.alt='';b.append(im)}b.append(g.t?g.t(v):v);const n=g.c(v);if(n!=null)b.append(el('i',null,String(n)));b.setAttribute('aria-pressed',g.g()===v);b.onclick=()=>{const at=[...box.children].indexOf(w);g.s(v);draw(true);box.children[at]?.querySelectorAll('.fc')[i]?.focus({preventScroll:true})};cs.append(b)});w.append(cs);box.append(w)}
+ for(const g of FG){if(!onTab(g))continue;const w=el('div','grp'),cs=el('div','fcs');w.setAttribute('role','group');w.setAttribute('aria-label',g.l);const gl=el('span','gl',g.l),on=v=>g.m?v==='全部'?!g.g().length:g.g().includes(v):g.g()===v,pick=v=>g.s(!g.m?v:v==='全部'?[]:on(v)?g.g().filter(x=>x!==v):[...g.g(),v]);if(g.m)gl.append(el('i',null,'可複選'));w.append(gl);if(g.h)w.append(el('p','hint',g.h));
+  g.o().forEach((v,i)=>{const b=el('button','fc');b.type='button';if(g.i&&g.i(v)){const im=el('img');im.src='young/'+g.i(v)+'.png';im.alt='';b.append(im)}b.append(g.t?g.t(v):v);const n=g.c(v);if(n!=null)b.append(el('i',null,String(n)));b.setAttribute('aria-pressed',on(v));b.disabled=n===0&&!on(v);b.onclick=()=>{const at=[...box.children].indexOf(w);pick(v);draw(true);box.children[at]?.querySelectorAll('.fc')[i]?.focus({preventScroll:true})};cs.append(b)});w.append(cs);box.append(w)}
  if(tab==='圖鑑'){const w=el('div','grp'),lb=el('label','gl','排序'),s=el('select');s.id='sort';lb.htmlFor='sort';for(const k in SORTL){const o=el('option',null,SORTL[k]);o.value=k;s.append(o)}s.value=sort;s.onchange=()=>{sort=s.value;draw(true);$('sort')?.focus({preventScroll:true})};w.append(lb,s);box.append(w)}
  box.scrollTop=y}
 function renderApplied(){const box=$('applied'),A=active();box.replaceChildren();
- for(const g of A){const b=el('button','ap');b.type='button';b.append(g.a(g.g()),el('span',null,'×'));b.setAttribute('aria-label','移除條件：'+g.a(g.g()));b.onclick=()=>{g.s(dflt(g));draw(true);($('applied').querySelector('button')||$('fbtn')).focus()};box.append(b)}
+ for(const [t,off] of A){const b=el('button','ap');b.type='button';b.append(t,el('span',null,'×'));b.setAttribute('aria-label','移除條件：'+t);b.onclick=()=>{off();draw(true);($('applied').querySelector('button')||$('fbtn')).focus()};box.append(b)}
  if(tab==='圖鑑'&&sort!=='預設'){const b=el('button','ap');b.type='button';b.append('排序：'+SORTL[sort],el('span',null,'×'));b.onclick=()=>{sort='預設';draw(true);$('fbtn').focus()};box.append(b)}
  if(box.children.length>1){const c=el('button','apc','全部清除');c.type='button';c.onclick=clearFilters;box.append(c)}
  const n=A.length+(tab==='圖鑑'&&sort!=='預設');$('fbtn').querySelector('.n').textContent=n?String(n):'';$('fclr').disabled=!n}
 function clearFilters(){for(const g of FG)if(onTab(g))g.s(dflt(g));if(tab==='圖鑑')sort='預設';draw(true);($('fpanel').hidden?$('fbtn'):$('fdone')).focus()}
 function setPanel(o){$('fpanel').hidden=!o;$('fbk').hidden=!o;$('fbtn').setAttribute('aria-expanded',o);if(o){document.documentElement.style.setProperty('--pt',($('hd').getBoundingClientRect().bottom+8)+'px');renderPanel();$('fgs').querySelector('button')?.focus({preventScroll:true})}}
 // ---- 主畫面 ----
-function progress(){for(const b of $('prof').children)b.setAttribute('aria-pressed',b.dataset.p===prof);$('profs').value=prof;const isE=p=>p.ev||EVP(p),g=D.p.filter(p=>!isE(p)&&!p.hid),e=D.p.filter(isE),n=g.filter(p=>got[p.n]).length,m=e.filter(p=>got[p.n]).length;
- $('pc').textContent='已收集 '+n+' / '+g.length;$('pe').textContent='活動 '+m+' / '+e.length;$('pb').style.width=(n/g.length*100)+'%';$('pbar').setAttribute('aria-valuenow',n);$('pbar').setAttribute('aria-valuemax',g.length);$('sv').textContent=SVT[cloud]+note;$('sv').dataset.s=cloud}
+// 搜尋或篩選到的豬在目前範圍之外時，提示並可一起顯示
+function alsoBar(n,none){const d=el('div','also'),b=el('button','btn','一起顯示'),o=scope==='一般'?'活動豬':'一般豬';b.type='button';b.onclick=()=>{scope='全部';draw(true);$('scope').querySelector('[aria-pressed=true]').focus({preventScroll:true})};
+ d.append(el('span',null,none?scope+'豬沒有符合的，'+o+'有 '+n+' 隻':o+'還有 '+n+' 隻符合'),b);return d}
+function progress(){for(const b of $('prof').children)b.setAttribute('aria-pressed',b.dataset.p===prof);$('profs').value=prof;const g=D.p.filter(p=>!isE(p)&&!p.hid),e=D.p.filter(isE),n=g.filter(p=>got[p.n]).length,m=e.filter(p=>got[p.n]).length;
+ $('pc').textContent='已收集 '+n+' / '+g.length;$('pe').textContent='活動 '+m+' / '+e.length;const mc=i=>D.p.filter(p=>got[p.n]&&hasMd(p.n,i)).length;$('pm').textContent='小章 '+mc(0)+'・大章 '+mc(1);$('pb').style.width=(n/g.length*100)+'%';$('pbar').setAttribute('aria-valuenow',n);$('pbar').setAttribute('aria-valuemax',g.length);$('sv').textContent=note||SVT[cloud];$('sv').dataset.s=note?'off':cloud}
 const onlyOK=n=>only==='全部'||!!got[n]===(only==='已收集');
 const rvGrp=k=>Math.max(0,RVG.findIndex(g=>g[1].includes(k)));
 // 來源選單：先選類型（pg），再選地點；選好後收起，結果直接接在標題下
-function picker(){const c=el('section','panel picker');c.id='picker';c.setAttribute('aria-label','選擇來源');
+const NAR=matchMedia('(max-width:760px)');
+function closePick(){pk=false;draw();$('pkb')?.focus({preventScroll:true})}
+function picker(){const c=el('section','panel picker');c.id='picker';c.setAttribute('aria-label','選擇來源');if(NAR.matches)c.setAttribute('role','dialog');
+ const sh=el('div','sh','選擇來源'),xb=el('button','xb','×');xb.type='button';xb.setAttribute('aria-label','關閉');xb.onclick=closePick;sh.append(xb);
  const ty=el('div','fcs');ty.setAttribute('role','group');ty.setAttribute('aria-label','來源類型');
  RVG.forEach(([h],i)=>{const b=el('button','fc',h);b.type='button';b.setAttribute('aria-pressed',i===pg);b.onclick=()=>{pg=i;const n=picker();c.replaceWith(n);n.querySelectorAll('.fc')[i].focus({preventScroll:true})};ty.append(b)});
+ const now=pg===rvGrp(rv)?'':el('p','hint','目前顯示的是「'+SL(rv)+'」，選好來源才會更換');
  const ch=el('div','rvg');ch.setAttribute('role','group');ch.setAttribute('aria-label',RVG[pg][0]);
  for(const k of RVG[pg][1].filter(k=>RVK.has(k))){const t=stype(k),b=el('button','rvc '+t),lb=k[0]==='b'?GR[k[1]]+' 級':SITE[k.slice(1)],tot=RVK.get(k),nu=D.p.filter(p=>!got[p.n]&&p.src.some(x=>x[0]===k)).length,uo=ONLY(k).length;b.type='button';
   const rn=el('span','rn');rn.innerHTML='<svg class="ic" aria-hidden="true"><use href="#'+ICN[t]+'"/></svg>';rn.append(lb);const bar=el('span','rb'),f=el('i');f.style.width=((tot-nu)/tot*100)+'%';bar.append(f);
-  b.append(rn,el('span','ru',nu?'未收 '+nu+' / '+tot:'全收集 ✓ '+tot));if(uo)b.append(el('span','ruq','唯一 '+uo));b.append(bar);
+  b.append(rn,el('span','ru',nu?'未收 '+nu+' / '+tot:'全收集 ✓ '+tot));if(uo&&t!=='ev')b.append(el('span','ruq','唯一 '+uo));b.append(bar);
   b.setAttribute('aria-label',(k[0]==='b'?'進貨 ':'')+lb+(t==='prem'?' 稀有券':t==='hunt'?' 普通券':'')+'，未收集 '+nu+' 隻，共 '+tot+' 隻'+(uo?'，其中 '+uo+' 隻只能從這裡拿':''));b.setAttribute('aria-pressed',k===rv);
-  b.onclick=()=>{rv=k;rvOnly=false;pk=false;shownN=PAGE;draw();toList();$('pkb').focus({preventScroll:true})};ch.append(b)}
- c.append(ty,ch);return c}
+  b.onclick=()=>{leave();rv=k;rvOnly=false;pk=false;shownN=PAGE;draw();toList();$('pkb').focus({preventScroll:true})};ch.append(b)}
+ c.append(sh,ty,now,ch);return c}
+// 搜尋豬名時，不管目前選哪個來源，都列出牠的所有取得方式
+function goChip(t,label,v,fn){const b=el('button','s '+t+' go');b.type='button';b.append(...chip(t,label,v).childNodes);b.onclick=fn;return b}
+function foundPanel(q){const a=D.p.filter(p=>match(p.n,q)).sort((x,y)=>x.n.length-y.n.length);if(!a.length)return null;
+ const c=el('section','panel found');c.setAttribute('aria-label','搜尋到的豬');c.append(el('p','lead','點來源就會切過去'+(a.length>5?'。共 '+a.length+' 隻符合，先列 5 隻':'')));
+ for(const p of a.slice(0,5)){const r=el('div','fr'),s=el('div','srcs');r.append(plink(p.n),s);
+  for(const [k,v] of p.src.slice().sort((x,y)=>y[1]-x[1])){const b=goChip(stype(k),slab(k,p),v,()=>goSrc(k));b.setAttribute('aria-pressed',k===rv);s.append(b)}
+  if(MADE.has(p.n))s.append(goChip('br','配種路線',0,()=>goRoute(p.n)));else if(p.src.length&&breedOK(p))s.append(chip('br',p.w,0));
+  if(!s.children.length)for(const x of srcList(p))s.append(chip(...x));
+  c.append(r)}return c}
+// 一般狩獵的機率是「同色小豬中」的機率，每種顏色各自合計 100%，所以依小豬顏色分組
+const byCol=()=>rv[0]==='h'&&!EV(+rv.slice(1));
+const gimg=p=>{const i=el('img');i.alt='';i.src='young/'+(p.col==='其他'?yno(p):COLY[p.col])+'.png';return i};
+function ghead(p,n){const h=el('h3','gh'),i=gimg(p);h.dataset.c=p.col;h.append(i,(p.col==='其他'?'特別':p.col+'色')+'小豬',el('span',null,n+' 隻'));return h}
+function cjump(L,n){const d=el('div','cj');d.setAttribute('role','group');d.setAttribute('aria-label','跳到小豬顏色');
+ for(const c in n){const b=el('button');b.type='button';b.append(gimg(L.find(x=>x[0].col===c)[0]),(c==='其他'?'特別':c)+' '+n[c]);b.setAttribute('aria-label',(c==='其他'?'特別':c+'色')+'小豬，'+n[c]+' 隻');b.onclick=()=>[...document.querySelectorAll('.gh')].find(x=>x.dataset.c===c).scrollIntoView({behavior:RM?'auto':'smooth'});d.append(b)}return d}
 // 結果不在畫面上半部時，捲到固定列正下方
 function toList(){const y=document.querySelector('.st').getBoundingClientRect().top,h=$('hd').offsetHeight;if(y<h||y>innerHeight*.4)scrollTo({top:scrollY+y-h-10,behavior:RM?'auto':'smooth'})}
 const rvAll=()=>D.p.filter(p=>match(p.n,curQ)&&onlyOK(p.n)).map(p=>[p,p.src.find(x=>x[0]===rv)]).filter(x=>x[1]),rvPick=a=>a.filter(x=>!rvOnly||only1(x[0],rv)),onlyTxt=a=>'只看只能從這裡拿的（'+a.filter(x=>only1(x[0],rv)).length+'）';
 // 結果數。勾選收集後只更新數字，卡片留在原位方便復原
-function count(){if(tab==='圖鑑')return '顯示 '+D.p.filter(p=>pass(p,curQ,col,only)).length+' / '+D.p.length+' 隻';const L=rvPick(rvAll());return '共 '+L.length+' 隻・未收集 '+L.filter(x=>!got[x[0].n]).length+' 隻'}
-function draw(reset){if(reset)shownN=PAGE;curQ=Q();const q=curQ;
+function count(){if(tab==='圖鑑')return '顯示 '+D.p.filter(p=>pass(p,curQ,col,only)).length+' / '+D.p.filter(inSc).length+' 隻';const L=rvPick(rvAll());return '共 '+L.length+' 隻・未收集 '+L.filter(x=>!got[x[0].n]).length+' 隻'}
+function draw(reset){if(reset)shownN=PAGE;curQ=Q();const q=curQ;if(quick&&tab!=='圖鑑')endQuick();
  for(const b of $('tabs').children){const on=b.dataset.t===tab;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1}
- for(const b of $('own').children)b.setAttribute('aria-pressed',b.dataset.o===only);$('own').hidden=tab==='路線'&&!!rt;$('fbtn').hidden=tab!=='圖鑑';
- const list=$('list'),head=[];let arr=[],mk=null,info='';list.className='';
- if(tab==='圖鑑'){arr=D.p.filter(p=>pass(p,q,col,only));if(SORTF[sort])arr.sort(SORTF[sort]);mk=card;list.className='grid';info=count()}
- else if(tab==='取得'){const all=rvAll(),L=rvPick(all).sort((a,b)=>b[1][1]-a[1][1]||a[0].s-b[0].s),max=Math.max(...L.map(x=>x[1][1]),0);
+ for(const b of $('own').children)b.setAttribute('aria-pressed',b.dataset.o===only);$('own').hidden=tab==='路線'&&!!rt;for(const b of $('scope').children)b.setAttribute('aria-pressed',b.dataset.s===scope);$('scope').hidden=tab==='取得'||tab==='路線'&&!!rt;$('fbtn').hidden=tab!=='圖鑑';
+ const list=$('list'),head=[];let arr=[],mk=null,info='',found=null,gn=null,more=0;list.className='';
+ if(tab==='圖鑑'){arr=D.p.filter(p=>pass(p,q,col,only));more=D.p.filter(p=>!inSc(p)&&passA(p,q,col,only)).length;if(SORTF[sort])arr.sort(SORTF[sort]);mk=quick?tile:card;info=count();$('fdone').textContent=arr.length?'顯示 '+arr.length+' 隻':'沒有符合的豬'}
+ else if(tab==='取得'){const all=rvAll(),L=rvPick(all).sort((a,b)=>(byCol()?COLS.indexOf(a[0].col)-COLS.indexOf(b[0].col):0)||b[1][1]-a[1][1]||a[0].s-b[0].s);
+  if(byCol()){gn={};for(const [p] of L)gn[p.col]=(gn[p.col]||0)+1}
+  if(q&&(found=foundPanel(q)))head.push(found);
   const rh=el('div','rh'),t=el('h2',null,SL(rv)+(rv[0]==='b'?'・每隻 '+BC[rv[1]]+' 元':'')),pb=el('button','btn'+(pk?'':' pri'),pk?'收起來源':'更換來源'),tg=el('button','btn tg',onlyTxt(all));
-  pb.type='button';pb.id='pkb';pb.setAttribute('aria-expanded',pk);pb.setAttribute('aria-controls','picker');pb.onclick=()=>{pk=!pk;pg=rvGrp(rv);draw();$('pkb').focus({preventScroll:true})};
+  pb.type='button';pb.id='pkb';pb.setAttribute('aria-expanded',pk);pb.setAttribute('aria-controls','picker');pb.onclick=()=>{if(pk)return closePick();pk=true;pg=rvGrp(rv);draw();$('picker').classList.add('in');(NAR.matches?$('picker').querySelector('.fc[aria-pressed=true]'):$('pkb')).focus({preventScroll:true})};
   tg.type='button';tg.id='tg';tg.setAttribute('aria-pressed',rvOnly);tg.disabled=!rvOnly&&!all.some(x=>only1(x[0],rv));tg.onclick=()=>{rvOnly=!rvOnly;shownN=PAGE;draw();$('tg')?.focus({preventScroll:true})};
-  rh.append(t,pb,tg,el('p',null,'機率高的在前'+(rv[0]==='h'?'。'+HNOTE:'')));head.push(rh);if(pk)head.push(picker());
-  arr=L;mk=([p,x])=>prow(p,x[1],max);list.className='';info=count()}
- else if(rt&&MADE.has(rt)){head.push(routeView(rt));info='配種路線'}
- else{head.push(el('p','lead','選一隻目標豬，自動算出最省步驟的配種順序。步數少的排前面，活動豬排在一般的豬後面。'));
-  for(const n of RN){if(!match(n,q)||!onlyOK(n))continue;arr.push([n,plan(n).filter(s=>s.k!=='have').length])}
-  arr.sort((a,b)=>(!!got[a[0]]-!!got[b[0]])||(by.get(a[0])?.ev||0)-(by.get(b[0])?.ev||0)||a[1]-b[1]||(by.get(a[0])?.s||0)-(by.get(b[0])?.s||0));mk=([n,k])=>trow(n,k);info='共 '+arr.length+' 隻可配出的豬'}
- const body=el('div',tab==='圖鑑'?'grid':'rows');if(tab==='圖鑑')list.className='';
- for(const x of arr.slice(0,shownN))body.append(mk(x));
- const out=[...head];if(arr.length)out.push(body);else if(!(tab==='路線'&&rt)){const e=$('emptyT').content.firstElementChild.cloneNode(true);if(q||only!=='全部'||active().length){const b=el('button','btn','清除搜尋與篩選');b.type='button';b.onclick=()=>{$('q').value='';$('qx').hidden=true;only='全部';clearFilters();if(tab!=='圖鑑')$('q').focus()};e.append(b)}out.push(e)}
- list.replaceChildren(...out);list.setAttribute('aria-label',{圖鑑:'圖鑑',取得:'怎麼取得',路線:'配種路線'}[tab]);
- const rest=arr.length-shownN;$('more').hidden=rest<=0;$('more').textContent='顯示更多（還有 '+rest+' 隻）';$('rc').textContent=info;
+  rh.append(t,pb,tg,el('p',null,gn?'機率是同色小豬中出現牠的機率':'機率高的在前'+(rv[0]==='h'?'。'+HNOTE:'')));head.push(rh);if(pk)head.push(picker());if(gn&&Object.keys(gn).length>1)head.push(cjump(L,gn));
+  arr=L;mk=([p,x])=>prow(p,x[1]);list.className='';info=count()}
+ else if(rt&&MADE.has(rt)){if(q)head.push(altRoutes(q));head.push(routeView(rt));info='配種路線'}
+ else{head.push(el('p','lead','選一隻目標豬，自動算出最省步驟的配種順序。步數少的排前面'+(scope==='全部'?'，活動豬排在一般豬後面。':'。')));
+  arr=routeArr(q);more=RN.filter(n=>match(n,q)&&onlyOK(n)&&!inSc(by.get(n))).length;mk=([n,k])=>trow(n,k);info='共 '+arr.length+' 隻可配出的豬'}
+ const body=el('div',tab!=='圖鑑'?'rows':quick?'qg':'grid'),lim=quick||gn?Infinity:shownN;let gc=null;
+ for(const x of arr.slice(0,lim)){if(gn&&x[0].col!==gc)body.append(ghead(x[0],gn[gc=x[0].col]));body.append(mk(x))}
+ const out=[...head],also=more>0&&(q||!arr.length)?alsoBar(more,!arr.length):null;if(also)out.push(also);if(arr.length)out.push(body);else if(also);else if(found)out.push(el('p','m','這個來源沒有符合的豬'));else if(!(tab==='路線'&&rt)){const e=$('emptyT').content.firstElementChild.cloneNode(true);if(q||only!=='全部'||active().length){const b=el('button','btn','清除搜尋與篩選');b.type='button';b.onclick=()=>{$('q').value='';$('qx').hidden=true;only='全部';clearFilters();if(tab!=='圖鑑')$('q').focus()};e.append(b)}out.push(e)}
+ list.replaceChildren(...out);list.setAttribute('aria-label',{圖鑑:'圖鑑',取得:'從來源找豬',路線:'配種路線'}[tab]);
+ const rest=arr.length-lim;$('more').hidden=rest<=0;$('more').textContent='顯示更多（還有 '+rest+' 隻）';$('rc').textContent=info;
+ $('qkb').hidden=tab!=='圖鑑';$('qkb').setAttribute('aria-pressed',quick);qbar();$('sbk').hidden=!(tab==='取得'&&pk&&NAR.matches);
  renderApplied();if(!$('fpanel').hidden)renderPanel();progress();
- try{localStorage.setItem('pig-ui',JSON.stringify({tab,col,only,sort,rt,food,graze,sf,srcF,pathF,evF,rvOnly,rv,pk,q:$('q').value}))}catch(e){}
+ try{localStorage.setItem('pig-ui',JSON.stringify({tab,col,only,sort,rt,food,graze,sf,srcF,pathF,medF,scope,rvOnly,rv,pk,q:$('q').value}))}catch(e){}
  syncHash()}
-function toast(t,undo){const e=$('toast');e.replaceChildren(el('span',null,t));if(undo){const b=el('button',null,'復原');b.type='button';b.onclick=()=>{clearTimeout(e._t);e.classList.remove('on');undo()};e.append(b)}e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),undo?5000:3200)}
-function pickTab(v){if(v===tab){if(tab==='路線'&&rt){rt=null;draw(true)}scrollTo({top:0,behavior:RM?'auto':'smooth'});return}tab=v;setPanel(false);draw(true);scrollTo(0,0)}
+// 詳細頁開啟時要放進 dialog 裡，否則會被蓋住而且點不到
+function toast(t,undo){const e=$('toast'),h=$('dw').open?$('dw'):document.body;if(e.parentNode!==h)h.append(e);e.replaceChildren(el('span',null,t));if(undo){const b=el('button',null,'復原');b.type='button';b.onclick=()=>{clearTimeout(e._t);e.classList.remove('on');undo()};e.append(b)}e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),undo?5000:3200)}
+function pickTab(v){leave();if(v===tab){if(tab==='路線'&&rt){rt=null;draw(true)}scrollTo({top:0,behavior:RM?'auto':'smooth'});return}tab=v;setPanel(false);draw(true);scrollTo(0,0)}
+// ---- 快速登記：小圖點一下就切換；按完成後可以整批復原 ----
+// qlog = [豬名, 改之前是否已收集]
+let quick=false,qlog=[];
+const qnet=()=>{const m=new Map();for(const [n,v] of qlog)if(!m.has(n))m.set(n,v);return [...m].filter(([n,v])=>!!got[n]!==v)};
+function tile(p){const b=el('button','tile'),t=el('span');b.type='button';b.dataset.q=p.n;t.append(hl(p.n));b.append(img(p,''),t);b.setAttribute('aria-pressed',!!got[p.n]);
+ b.onclick=()=>{const v=!!got[p.n];qlog.push([p.n,v]);qset(p.n,!v)};return b}
+function qset(n,v){setGot(n,v);[...document.querySelectorAll('.tile')].find(x=>x.dataset.q===n)?.setAttribute('aria-pressed',v);progress();$('rc').textContent=count();qbar()}
+function qbar(){$('qbar').hidden=!quick;const n=qnet().length;$('qn').textContent=n?'本次改了 '+n+' 隻':'點一下登記，再點取消';$('qu').disabled=!qlog.length}
+function endQuick(){const L=qnet();quick=false;qlog=[];if(L.length)toast('本次改了 '+L.length+' 隻',()=>{for(const [n,v] of L)setGot(n,v);draw()})}
+$('qkb').onclick=()=>{if(quick)endQuick();else{quick=true;qlog=[];setPanel(false)}draw(true)};
+$('qu').onclick=()=>{const [n,v]=qlog.pop();qset(n,v)};
+$('qd').onclick=()=>{endQuick();draw(true);scrollTo(0,0);$('qkb').focus({preventScroll:true})};
 // ---- 事件 ----
+$('sbk').onclick=closePick;NAR.onchange=()=>{if(NAR.matches&&pk){pk=false;draw()}};
 for(const b of $('tabs').children){b.onclick=()=>pickTab(b.dataset.t);b.onkeydown=e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;e.preventDefault();const o=TABS[(TABS.indexOf(tab)+(e.key==='ArrowRight'?1:2))%3];pickTab(o);[...$('tabs').children].find(x=>x.dataset.t===o).focus()}}
-$('q').oninput=()=>{$('qx').hidden=!$('q').value;if(tab==='路線')rt=null;clearTimeout(tmr);tmr=setTimeout(()=>draw(true),120)};
+$('q').oninput=()=>{$('qx').hidden=!$('q').value;if(tab==='路線'&&rt)scrollTo(0,0);clearTimeout(tmr);tmr=setTimeout(()=>draw(true),120)};
 $('qx').onclick=()=>{$('q').value='';$('qx').hidden=true;draw(true);$('q').focus()};
 $('fbtn').onclick=()=>setPanel($('fpanel').hidden);
 $('fclr').onclick=clearFilters;
 $('fdone').onclick=$('fbk').onclick=()=>{setPanel(false);$('fbtn').focus()};
-addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('fpanel').hidden){setPanel(false);$('fbtn').focus()}});
+addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!$('fpanel').hidden){setPanel(false);$('fbtn').focus()}else if(!$('sbk').hidden&&!$('dw').open)closePick()});
 $('more').onclick=()=>{const n=shownN;shownN+=PAGE*2;draw();$('list').querySelectorAll('.open')[n]?.focus()};
 $('dwx').onclick=()=>$('dw').close();
+$('dwb').addEventListener('scroll',dwSpy,{passive:true});
 $('dw').addEventListener('click',e=>{if(e.target===$('dw'))$('dw').close()});
-$('dw').addEventListener('close',()=>{if($('dw').open)return;drawerFor=null;dwHist=[];syncHash(true);if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true})});
+$('dw').addEventListener('close',()=>{if($('dw').open)return;document.body.append($('toast'));drawerFor=null;dwHist=[];syncHash(true);if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true})});
 $('dwback').onclick=()=>{const n=dwHist.pop();if(n){renderDrawer(n);$('dwb').scrollTop=0;$('dwt').focus({preventScroll:true});syncHash(true)}};
 $('dwx').before(copyBtn());
 addEventListener('hashchange',()=>openHash(location.hash.slice(1)));
 $('totop').onclick=()=>scrollTo({top:0,behavior:RM?'auto':'smooth'});
 addEventListener('scroll',()=>{$('totop').hidden=scrollY<1200},{passive:true});
-function setProf(p){if(p===prof)return;prof=p;try{localStorage.setItem('pig-prof',JSON.stringify(p))}catch(e){}dirty=false;note='';loadLocal();if(cdb)cloud='wait';draw();connect();toast('已切換到'+({ai:'AI 帳號',money:'賺錢號'}[p]||'我的帳號'))}
+function setProf(p){if(p===prof)return;quick=false;qlog=[];prof=p;try{localStorage.setItem('pig-prof',JSON.stringify(p))}catch(e){}dirty=false;note='';clearTimeout(rtm);tries=0;loadLocal();if(cdb)cloud='wait';draw();connect();toast('已切換到'+({ai:'AI 帳號',money:'賺錢號'}[p]||'我的帳號'))}
 for(const b of $('prof').children)b.onclick=()=>setProf(b.dataset.p);
 $('profs').onchange=()=>setProf($('profs').value);
+for(const b of $('scope').children)b.onclick=()=>{scope=b.dataset.s;draw(true)};
 for(const b of $('own').children)b.onclick=()=>{only=b.dataset.o;draw(true)};
-if(!LS('pig-intro3'))$('intro').hidden=false;
+// 從分享連結（某隻豬、來源或路線）進來時，先看內容，不放介紹
+if(!LS('pig-intro3')&&!/^#(pig|src|route)-/.test(location.hash))$('intro').hidden=false;
 $('introx').onclick=()=>{$('intro').hidden=true;try{localStorage.setItem('pig-intro3','true')}catch(e){}$('q').focus()};
 // 還原上次的分頁、篩選（舊版的「反查」「配種」分頁對應到新分頁）
 {const UI=LS('pig-ui');if(UI){const T={圖鑑:'圖鑑',配種:'圖鑑',反查:'取得',取得:'取得',路線:'路線'}[UI.tab];if(T)tab=T;
- if(['全部','進貨','狩獵','只能配種'].includes(UI.srcF))srcF=UI.srcF;if(PATHS.includes(UI.pathF))pathF=UI.pathF;if(EVS.includes(UI.evF))evF=UI.evF;rvOnly=UI.rvOnly===true;if(RVK.has(UI.rv))rv=UI.rv;pk=UI.pk!==false;pg=rvGrp(rv);if(MADE.has(UI.rt))rt=UI.rt;
- if(['全部','未收集','已收集'].includes(UI.only))only=UI.only;if(UI.col==='全部'||COL[UI.col])col=UI.col;if(SORTL[UI.sort])sort=UI.sort;if(FOODS.includes(UI.food))food=UI.food;if(['要放牧','免放牧'].includes(UI.graze))graze=UI.graze;if(SS.includes(UI.sf))sf=UI.sf;
+ const many=(v,ok)=>(Array.isArray(v)?v:[v]).filter(x=>ok.includes(x)); // 舊版存的是單一字串
+ srcF=many(UI.srcF,['進貨','狩獵','只能配種']);if(PATHS.includes(UI.pathF))pathF=UI.pathF;if(MDF.includes(UI.medF))medF=UI.medF;if(['一般','活動','全部'].includes(UI.scope))scope=UI.scope;rvOnly=UI.rvOnly===true;if(RVK.has(UI.rv))rv=UI.rv;pk=UI.pk!==false;pg=rvGrp(rv);if(MADE.has(UI.rt))rt=UI.rt;
+ if(['全部','未收集','已收集'].includes(UI.only))only=UI.only;col=many(UI.col,COLS);if(SORTL[UI.sort])sort=UI.sort;food=many(UI.food,FOODS);if(['要放牧','免放牧'].includes(UI.graze))graze=UI.graze;sf=many(UI.sf,SS);
  if(typeof UI.q==='string'&&UI.q){$('q').value=UI.q;$('qx').hidden=false}}}
+if(NAR.matches)pk=false;
 draw();
 home=viewHash();openHash(location.hash.slice(1));ready=true;
 connect();
-addEventListener('storage',e=>{if(e.key===K('pig-st')){const w=LS(K('pig-st'));if(w){st=mergeSt(st,w);syncGot();draw();if($('dw').open)refreshDrawer(drawerFor)}}});
+addEventListener('storage',e=>{if(e.key===K('pig-st')||e.key===K('pig-md')){const w=LS(K('pig-st'));if(w){st=mergeSt(st,w);md=mergeMd(md,LS(K('pig-md')));syncGot();draw();if($('dw').open)refreshDrawer(drawerFor)}}});
 }
 </script></body></html>

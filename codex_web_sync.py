@@ -6,12 +6,16 @@
                                            AI 寫進網站之後執行,記到 web_synced.json(本機鏡像,下次不再列)
   python codex_web_sync.py --seed ai|money 檔案.json
                                            用 db_get 讀到的 got 名單(JSON list、{"got":{...}},或 db_get as_file 存下的文字檔)重設鏡像
+                                           (md = 重量獎章,一起重設)
                                            2026-12-24:日報每次先 db_get 兩個 doc 再 --seed,以網站實際內容為準(埃及豬鏡像標已同步、網站卻沒有,漏了好幾天)
+
+  python codex_web_sync.py --done-medal ai|money
+                                           把印出來的 WEB_MEDAL_* 寫進網站之後執行(2026-12-26 加,重量小章/大章,資料來自 codex_medal.py)
 
 資料來源:BLUE = codex_blue.json(codex_scan.py)+ farm_state.json codex_img + codex_pending.json;賺錢號 = codex_money.json。
 名稱:用 pNo 對到網站清單(圖鑑網站\\index.html 裡的 {"n":名稱,…,"no":pNo});對不到再用去掉 / ( ) 空白後的名稱比。
 """
-import json, os, re, sys
+import json, os, re, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
@@ -96,17 +100,30 @@ def save_mirror(m):
     json.dump(m, open(os.path.join(HERE, MIRROR), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
+def site_key(no, name, by_no, by_norm):
+    """這隻豬在網站上的名稱;對不到 → None。"""
+    if name and norm(by_no.get(no)) != norm(name) and norm(name) in by_norm:
+        return by_norm[norm(name)]
+    return by_no.get(no)
+
+
+def medal_todo(acct, by_no, by_norm, m):
+    """遊戲有、網站還沒記的重量獎章 {網站名稱: [小章, 大章, 現在 ms]}(網站 md 的格式)。只加不減:獎章不會消失。"""
+    have = {norm(k): v for k, v in m.get("md", {}).get(acct, {}).items()}
+    names, out = dict(collected(acct)), {}
+    for no, p in J(f"codex_medal_{'blue' if acct == 'ai' else 'money'}.json", {}).get("pigs", {}).items():
+        key = site_key(int(no), names.get(int(no)), by_no, by_norm)
+        s, l = (have.get(norm(key)) or [0, 0])[:2]
+        if key and (p["s"] > s or p["l"] > l):
+            out[key] = [p["s"] | s, p["l"] | l, int(time.time() * 1000)]
+    return out
+
+
 def todo(acct, by_no, by_norm, have):
     have_n = {norm(k) for k in have}
     miss, unknown = [], []
     for no, name in collected(acct):
-        key = None
-        if no in by_no and (not name or norm(by_no[no]) == norm(name)):
-            key = by_no[no]
-        elif name and norm(name) in by_norm:
-            key = by_norm[norm(name)]
-        elif no in by_no:
-            key = by_no[no]
+        key = site_key(no, name, by_no, by_norm)
         if not key:
             unknown.append(f"#{no} {name}")
             continue
@@ -128,6 +145,12 @@ def stale(acct):
 def main():
     a = sys.argv[1:]
     m = mirror()
+    if a and a[0] == "--done-medal":
+        new = medal_todo(a[1], *site_names(), m)
+        m.setdefault("md", {}).setdefault(a[1], {}).update(new)
+        save_mirror(m)
+        print(f"web_synced.json:{a[1]} 重量獎章記了 {len(new)} 種")
+        return 0
     if a and a[0] in ("--done", "--seed"):
         acct = a[1]
         if acct not in DOCS:
@@ -137,6 +160,8 @@ def main():
         else:
             d = read_seed(a[2])
             m[acct] = sorted(d.get("got", d) if isinstance(d, dict) else d)
+            if isinstance(d, dict):
+                m.setdefault("md", {})[acct] = d.get("md") or {}
         save_mirror(m)
         print(f"web_synced.json:{acct} 現在記 {len(m[acct])} 種")
         by_no, by_norm = site_names()       # 2026-12-24:寫完再對一次,還有缺就當場印出來
@@ -157,8 +182,12 @@ def main():
         if unknown:
             print(f"  網站清單對不到(不寫,報告裡提一下):{'、'.join(unknown)}")
         stale(acct)
+        medal = medal_todo(acct, by_no, by_norm, m)
+        total += len(medal)
+        print(f"WEB_MEDAL_{acct}={json.dumps(medal, ensure_ascii=False)}")
     print("網站都是最新的,不用寫。" if not total else
-          "→ 每個有缺的帳號:db_get 該 doc → 已有的(名稱去掉 / ( ) 後相同也算)略過 → db_write 加 got[名]=true、st[名]=[1, 現在 ms](ifVersion、shared_live public)→ codex_web_sync.py --done <帳號> 名稱…")
+          "→ 每個有缺的帳號:db_get 該 doc → 已有的(名稱去掉 / ( ) 後相同也算)略過 → db_write 加 got[名]=true、st[名]=[1, 現在 ms](ifVersion、shared_live public)→ codex_web_sync.py --done <帳號> 名稱…;"
+          "WEB_MEDAL_* 不是空的 → 同一次 db_write 加 md={整個 WEB_MEDAL_*} → codex_web_sync.py --done-medal <帳號>")
     return 0
 
 
