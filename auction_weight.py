@@ -1,0 +1,361 @@
+r"""拍賣場找「快結束、體重特別輕或特別重」的小豬(使用者自己的帳號拚大小獎章用;2026-12-26)。只看不出價。
+
+用法(遊戲資料夾):
+    python auction_weight.py                     找剩餘 1 小時內、體重 < 23kg 或 > 41kg 的,只印出來
+    python auction_weight.py --notify            排程用:有新找到的才送 Google 日曆提醒(notify.py),同一隻只報一次
+    選項: --low 23  --high 41  --hours 1         條件(小於 / 大於,不含剛好等於)
+          --account money|blue                   只用這個帳號看(預設兩台都看再合併)
+          --wait 30                              在巡場就等,最多等幾分鐘
+排程:工作排程器「養豬場 拍賣體重」每小時 :45,`pythonw auction_weight.py --notify`。
+重要:拍賣列表只會列出「看的那個帳號圖鑑已收錄」的品種(2026-12-26 實測:兩台列表 73 / 86 種,全在各自圖鑑裡)
+     → 兩台都看再合併。兩台都沒收錄的品種還是看不到。使用者自己沒收錄的在他的拍賣也搜尋不到
+     (使用者 2026-12-26 確認)→ 不放進提醒,只寫幾隻沒列;名單是 my_codex.json,每日日報從圖鑑網站更新(codex_web_sync.py --mine)。
+運作:
+  1. 等這台沒人用(lock 不在、離下一輪巡場還有 MARGIN 分鐘以上),建 lock。兩台同時進行。
+  2. 養殖中心 → 拍賣 → 尋找(不設條件)→ 點「期限↑」變成快結束的在前 → 往下捲,
+     每捲一次讀一次記憶體(格式見 auction_species.py;遊戲畫面不顯示品種,記憶體才有)。
+     列表文字是累加的:每捲約 3 次載入 30 筆,記憶體出現一整塊「從第一筆到目前」(30→60→90…),約 2 秒後就消失,
+     所以要讀得快(平行讀,約 1.3 秒)。抓到一整塊、最後一筆剩餘超過要的時間才算看完,這樣不會漏,也不會混到上次的殘留。
+  3. 關掉拍賣、回小屋、還 lock。
+  為什麼 :45:兩台巡場每 45 分鐘一輪,每 3 小時有一次兩台都在忙,那次要等約 12~15 分鐘才看得成;
+  --notify 多看 SLACK 分鐘(剩 80 分內),把等待那段時間會結束的提早報,才不會漏。
+結果:auction_weight.json(最近一次 + 報過的)、logs\auction_weight.log。結束代碼 0 = 至少一台看完,1 = 兩台都沒看成。
+"""
+import argparse, datetime as dt, json, os, subprocess, sys, threading, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "auction_weight.json")
+MINE = os.path.join(HERE, "my_codex.json")      # 使用者自己的圖鑑收錄(日報每天從圖鑑網站更新):{"date", "miss": [沒登錄的 pNo]}
+LOG = os.path.join(HERE, "logs", "auction_weight.log")
+LOG_KEEP = 400000                       # log 超過這麼多位元組就只留後半
+PY = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Python312", "python.exe")
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+LOCK_TEXT = "拍賣體重(自動)"
+ACCOUNTS = {"money": dict(dev="127.0.0.1:16416", lock="busy_money.lock", name="賺錢號", patrol=4),
+            "blue": dict(dev="127.0.0.1:16384", lock="busy.lock", name="BLUE", patrol=12)}
+# patrol:自動巡場每 45 分鐘一輪,開始的分鐘數除以 15 的餘數(賺錢號 :04/:19/:34/:49、BLUE :12/:27/:42/:57)。
+# 巡場遇到 lock 會整輪跳過,所以快到它的時間就不開始。改巡場時間要一起改這裡。
+MARGIN = 3                              # 分鐘:離下一輪巡場不到這麼久就先不看(看一次約 1 分鐘)
+SLACK = 20                              # 分鐘:見檔頭「為什麼 :45」
+FAIL_NOTE = 3                           # 連續幾次兩台都沒看成才通知(小失敗不吵)
+PAGE = 30                               # 伺服器一頁幾筆
+SCAN_LIMIT = 150                        # 秒:超過就停,不拖到巡場
+SEARCH_BOX = (60, 870, 840, 1090)       # 搜尋頁的 5 個條件勾選框(都沒勾才對得上樣板)
+DUE_BTN = (330, 440, 568, 512)          # 列表頁中間的「期限」鈕;樣板是點過之後的「期限↓」
+
+
+def left(r):
+    """這筆拍賣還剩幾小時。"""
+    end = dt.datetime.strptime(r["limit"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc)
+    return (end - dt.datetime.now(dt.timezone.utc)).total_seconds() / 3600
+
+
+def whole(blk):
+    """是不是一塊沒缺頭缺尾、照期限由近到遠排的列表(伺服器一頁 30 筆)。"""
+    ends = [r["limit"] for r in blk]
+    return len(blk) >= PAGE and len(blk) % PAGE == 0 and ends == sorted(ends)
+
+
+def read_blocks(p, rec_re):
+    """記憶體裡的拍賣紀錄,連在一起的歸成一塊:[[紀錄, …], …]。只讀。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from mumu_mem import read
+    from mumu_dev import heap_regions
+    with ThreadPoolExecutor(6) as ex:
+        parts = list(ex.map(lambda se: read(p, se[0], se[1] - se[0]), heap_regions(p)))
+    blocks = []
+    for d in parts:
+        last = None
+        for m in rec_re.finditer(d) if b"&" in d else ():
+            no, price, weight, limit, _, rare, _, food, _, sex, oname, _, _, cnt, btype = (x.decode("utf-8", "replace") for x in m.groups())
+            r = dict(no=no, price=int(price), weight=float(weight), limit=limit, rare=int(rare), food=food, sex=sex,
+                     oname=oname, bidcount=int(cnt), bType=int(btype))
+            if last is not None and m.start() - last <= 2:      # 兩筆之間只隔一個 &
+                blocks[-1].append(r)
+            else:
+                blocks.append([r])
+            last = m.end()
+    return blocks
+
+
+# ---------- 看一台(子程序:--scan 帳號;mumu_mem 在 import 時就決定連哪台) ----------
+def scan(who, hours):
+    acc = ACCOUNTS[who]
+    os.environ["MUMU_DEV"] = acc["dev"]
+    import cv2
+    import clean as C
+    import auction_species as A
+    from mumu_mem import pid
+    for k, f in (("TPL_TAB", "tab_pen.png"), ("TPL_NO", "btn_no.png"), ("TPL_PANEL", "panel_time.png")):
+        setattr(C, k, C.imread(os.path.join(C.TPL, f)))
+    t0 = time.time()
+
+    def same(box, tpl):
+        """畫面這一塊和樣板像不像(-1~1)。"""
+        img = C.screen()
+        if img is None:
+            return -1.0
+        x0, y0, x1, y1 = box
+        area = cv2.copyMakeBorder(img[y0:y1, x0:x1], 6, 6, 6, 6, cv2.BORDER_REPLICATE)
+        return cv2.minMaxLoc(cv2.matchTemplate(area, C.imread(os.path.join(C.TPL, tpl)), cv2.TM_CCOEFF_NORMED))[1]
+
+    def wait_for(box, tpl, sec=8, need=0.95):
+        end = time.time() + sec
+        while time.time() < end:
+            if same(box, tpl) >= need:
+                return True
+            time.sleep(0.5)
+        return False
+
+    def fail(msg):
+        img = C.screen()
+        if img is not None:
+            C.imwrite(os.path.join(HERE, "captures", f"auction_weight_{who}.png"), img)
+        raise RuntimeError(f"{msg}(截圖 captures\\auction_weight_{who}.png)")
+
+    if C.goto_tab("pen") is None:
+        fail("回不到小屋,畫面被擋住或遊戲沒開")
+    opened = False
+    try:
+        C.tap(110, 204)                             # 養殖中心
+        time.sleep(2)
+        C.tap(450, 520)                             # 拍賣
+        opened = True
+        if not wait_for(SEARCH_BOX, "auction_search.png"):
+            fail("沒看到拍賣搜尋頁,或有條件被勾起來")
+        C.tap(450, 1180)                            # 尋找
+        time.sleep(3)
+        for _ in range(2):
+            C.tap(450, 475)                         # 期限↑ → 快結束的在前(按鈕變成 期限↓)
+            if wait_for(DUE_BTN, "auction_due_asc.png", 5, 0.97):
+                break
+        else:
+            fail("點「期限」後沒有變成快結束的在前")
+        time.sleep(0.5)
+        p = pid()
+        seen, sizes, full = {}, [], None                    # seen:no → 紀錄(沒抓到完整一塊時的備用);sizes:每次讀到最大的一塊幾筆
+        while full is None and time.time() - t0 < SCAN_LIMIT:
+            blocks = read_blocks(p, A.REC_RE)
+            sizes.append(max(map(len, blocks), default=0))
+            for blk in blocks:
+                if whole(blk) and left(blk[-1]) > hours:
+                    full = blk
+                    break
+                for r in blk:
+                    old = seen.get(r["no"])
+                    if old is None or (r["bidcount"], r["price"]) > (old["bidcount"], old["price"]):
+                        seen[r["no"]] = r
+            if full is None:
+                C.adb("shell", "input", "swipe", "450", "1100", "450", "500", "300")
+                time.sleep(0.5)
+        recs = [dict(r, left_h=round(left(r), 3)) for r in (full or seen.values()) if 0 < left(r) <= hours]
+        if not recs:
+            fail("期限排序後一筆一小時內的都沒讀到")
+        return dict(records=recs, complete=full is not None, reach_h=max(r["left_h"] for r in recs), sizes=sizes,
+                    sec=round(time.time() - t0, 1))
+    finally:
+        if opened:
+            C.tap(746, 318)                         # 關閉拍賣
+            time.sleep(1.2)
+        C.goto_tab("pen")
+
+
+# ---------- 主程式 ----------
+def lock_busy(path):
+    try:
+        return time.time() - os.path.getmtime(path) < 30 * 60       # 超過 30 分鐘是殘留檔(同 hourly.py)
+    except OSError:
+        return False
+
+
+def take_lock(path):
+    if lock_busy(path):
+        return False
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except OSError:
+        return False
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(LOCK_TEXT)
+    return True
+
+
+def drop_lock(path):
+    """只刪自己的。"""
+    try:
+        if open(path, encoding="utf-8").read().strip() == LOCK_TEXT:
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def to_patrol(acc):
+    """離這台下一個可能的巡場時間還有幾分鐘。"""
+    t = time.localtime()
+    return (acc["patrol"] - t.tm_min - t.tm_sec / 60) % 15
+
+
+def run_scan(who, hours):
+    """回傳 (結果 dict, None) 或 (None, 原因)。"""
+    r = subprocess.run([PY, os.path.abspath(__file__), "--scan", who, "--hours", str(hours)], cwd=HERE,
+                       capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=SCAN_LIMIT + 90,
+                       env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    out = r.stdout.decode("utf-8", "replace")
+    line = next((x for x in out.splitlines() if x.startswith("RESULT ")), None)
+    if r.returncode == 0 and line:
+        return json.loads(line[7:]), None
+    err = (r.stderr.decode("utf-8", "replace") or out).strip().splitlines()
+    return None, (err[-1] if err else f"結束代碼 {r.returncode}")
+
+
+def names():
+    """pNo → (名字, 顏色, 要不要放牧),圖鑑 1-6 卷 + 活動豬。"""
+    d = json.load(open(os.path.join(HERE, "pig_about.json"), encoding="utf-8-sig"))
+    out = {r[0]: (r[1], r[12], str(r[6]) == "1") for r in d["pigs"]}
+    try:
+        import event_pigs
+        for r in event_pigs.rows():
+            out.setdefault(r["pNo"], (r["name"], r["color"], bool(r["isExer"])))
+    except Exception as e:                          # noqa: BLE001  活動豬資料壞了還是要能回報
+        print(f"活動豬名單讀不到:{e}")
+    return out
+
+
+def load(path):
+    try:
+        return json.load(open(path, encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+
+
+def pick(records, low, high):
+    """符合體重條件的,加上顯示用欄位,快結束的在前。畫面體重 = 記憶體體重 + 22(四捨五入到 0.1)。"""
+    from auction_species import WEIGHT_OFFSET, FOOD
+    nm, rows, mine = names(), [], load(MINE)
+    for r in records:
+        kg = round(r["weight"] + WEIGHT_OFFSET, 1)
+        if low <= kg <= high:
+            continue
+        end = dt.datetime.strptime(r["limit"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc).astimezone()
+        name, color, graze = nm.get(r["bType"], (f"沒資料的品種 #{r['bType']}", "", False))
+        rows.append(dict(no=r["no"], size="小" if kg < low else "大", kg=kg, name=name, pNo=r["bType"], rare=r["rare"], color=color,
+                         own=r["bType"] not in mine.get("miss", []), sex="♂" if r["sex"] == "0" else "♀", food=FOOD.get(r["food"], r["food"]), graze=graze,
+                         price=r["price"], bids=r["bidcount"], seller=r["oname"], end=end.strftime("%H:%M"), end_ts=end.timestamp()))
+    return sorted(rows, key=lambda x: x["end_ts"])
+
+
+def text(x):
+    return (f"{x['end']} 結束(剩 {max(0, x['end_ts'] - time.time()) / 60:.0f} 分)|{x['kg']:.1f}kg {x['name']} {x['sex']}|★{x['rare']} {x['color']}|{x['food']}{'、要放牧' if x['graze'] else ''}"
+            f"|{x['price']}pt({x['bids']} 標)|{x['seller']}" + ("" if x["own"] else "|⚠ 你還沒登錄,搜尋不到"))
+
+
+def report(rows, a, missed=(), hidden=0):
+    """通知的標題和內文(HTML)。"""
+    import html
+    n = {s: [x for x in rows if x["size"] == s] for s in "小大"}
+    title = f"🐷 拍賣|小豬 {len(n['小'])} 隻、大豬 {len(n['大'])} 隻快結束(最早 {rows[0]['end']})"
+    body = ""
+    for s, head in (("小", f"小於 {a.low:g}kg"), ("大", f"大於 {a.high:g}kg")):
+        if n[s]:
+            body += f"<b>{head}</b><ul>" + "".join(f"<li>{html.escape(text(x), quote=False)}</li>" for x in n[s]) + "</ul>"
+    return title, body + "找法:拍賣 → 選顏色和星數 → 尋找 → 點「期限↑」,看體重對照。" + (
+        f"<br>(這次{'、'.join(missed)}沒看成,可能有漏)" if missed else "") + (
+        f"<br>(另有 {hidden} 隻是你還沒登錄的品種,沒列;名單日期 {load(MINE).get('date', '?')[5:]})" if hidden else "")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--low", type=float, default=23)
+    ap.add_argument("--high", type=float, default=41)
+    ap.add_argument("--hours", type=float, default=1)
+    ap.add_argument("--account", choices=list(ACCOUNTS))
+    ap.add_argument("--wait", type=float, default=30)
+    ap.add_argument("--notify", action="store_true")
+    ap.add_argument("--scan", choices=list(ACCOUNTS), help=argparse.SUPPRESS)
+    a = ap.parse_args()
+    os.chdir(HERE)
+    if a.scan:
+        print("RESULT " + json.dumps(scan(a.scan, a.hours), ensure_ascii=False))
+        return 0
+    if sys.stdout is None or a.notify:              # 排程用 pythonw 跑,沒有主控台
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        if os.path.exists(LOG) and os.path.getsize(LOG) > LOG_KEEP:
+            old = open(LOG, encoding="utf-8", errors="replace").read()
+            open(LOG, "w", encoding="utf-8").write(old[len(old) // 2:])
+        sys.stdout = sys.stderr = open(LOG, "a", encoding="utf-8", buffering=1)
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")
+    hours = a.hours + (SLACK / 60 if a.notify else 0)
+    print(f"===== {time.strftime('%Y-%m-%d %H:%M:%S')} 拍賣體重(<{a.low:g} 或 >{a.high:g}kg,{hours * 60:.0f} 分鐘內)")
+
+    todo = [a.account] if a.account else list(ACCOUNTS)
+    end, got = time.time() + a.wait * 60, {}
+
+    def watch(who):
+        """等這台有空 → 看一次。got[who] = 結果或 None。"""
+        acc = ACCOUNTS[who]
+        path = os.path.join(HERE, acc["lock"])
+        while to_patrol(acc) < MARGIN or not take_lock(path):
+            if time.time() > end:
+                print(f"{acc['name']} 一直在忙,這次沒看")
+                return
+            time.sleep(10)
+        try:
+            res, why = run_scan(who, hours)
+        except subprocess.TimeoutExpired:
+            res, why = None, "看太久,停掉了"
+        finally:
+            drop_lock(path)
+        if res is None:
+            print(f"{acc['name']} 沒看成:{why}")
+            return
+        got[who] = res
+        print(f"{acc['name']}:{len(res['records'])} 筆({res['sec']} 秒,每次讀到最大一塊 {res['sizes']})"
+              + ("" if res["complete"] else f";沒抓到完整列表,可能有漏(讀到剩 {res['reach_h'] * 60:.0f} 分鐘)"))
+
+    threads = [threading.Thread(target=watch, args=(w,)) for w in todo]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    old = load(OUT)
+    if not got:
+        fails = old.get("fails", 0) + 1
+        print(f"兩台都沒看成(連續 {fails} 次)")
+        if a.notify:
+            json.dump(dict(old, fails=fails), open(OUT, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            if fails == FAIL_NOTE:
+                import notify
+                notify.send(f"⚠️ 拍賣|連續 {fails} 次沒看成", "兩台模擬器都沒辦法看拍賣,原因看 logs\\auction_weight.log")
+        return 1
+
+    merged = {}
+    for r in (r for res in got.values() for r in res["records"]):
+        o = merged.get(r["no"])
+        if o is None or (r["bidcount"], r["price"]) > (o["bidcount"], o["price"]):
+            merged[r["no"]] = r
+    rows = pick(merged.values(), a.low, a.high)
+    missed = [ACCOUNTS[w]["name"] for w in todo if w not in got or not got[w]["complete"]]
+    told = {k: v for k, v in old.get("told", {}).items() if v > time.time()}       # 報過、還沒結束的
+    new = [x for x in rows if x["no"] not in told and x["own"]]
+    hidden = sum(not x["own"] for x in rows)
+    print(f"合併 {len(merged)} 筆,符合 {len(rows)} 隻" + (f",新的 {len(new)} 隻" if a.notify else "")
+          + (f",{hidden} 隻是使用者沒登錄的" if hidden else ""))
+    for x in rows:
+        print("  " + x["size"] + " " + text(x) + ("(報過)" if a.notify and x["no"] in told else ""))
+    if a.notify:
+        if new:
+            import notify
+            notify.send(*report(new, a, missed, hidden))
+            print("已送通知")
+        told.update({x["no"]: x["end_ts"] for x in new})
+        json.dump(dict(time=time.strftime("%Y-%m-%d %H:%M"), seen=len(merged), missed=missed, fails=0, rows=rows, told=told),
+                  open(OUT, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
