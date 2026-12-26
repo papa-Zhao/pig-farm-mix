@@ -84,7 +84,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `sim_forced.py`、`sim_multi.py`、`sim_predict.py`
 - `memscan.py`、`mumu_calib.py`、`mumu_calib2.py`、`mumu_diag.py`、`mumu_dump.py`、`mumu_fit.py`、`mumu_node.py`、`mumu_nodecheck.py`、`mumu_pigs.py`、`mumu_scan.py`、`mumu_test_touch.py`、`mumu_track.py`、`mumu_vptr.py`
 
-`圖鑑網站/` 是圖鑑網頁 2026-12-13 的本機副本,線上版以 Claude artifact 為準。
+`圖鑑網站/index.html` 是圖鑑網頁首頁 2026-12-26 的本機副本(線上另有 V3 整合版 `v3.html`,這裡沒有),線上版以 Claude artifact 為準;改網頁要從線上版改起,改完同步回來(豬名會被 `codex_web_sync.py` 用到)。
 
 ## 資料檔
 
