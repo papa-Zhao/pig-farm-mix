@@ -9,9 +9,11 @@
 輸出 codex_medal_<acct>.json:{"pigs": {pNo: {"s":小章, "l":大章, "max":最高體重, "at":讀的時間}}};codex_web_sync.py 拿去寫圖鑑網站的 md。
 判讀:
   小章 = 詳細視窗左上角的紅色 S 獎章(templates\\medal_s.png)。「最高體重 ≤ 小章上限」的豬都有,2026-12-26 兩帳號 231 隻全部相符。
-  大章 = 最高體重 ≥ 大章下限(網站 XT 表)。兩個帳號都還沒有,不知道長什麼樣子 → 第一次出現時存 captures\\medal_new_*.png 並印「需要AI」。
-  右上角的金色獎章(豬鼻子)是「系統圖全部完成」,不是重量獎章。獎章只在點開的視窗上,列表頁的格子沒有標記(2026-12-26 看過)。
-  使用者 2026-12-26 說遊戲的標記是 L 和 S → 大章應該是寫 L 的章;視窗上框(含右上角)出現 S、金色以外的章就會提醒。
+  大章 = 視窗上框出現藍色的章,或最高體重 ≥ 大章下限(網站 XT 表)。第一次出現時存 captures\\medal_new_*.png 並印「需要AI」。
+    藍色 L 是照使用者手機版的列表頁(每格右上角:藍 L 大章、紅 S 小章、金豬鼻系統圖,亮 = 有、淡 = 沒有);
+    兩個 AI 帳號都還沒有大章,詳細視窗上的樣子還沒看過。
+  右上角的金色獎章(豬鼻子)是「系統圖全部完成」,不是重量獎章。模擬器的 18.2 版只有點開的視窗上有獎章,列表頁沒有標記。
+  視窗上框(含右上角)出現紅 S、金色、藍色以外的章 → 也印「需要AI」。
   活動豬(Event 圖鑑)用詳細視窗的豬名(文字辨識)對是哪一隻;參考站沒有活動豬的門檻,所以大章只能靠「不認得的獎章」提醒。
 結束代碼:0 = 讀完;1 = lock 存在;2 = 不在豬豬小屋;3 = 有格子讀不到;4 = 時間到還有剩。
 """
@@ -90,8 +92,10 @@ class Reader:
         for box, known in ((S_BOX, small), (GOLD_BOX, np.abs(cut(img, GOLD_BOX) - self.gold).mean() < 8)):
             if known:
                 diff[:, box[2] - BAND[2]:box[3] - BAND[2]] = False
+        band = cut(img, BAND)
+        blue = (diff & (band[..., 0] - band[..., 2] > 40)).sum() > 100
         w, big = read_weight(img, self.digits), self.limit.get(no, (0, 0))[1]
-        return {"s": int(small), "l": int(bool(w and big and w >= big)), "max": w}, bool(diff.sum() > 150)
+        return {"s": int(small), "l": int(bool(blue or (w and big and w >= big))), "max": w}, bool(diff.sum() > 150 and not blue)
 
 
 def save(acct, pigs):
@@ -104,7 +108,7 @@ def note(acct, no, name, rec, odd, img, had_big):
     if (rec["l"] and not had_big) or odd:
         path = os.path.join(HERE, "captures", f"medal_new_{acct}_{no}.png")
         cv2.imencode(".png", img)[1].tofile(path)
-        print(f"需要AI:#{no} {name} {'最高體重 %skg 達到大章門檻' % rec['max'] if rec['l'] else '有不認得的獎章'} → 看 {path},確認大章的樣子後補進 codex_medal.py")
+        print(f"需要AI:#{no} {name} {'第一個大章(最高體重 %skg)' % rec['max'] if rec['l'] else '有不認得的獎章'} → 看 {path},確認大章是不是藍色的 L")
 
 
 def pending(acct, pigs, everything):
