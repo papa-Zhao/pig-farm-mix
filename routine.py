@@ -760,7 +760,7 @@ def ship_or_keep(pen, q):
         why, routes = male_keep(name, q)
     if on and not why:                          # 配對、收回由 hourly 收尾的 breed.py 做
         why = breed.want(q)
-        auto = bool(why) and breed.room(sys.modules[__name__], mix)
+        auto = bool(why) and breed.room(sys.modules[__name__], q)
         why = why if auto else None
     sex = q.get("sex")
     if why:

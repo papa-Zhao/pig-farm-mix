@@ -8,7 +8,7 @@ r"""讓公母自動配種,多生雜種豬(2026-12-22 使用者要求,取代當�
 誰會進廣場(routine.py 出貨前呼叫 want()):
     雜種豬 ♂ 最多 1 頭、♀ 最多 2 頭在等 → 互相配
     其他豬:♂、♀ 各最多 1 頭在等 → 配出雜種豬。能配出新圖鑑的 ♀ 不算在內,照舊留給使用者自己配
-    放進去後廣場至少留 FREE 格(雜種豬可以多用一格)。兩種都收集到 → 自動停,全部照常出貨
+    放進去後廣場至少留 FREE 格(雜種豬、已有對象在等的 ♂ 可以多用一格)。兩種都收集到 → 自動停,全部照常出貨
 hourly.py 每輪收尾(BLUE、有豬在等才跑)呼叫 `breed.py --in-lock`:
     公豬取消「接受外部租借」→ 有得配就配 → 配完的爸媽從廣場出貨 → 等 WAIT_H 小時沒對象、廣場快滿的一般豬也出貨
 只動這支程式自己放進廣場的豬(breed_state.json 的 pigs),使用者放的一律不碰。
@@ -22,7 +22,6 @@ import datetime as dt
 import json, os, struct, sys, time
 
 import breed_routes as B
-import codex_watch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "breed_state.json")
@@ -115,8 +114,6 @@ def want(q, st=None, got=None):
     b, sex = int(q.get("bType") or 0), q.get("sex")
     if sex not in ("♂", "♀") or not 1 <= b < 800:
         return None
-    if codex_watch.unlisted(b, got):
-        return None                               # 2026-12-25 使用者同意:圖鑑還沒收錄 → 先出貨登錄,不拿來配雜種豬
     mix = is_mix(b)
     if len(waiting(st, sex, mix)) >= (2 if mix and sex == "♀" else 1):
         return None
@@ -128,11 +125,18 @@ def want(q, st=None, got=None):
     return "跟 " + mates[0]["name"] + " 配雜種豬" if mates else "等對象配雜種豬"
 
 
-def room(RT, mix=False):
-    """廣場放進這頭之後還有沒有空格留給使用者。讀不到 → 不放(照常出貨)。"""
+def has_mate(q, st=None):
+    """廣場已經有能跟這頭配的豬在等嗎。"""
+    b, sex = int(q.get("bType") or 0), "♀" if q.get("sex") == "♂" else "♂"
+    return any(good(b, m["bType"]) for m in waiting(st or load(), sex, is_mix(b)))
+
+
+def room(RT, q):
+    """廣場放進這頭之後還有沒有空格留給使用者。讀不到 → 不放(照常出貨)。
+    雜種豬、已有對象在等的 ♂ 只留 FREE-1 格(2026-12-26 使用者同意:等著的 ♀ 佔掉最後名額,♂ 反而進不去被賣掉)。"""
     import plaza
     r = plaza.peek_count()
-    return bool(RT.to_pen() and r and r[0] + 1 <= r[1] - (FREE - 1 if mix else FREE))
+    return bool(RT.to_pen() and r and r[0] + 1 <= r[1] - (FREE - 1 if is_mix(q.get("bType") or 0) or q.get("sex") == "♂" and has_mate(q) else FREE))
 
 
 def added(q):
@@ -219,8 +223,6 @@ def decide(pig, row, count, st, now=None, pen=()):
         return "ship", "生完了"
     if not active(st):
         return "ship", "雜種豬能配出的(精英、婚禮、社畜、新娘豬)都收集到了(或已關閉),不用再配"
-    if codex_watch.unlisted(pig["bType"]):
-        return "ship", "圖鑑還沒收錄,先出貨登錄"
     if is_mix(pig["bType"]):
         return "wait", wait_text(pig, pen, now, st)
     h = minutes(pig["since"], now) / 60
@@ -235,8 +237,7 @@ def next_pair(st, rows):
     """下一組要配的 (公, 母);雜種 × 雜種優先,等最久的優先。沒有 → None。"""
     def free(p):
         r = rows.get(p["no"])
-        return (r and r.get("place") == "2" and r.get("isPair") != "1" and not used(r) and r.get("isAlive") in ("1", None)
-                and not codex_watch.unlisted(p["bType"]))      # 還沒收錄的等一下就出貨(decide)
+        return r and r.get("place") == "2" and r.get("isPair") != "1" and not used(r) and r.get("isAlive") in ("1", None)
     c = [(m, f) for m in waiting(st, "♂") for f in waiting(st, "♀") if good(m["bType"], f["bType"]) and free(m) and free(f)]
     c.sort(key=lambda x: (not is_mix(x[0]["bType"]), x[0]["since"], x[1]["since"]))
     return c[0] if c else None
