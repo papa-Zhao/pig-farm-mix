@@ -545,13 +545,27 @@ ITEM_BADGE = {"蝸牛": (242, 805), "紅蘋果": (411, 805), "青蘋果": (579, 
 MUSHROOM_POS = {"肉色": (225, 1040), "灰色": (337, 1040), "米色": (450, 1040), "粉紅色": (562, 1040), "白色": (674, 1040)}
 
 
+def item_count(img, name):
+    """道具畫面一種道具的個數;讀不到 → None。"""
+    cx, cy = ITEM_BADGE[name]
+    return item_digits(cv2.cvtColor(img[cy - 16:cy + 17, cx - 26:cx + 27], cv2.COLOR_BGR2GRAY))
+
+
 def read_items(img):
     """道具畫面每種道具的個數 {名稱: 數字};任何一個讀不到 → None(不存,免得記錯)。"""
-    out = {}
-    for name, (cx, cy) in ITEM_BADGE.items():
-        g = cv2.cvtColor(img[cy - 16:cy + 17, cx - 26:cx + 27], cv2.COLOR_BGR2GRAY)
-        out[name] = item_digits(g)
+    out = {name: item_count(img, name) for name in ITEM_BADGE}
     return out if all(v is not None for v in out.values()) else None
+
+
+def item_taken(before, after, name):
+    """點了道具後選到了沒:徽章的個數少 1(2026-12-26 實看:選取只有這個數字會變,圖示本身不變)。
+    個數讀不到 → 看徽章有沒有變。"""
+    a, b = item_count(before, name), item_count(after, name)
+    if a is not None and b is not None:
+        return b == a - 1
+    cx, cy = ITEM_BADGE[name]
+    d = cv2.absdiff(before, after)[cy - 16:cy + 17, cx - 26:cx + 27].max(axis=2)
+    return int((d > 40).sum()) > 40
 
 
 def item_glyphs(g):
@@ -588,14 +602,13 @@ def item_digits(g):
 
 
 def use_mushroom(img, color):
-    """點一下蘑菇;圖示附近有變化(選取)而且「開始」還在 → True。前後各留一張圖。"""
+    """點一下蘑菇;個數少 1(選取)而且「開始」還在 → True。前後各留一張圖。
+    2026-12-26:原本看整個道具區的變化 > 300 點,實際只變 206 點(1 → 0)→ 蘑菇有用到卻判成沒選取,改看個數。"""
     x, y = MUSHROOM_POS[color]
     C.tap(x, y); time.sleep(1.0)
     img2 = screen(); shot(img2, "mushroom")
-    d = cv2.absdiff(img, img2)[480:1150, 150:750].max(axis=2)
-    changed = int((d > 40).sum())
-    ok = changed > 300 and btn(img2, "btn_start") is not None
-    log(f"點{color}蘑菇:畫面變化 {changed} 點,{'已選取' if ok else '沒看到選取'}")
+    ok = item_taken(img, img2, color) and btn(img2, "btn_start") is not None
+    log(f"點{color}蘑菇:個數 {item_count(img, color)} → {item_count(img2, color)},{'已選取' if ok else '沒看到選取'}")
     return ok
 
 
@@ -681,7 +694,7 @@ def add_aids(before, color, want, items):
         if a == "蝸牛":
             C.tap(*SNAIL_POS); time.sleep(1.0)
             now = screen()
-            ok = int((cv2.absdiff(img, now)[785:925, 195:345].max(axis=2) > 40).sum()) > 100
+            ok = item_taken(img, now, a)
         else:
             n = pick_lasso()
             now, ok = screen(), n > 0
@@ -969,6 +982,7 @@ def hunt(plan):
     caught, released, throws, misses = [], [], 0, 0
     kept = None
     items, mush, mush_checked, aids_used = None, False, False, []
+    mush_tapped = False
     result_note = None
     t_end = time.time() + A.max_min * 60
     unknown = 0
@@ -984,11 +998,17 @@ def hunt(plan):
                 aim.refresh()
                 if not aim.stream:
                     time.sleep(0.3); continue
-                if mush and throws == 0 and not mush_checked and any(aim.colors):   # 場上應該全是這個顏色
+                # 場上應該全是這個顏色;有沒有生效以這裡為準(道具畫面判斷「沒選取」也照樣核對,2026-12-26)
+                if mush_tapped and throws == 0 and not mush_checked and any(aim.colors):
                     mush_checked = True
                     good = {c for c in aim.colors if c} == {A.mushroom}
                     log(f"{A.mushroom}蘑菇{'生效' if good else '沒生效'}:場上 {aim.colors}")
                     save_state(mushroom_fail=0 if good else 1)
+                    if good and not mush:
+                        mush = True
+                        if (items or {}).get(A.mushroom, 0) > 0:
+                            items[A.mushroom] -= 1
+                            save_state(items=dict(hunt_state().get("items") or {}, **items))
                 cmd = force[throws] if throws < len(force) else "auto"
                 aim.low = cmd == "release"
                 rec = aim.throw_miss(img, t_img) if cmd == "miss" else aim.throw(img, t_img)
@@ -1088,12 +1108,10 @@ def hunt(plan):
                     log(f"道具:{items or '讀不到'}")
                     want = A.mushroom and any(o["color"] == A.mushroom and o.get("uniq") for o in plan["colors"])
                     if want and items.get(A.mushroom, 1) > 0:
-                        mush = use_mushroom(img, A.mushroom)
+                        mush, mush_tapped = use_mushroom(img, A.mushroom), True
                         if mush and items:
                             items[A.mushroom] -= 1
-                        if not mush:
-                            save_state(mushroom_fail=1)
-                        else:
+                        if mush:
                             st0 = hunt_state()
                             have = dict(st0.get("items") or {}, **items)     # 大套索個數不在這個畫面,用上次記的
                             aid_list = aids_to_use(st0, have)

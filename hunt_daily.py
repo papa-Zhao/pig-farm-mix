@@ -213,6 +213,17 @@ def owned_now():
                    if p.get("bType") and (nos is None or p.get("no") in nos)})
 
 
+def kept_since(acc, t0, tries=4, wait=10):
+    """2026-12-26:這一輪(t0 "YYYY-MM-DD HH:MM" 起)狩獵留下的豬的品種。剛留下時記憶體常常還沒有 → 補讀幾次。
+    給 hourly 同一輪的下一次狩獵排序用:12-26 08:51 抓到紅豬後,第二場還以為要抓紅豬而選了草原。"""
+    for i in range(tries):
+        backfill(acc)
+        ks = [k for k in load(f"hunt_state_{acc}.json", {}).get("kept", []) if k["time"] >= t0]
+        if all(k.get("bType") for k in ks) or i == tries - 1:
+            return {int(k["bType"]) for k in ks if k.get("bType")}
+        time.sleep(wait)
+
+
 def options(acc, free_pt=None, done=(), owned=None):
     """2026-12-16:能用的狩獵選項(給 stock_plan 跟 A/B/C 進貨一起排)。
     回傳 ([dict(kind="hunt", field, ticket, btn, buy, p, plan, why)], 不能狩獵的原因清單)。

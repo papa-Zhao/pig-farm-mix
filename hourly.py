@@ -462,8 +462,10 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
         except Exception as e:                  # noqa: BLE001
             print(f"補讀狩獵品種失敗:{str(e)[:60]}")
         hunted, can_hunt, first = [], True, True
+        t0, hunt_kept = time.strftime("%Y-%m-%d %H:%M"), set()
         # 2026-12-22:在養的品種看這一輪的現況(買到新豬會更新),不用狀態檔裡早就離開的豬
-        owned = lambda: {int(x) for x in re.findall(r"^  no\d+ \S+ .+?★\d p(\d+) ", out, re.M)}
+        # 2026-12-26:現況不含這一輪狩獵剛留下的豬 → 另外加(hunt_kept),同一輪第二次狩獵才不會再瞄同一種
+        owned = lambda: {int(x) for x in re.findall(r"^  no\d+ \S+ .+?★\d p(\d+) ", out, re.M)} | hunt_kept
         while slots() > 0:
             # 2026-12-22 使用者:用活動狩獵券(每天最多 2 張,一輪最多 1 張)。沒留下豬 → 下一圈照平常的排序補那一格
             ev = None
@@ -513,6 +515,10 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
                 did.append(f"買 {top_opt['btn']} 狩獵券(-{spent}pt)")
             if kept:
                 pen_n += 1
+                try:
+                    hunt_kept |= hunt_daily.kept_since("blue", t0) if slots() > 0 else set()
+                except Exception as e:          # noqa: BLE001
+                    print(f"讀剛留下的豬品種失敗:{str(e)[:60]}")
                 continue
             if can_hunt and top_opt.get("rc") == "4":
                 print("  稀有券其實用完了 → 這一格重新排序")     # hunted 已 +1,最多 PER_RUN 次,不會無限重來
