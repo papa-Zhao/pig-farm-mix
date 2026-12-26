@@ -16,6 +16,7 @@ r"""拍賣場找「快結束、體重特別輕或特別重」的小豬(使用者
      每捲一次讀一次記憶體(格式見 auction_species.py;遊戲畫面不顯示品種,記憶體才有)。
      列表文字是累加的:每捲約 3 次載入 30 筆,記憶體出現一整塊「從第一筆到目前」(30→60→90…),約 2 秒後就消失,
      所以要讀得快(平行讀,約 1.3 秒)。抓到一整塊、最後一筆剩餘超過要的時間才算看完,這樣不會漏,也不會混到上次的殘留。
+     打開拍賣時可能先跳出這個帳號的競拍結果(「競拍成功」,2026-12-26 21:45 兩台都被它擋住,巡場跟著卡住)→ 先按 OK 關完。
   3. 關掉拍賣、回小屋、還 lock。
   為什麼 :45:兩台巡場每 45 分鐘一輪,每 3 小時有一次兩台都在忙,那次要等約 12~15 分鐘才看得成;
   --notify 多看 SLACK 分鐘(剩 80 分內),把等待那段時間會結束的提早報,才不會漏。
@@ -41,6 +42,8 @@ FAIL_NOTE = 3                           # 連續幾次兩台都沒看成才通�
 PAGE = 30                               # 伺服器一頁幾筆
 SCAN_LIMIT = 150                        # 秒:超過就停,不拖到巡場
 SEARCH_BOX = (60, 870, 840, 1090)       # 搜尋頁的 5 個條件勾選框(都沒勾才對得上樣板)
+OK_BOX = (330, 1150, 570, 1270)         # 競拍結果視窗的 OK
+OK_MAX = 10                             # 結果視窗最多連關幾個
 DUE_BTN = (330, 440, 568, 512)          # 列表頁中間的「期限」鈕;樣板是點過之後的「期限↓」
 
 
@@ -113,15 +116,32 @@ def scan(who, hours):
             C.imwrite(os.path.join(HERE, "captures", f"auction_weight_{who}.png"), img)
         raise RuntimeError(f"{msg}(截圖 captures\\auction_weight_{who}.png)")
 
-    if C.goto_tab("pen") is None:
-        fail("回不到小屋,畫面被擋住或遊戲沒開")
-    opened = False
-    try:
+    def open_search():
+        """養殖中心 → 拍賣,等到搜尋頁出現。先跳出來的競拍結果按 OK 關掉
+        (這時還沒點任何一隻豬,有 OK 的只會是通知,不會變成出價)。"""
         C.tap(110, 204)                             # 養殖中心
         time.sleep(2)
         C.tap(450, 520)                             # 拍賣
-        opened = True
-        if not wait_for(SEARCH_BOX, "auction_search.png"):
+        end, closed, ready = time.time() + 8, 0, 0
+        while time.time() < end:
+            ready = ready + 1 if same(SEARCH_BOX, "auction_search.png") >= 0.95 else 0
+            if ready == 2:                          # 連續兩次才算:結果視窗可能晚一點才跳
+                return True
+            if closed < OK_MAX and same(OK_BOX, "auction_ok.png") >= 0.95:
+                C.imwrite(os.path.join(HERE, "captures", f"auction_result_{who}.png"), C.screen())
+                C.tap(*C.WON_OK)
+                closed += 1
+                results.append(time.strftime("%H:%M:%S"))
+                time.sleep(1.2)
+                end = time.time() + 8
+            time.sleep(0.5)
+        return False
+
+    if C.goto_tab("pen") is None:
+        fail("回不到小屋,畫面被擋住或遊戲沒開")
+    results = []                                    # 關掉幾個競拍結果視窗
+    try:
+        if not open_search():
             fail("沒看到拍賣搜尋頁,或有條件被勾起來")
         C.tap(450, 1180)                            # 尋找
         time.sleep(3)
@@ -151,13 +171,16 @@ def scan(who, hours):
         recs = [dict(r, left_h=round(left(r), 3)) for r in (full or seen.values()) if 0 < left(r) <= hours]
         if not recs:
             fail("期限排序後一筆一小時內的都沒讀到")
-        return dict(records=recs, complete=full is not None, reach_h=max(r["left_h"] for r in recs), sizes=sizes,
+        return dict(records=recs, complete=full is not None, reach_h=max(r["left_h"] for r in recs), sizes=sizes, results=len(results),
                     sec=round(time.time() - t0, 1))
     finally:
-        if opened:
-            C.tap(746, 318)                         # 關閉拍賣
-            time.sleep(1.2)
-        C.goto_tab("pen")
+        C.tap(746, 318)                             # 關閉拍賣
+        time.sleep(1.2)
+        if C.goto_tab("pen") is None:               # 不丟例外:已經看到的結果還是要報
+            img = C.screen()
+            if img is not None:
+                C.imwrite(os.path.join(HERE, "captures", f"auction_stuck_{who}.png"), img)
+            print("STUCK")
 
 
 # ---------- 主程式 ----------
@@ -203,6 +226,8 @@ def run_scan(who, hours):
                        capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=SCAN_LIMIT + 90,
                        env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     out = r.stdout.decode("utf-8", "replace")
+    if "STUCK" in out.splitlines():
+        print(f"⚠ {ACCOUNTS[who]['name']} 看完回不到小屋,下一輪巡場會被擋住(截圖 captures\\auction_stuck_{who}.png)")
     line = next((x for x in out.splitlines() if x.startswith("RESULT ")), None)
     if r.returncode == 0 and line:
         return json.loads(line[7:]), None
@@ -329,6 +354,7 @@ def main():
             return
         got[who] = res
         print(f"{acc['name']}:{len(res['records'])} 筆({res['sec']} 秒,每次讀到最大一塊 {res['sizes']})"
+              + (f";先關掉 {res['results']} 個競拍結果視窗" if res.get("results") else "")
               + ("" if res["complete"] else f";沒抓到完整列表,可能有漏(讀到剩 {res['reach_h'] * 60:.0f} 分鐘)"))
 
     threads = [threading.Thread(target=watch, args=(w,)) for w in todo]

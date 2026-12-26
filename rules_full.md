@@ -16,7 +16,7 @@ Placeholders come from your account's full file (blue_full.md / money_full.md): 
 - Coordinates / how-tos: the account's ui file (`farm_ui.json` / `money_ui.json`) — look up one key (e.g. Select-String), add new ones. Observations go to the end of the history file (append only).
 
 ## Pop-ups
-Close with X/OK/不好, never back. clean.py / routine.py close single-OK notices (升級到等級N…) on the pen tab by themselves (templates\btn_ok.png). An 「要看影片獲得養成提示嗎?」 you didn't open → 不好. Any pig info panel left open → close it.
+Close with X/OK/不好, never back. clean.py / routine.py close single-OK notices (升級到等級N…) on the pen tab by themselves (templates\btn_ok.png). 拍賣「競拍成功」 (the user bids with this account; the window shows up when auction_weight.py opens the auction, hourly :45; X and the tabs don't react) → OK, closed by itself since 2026-12-26; the pig enters the pen on its own. An 「要看影片獲得養成提示嗎?」 you didn't open → 不好. Any pig info panel left open → close it.
 
 ## Reading the pen from memory
 `{mem}` (read-only) prints per pig: screen position, 圖檔, 「已長成 pNoNNN」/「小豬(圖7xx)」, farm no, sex, arrival, nType, bType (the species it will become), last fed / minutes since, times eaten, and a 「→」 line from `pig_about.json`: name, ★, liked foods, 最少餵食次數 with counted meals, 餵食間距 【可餵】/【還不能餵,再N分】, 成豬時間 + expected grown time, codex slot, 【可出貨】/【未長成】, 疫苗✓/✗, 【病豬】 (901). 疫苗? = same sprite, can't tell → panel. 「status=N 沒見過」 → open that pig's panel once, append what it shows to the history file. This is THE source for species, hunger, feed count, growth, vaccine and sickness.

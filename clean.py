@@ -138,6 +138,10 @@ TPL_X = None               # templates\btn_x.png:全螢幕公告頁右上角的 
 TPL_OK = None              # 只有一個「OK」的通知視窗(升級到等級N、可以拍賣了…);2026-12-09 它擋住餵食和清便便
 
 
+TPL_WON = None              # 打開拍賣時跳出的「競拍成功的小豬正在等待進貨」紅字;按 OK 只是關掉,豬會自己進小屋
+WON_OK = (450, 1209)        # 那個視窗的 OK
+
+
 TPL_UPD = None              # 「有 N MB 的更新數據 / 你要下載嗎?」兩行字(不含數字)+「好」按鈕
 
 
@@ -160,7 +164,7 @@ def popup(img):
     """回傳 ("update", x, y) = 遊戲資料更新的對話框(座標是「好」);("no", x, y) = 有「不好」按鈕的對話框;("panel", x, y) = 豬資料面板開著;
     ("ok", x, y) = 只有 OK 的通知視窗;None = 都沒有。
     豬資料面板開著時小屋背景不會變暗,on_pen 認不出來,所以要另外找。"""
-    global TPL_OK, TPL_X
+    global TPL_OK, TPL_X, TPL_WON
     if TPL_OK is None:
         TPL_OK = imread(os.path.join(TPL, "btn_ok.png"))
     if TPL_X is None:
@@ -171,6 +175,12 @@ def popup(img):
     _, v, _, loc = cv2.minMaxLoc(cv2.matchTemplate(img[oy:oy + 130, ox:900], TPL_X, cv2.TM_CCOEFF_NORMED))
     if v >= 0.9:
         return "x", ox + loc[0] + TPL_X.shape[1] // 2, oy + loc[1] + TPL_X.shape[0] // 2
+    # 2026-12-26:拍賣得標的通知蓋住整個畫面(X 和分頁都點不到),停在養殖中心分頁 → 下面的 OK 規則不會點,兩台巡場都卡住。
+    # 養殖中心的其他 OK(狩獵結果等)還是不碰,所以只認這行紅字。
+    if TPL_WON is None:
+        TPL_WON = imread(os.path.join(TPL, "auction_won.png"))
+    if cv2.minMaxLoc(cv2.matchTemplate(img[1090:1160, 210:690], TPL_WON, cv2.TM_CCOEFF_NORMED))[1] >= 0.9:
+        return ("ok", *WON_OK)
     for kind, tpl in (("no", TPL_NO), ("panel", TPL_PANEL), ("ok", TPL_OK)):
         if tpl is None:
             continue
