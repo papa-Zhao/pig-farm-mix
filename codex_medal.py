@@ -10,7 +10,8 @@
 判讀:
   小章 = 詳細視窗左上角的紅色 S 獎章(templates\\medal_s.png)。「最高體重 ≤ 小章上限」的豬都有,2026-12-26 兩帳號 231 隻全部相符。
   大章 = 最高體重 ≥ 大章下限(網站 XT 表)。兩個帳號都還沒有,不知道長什麼樣子 → 第一次出現時存 captures\\medal_new_*.png 並印「需要AI」。
-  右上角的金色獎章是「系統圖全部完成」,不是重量獎章。
+  右上角的金色獎章(豬鼻子)是「系統圖全部完成」,不是重量獎章。獎章只在點開的視窗上,列表頁的格子沒有標記(2026-12-26 看過)。
+  使用者 2026-12-26 說遊戲的標記是 L 和 S → 大章應該是寫 L 的章;視窗上框(含右上角)出現 S、金色以外的章就會提醒。
   活動豬(Event 圖鑑)用詳細視窗的豬名(文字辨識)對是哪一隻;參考站沒有活動豬的門檻,所以大章只能靠「不認得的獎章」提醒。
 結束代碼:0 = 讀完;1 = lock 存在;2 = 不在豬豬小屋;3 = 有格子讀不到;4 = 時間到還有剩。
 """
@@ -21,7 +22,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(HERE, "templates")
 STALE_DAYS = 7
-BAND, S_BOX = (345, 375, 95, 630), (345, 430, 172, 268)      # y0,y1,x0,x1:視窗上框(章會蓋到的地方)、S 獎章
+BAND, S_BOX, GOLD_BOX = (345, 375, 95, 745), (345, 430, 172, 268), (345, 430, 632, 730)      # y0,y1,x0,x1:視窗上框(章會蓋到的地方)、S 獎章、金色獎章
 WEIGHT = (1130, 1180, 562, 772)
 
 
@@ -77,6 +78,7 @@ def read_weight(img, digits):
 class Reader:
     def __init__(self):
         self.s, self.blank = imread(os.path.join(TPL, "medal_s.png")).astype(int), imread(os.path.join(TPL, "medal_blank.png")).astype(int)
+        self.gold = imread(os.path.join(TPL, "medal_gold.png")).astype(int)
         d = cv2.imdecode(np.fromfile(os.path.join(TPL, "medal_digits.png"), np.uint8), cv2.IMREAD_GRAYSCALE)
         self.digits = [d[:, i * 16:i * 16 + 16].astype(int) for i in range(10)]
         self.limit = thresholds()
@@ -85,8 +87,9 @@ class Reader:
         """→ (紀錄, 有沒有看到不認得的章)"""
         small = np.abs(cut(img, S_BOX) - self.s).mean() < 8
         diff = np.abs(cut(img, BAND) - self.blank).max(axis=2) > 60
-        if small:
-            diff[:, S_BOX[2] - BAND[2]:S_BOX[3] - BAND[2]] = False
+        for box, known in ((S_BOX, small), (GOLD_BOX, np.abs(cut(img, GOLD_BOX) - self.gold).mean() < 8)):
+            if known:
+                diff[:, box[2] - BAND[2]:box[3] - BAND[2]] = False
         w, big = read_weight(img, self.digits), self.limit.get(no, (0, 0))[1]
         return {"s": int(small), "l": int(bool(w and big and w >= big)), "max": w}, bool(diff.sum() > 150)
 
