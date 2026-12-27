@@ -29,6 +29,7 @@ PAIR_SHOT = os.path.join(HERE, "captures", "breed_pair.png")      # 放開公豬
 DONE_SHOT = os.path.join(HERE, "captures", "breed_done.png")      # 按「好」之後的畫面
 MATE_Y = 740                # sprite y 小於這個 = 在上面那一排配種中
 RENT_SHOT = os.path.join(HERE, "captures", "breed_rent.png")      # 接受租借取消不掉時的畫面
+LIST_LIT = 172              # 雄豬管理標題板的亮度:在最上層 207、被資料視窗蓋住 138
 BORN_SHOT = os.path.join(HERE, "captures", "breed_born.png")      # 小豬誕生 / 等待進貨清單
 ASK_YES = (629, 1147)       # 配種視窗的「好」(右上 X 在 808,369);2026-12-22 實測
 GRABS = [(15, 20), (0, 30), (35, 25), (0, 55), (-20, 25)]         # 抓豬的位置,一次沒抓到就換下一個
@@ -459,13 +460,15 @@ class Plaza:
 
     def no_rent(self, no):
         """「雄豬管理」把這頭公豬的「接受外部租借」取消(不然可能先被別的玩家租走,租過就不能配)。
-        2026-12-23:02:51 沒取消成(當時沒存截圖;多半是臨時跳出的通知吃掉第一下)→ 每一步先認出畫面才按,最多重來 3 次。"""
+        2026-12-23:02:51 沒取消成(當時沒存截圖;多半是臨時跳出的通知吃掉第一下)→ 每一步先認出畫面才按,最多重來 3 次。
+        2026-12-27:清單第一列是使用者「已經配種」的牛仔豬,點開的是沒有打勾格的資料視窗 → 關掉、試下一列(以前直接放棄,no326 卡 10 次)。"""
         C = self.C
         rent = lambda: (self.rows().get(no) or {}).get("isRental")
         ticked = lambda b: int(((b[:, :, 2] > 180) & (b[:, :, 1] < 90)).sum()) > 60
         box = lambda img: img[830:885, 225:280].astype(int)
         listed = lambda img: on_screen(C, img, "boar_list.png", (280, 310, 620, 430))
         opened = lambda img: on_screen(C, img, "boar_rent.png", (330, 790, 590, 920))
+        front = lambda img: listed(img) and img[330:400, 100:300].mean() > LIST_LIT      # 清單在最上層(上面蓋著資料視窗時標題會變暗,listed 還是認得)
         for t in range(3):
             if rent() != "1":
                 break
@@ -475,13 +478,16 @@ class Plaza:
             time.sleep(1.6)
             for i in range(4):
                 img, y = C.screen(), 660 + 141 * i
-                if not listed(img) or img[y + 40, 500, 0] > 120:      # 清單沒開 / 沒有這一列(有豬的列是金黃色)
+                if not front(img) or img[y + 40, 500, 0] > 120:      # 清單沒開 / 沒有這一列(有豬的列是金黃色)
                     break
                 C.tap(450, y)
                 time.sleep(1.6)
                 img = C.screen()
                 if not opened(img):
-                    break
+                    if not front(img):            # 已經配種的:點視窗外面關掉
+                        C.tap(*C.TAB_XY["plaza"])
+                        time.sleep(1.6)
+                    continue
                 tick = ticked(box(img))
                 self.rent_ok(tick)
                 if not tick:
@@ -499,9 +505,12 @@ class Plaza:
             img = C.screen()
             if rent() == "1":
                 C.imwrite(RENT_SHOT, img)
-            if listed(img):
+            for _ in range(3):                    # 上面還蓋著資料視窗時,第一下只關得掉那一層;清單沒關的話 goto_tab 看不出來
+                if not listed(img):
+                    break
                 C.tap(745, 365)                   # 雄豬管理的 X
                 time.sleep(1.2)
+                img = C.screen()
             C.goto_tab("plaza")
         return rent() == "0"
 
