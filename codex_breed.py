@@ -165,6 +165,22 @@ def report_lines():
     return [f"  借公豬自動配種:已配 {st['pairs']} 組、生了 {st['born']} 頭、租金共 {st['spent']:,} pt" + (f";懷孕中 {'、'.join(preg)}" if preg else "")]
 
 
+def by_patrol(no, row, log):
+    """這頭是巡場放進廣場的嗎:plaza_state 的 log 有牠,而且遊戲的進廣場時間(UTC)跟紀錄差不到 15 分(使用者拿走再放回來的就對不上)。"""
+    try:
+        t = datetime.datetime.strptime(row["placeIn"], "%Y-%m-%d %H:%M:%S") + datetime.timedelta(hours=8)
+    except (KeyError, TypeError, ValueError):
+        return False
+    return any(re.search(rf" no{no}$", x) and abs((datetime.datetime.strptime(x[:16], "%Y-%m-%d %H:%M") - t).total_seconds()) <= 900
+               for x in log)
+
+
+def spent_boars(rows, mine, log):
+    """巡場放的公豬,已經配過(不管誰配的)、腳本又沒在管 → 要出貨的 no(2026-12-27 使用者同意)。使用者自己放的不算。"""
+    return [n for n, r in sorted(rows.items()) if n not in mine and r.get("place") == "2" and r.get("isAlive") in ("1", None)
+            and r.get("sex") == "0" and breed.used(r) and r.get("isPair") != "1" and by_patrol(n, r, log)]
+
+
 def others(rows, mine, got, names):
     """廣場裡腳本沒在管的豬,每頭一行:誰放的、為什麼還在(2026-12-24 使用者:北鼻豬留在廣場,報告沒寫原因)。"""
     log, out = jl("plaza_state_money.json" if MONEY else "plaza_state.json", {}).get("log", []), []
@@ -359,6 +375,26 @@ def tend(RT):
             for k in ("born", "ship", "pair"):
                 st["fail"].pop(f"{k}{p['no']}", None)
             st["log"].append(f"{breed.stamp()} {do} {tag}:{why}")
+            save(st)
+
+    # 1.5 巡場放的公豬已經被配過(別的玩家租走、使用者拿去配)→ 出貨
+    if not MONEY:
+        mine = {p["no"] for p in breed.load()["pigs"] + st["pigs"]}
+        for no in spent_boars(rows, mine, jl("plaza_state.json", {}).get("log", [])):
+            if time.time() - t0 > BUDGET:
+                break
+            b = int(rows[no]["bType"])
+            a = ab.get(b, {})
+            p = dict(no=no, name=names.get(b, f"#{b}"), bType=b, sex="♂", rare=int(a.get("rare") or 5))
+            v = pz.ship(p)
+            if v is None:
+                failed(f"ship{no}", f"{p['name']} no{no} ♂ 已經配過,要從廣場出貨")
+                C.goto_tab("plaza")
+                continue
+            rows.pop(no)
+            st["fail"].pop(f"ship{no}", None)
+            out.append(f"廣場出貨 {p['name']} no{no} (♂)" + (f" +{v}pt" if v else ""))
+            say(f"{p['name']} no{no} ♂ 是巡場放的、已經配過 → 出貨")
             save(st)
 
     # 2 配新的
