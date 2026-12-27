@@ -11,7 +11,7 @@ r"""讓公母自動配種,多生雜種豬(2026-12-22 使用者要求,取代當�
     放進去後廣場至少留 FREE 格(雜種豬、已有對象在等的 ♂ 可以多用一格)。兩種都收集到 → 自動停,全部照常出貨
 hourly.py 每輪收尾(BLUE、有豬在等才跑)呼叫 `breed.py --in-lock`:
     公豬取消「接受外部租借」→ 有得配就配 → 配完的爸媽從廣場出貨 → 等 WAIT_H 小時沒對象、廣場快滿的一般豬也出貨
-只動這支程式自己放進廣場的豬(breed_state.json 的 pigs),使用者放的一律不碰。
+只動 breed_state.json 的 pigs。使用者放的、配不出新圖鑑的豬由 codex_breed.takeover 加進來(2026-12-27 使用者:不管我做什麼都要接著處理)。
 記憶體(要在廣場分頁才有):place=2 在廣場、isRental=1 接受租借。畫面 x = 記憶體 x + 圖層位移。
 配對中不會改 isPair(2026-12-22 21:50 實測還是 0),要看位置:兩頭會站到上面那一排(y 約 635),平常的豬 y 800 以上。
     python breed.py            # 印狀態(不碰遊戲)
@@ -103,7 +103,7 @@ def good(a, b):
 
 
 def waiting(st, sex=None, mix=None):
-    return [p for p in st["pigs"] if not p.get("paired") and (sex is None or p["sex"] == sex)
+    return [p for p in st["pigs"] if not p.get("paired") and not p.get("sell") and (sex is None or p["sex"] == sex)
             and (mix is None or is_mix(p["bType"]) == mix)]
 
 
@@ -224,13 +224,15 @@ def decide(pig, row, count, st, now=None, pen=()):
         return "ship", "生完了"
     if not active(st):
         return "ship", "雜種豬能配出的(精英、婚禮、社畜、新娘豬)都收集到了(或已關閉),不用再配"
-    if is_mix(pig["bType"]):
+    if is_mix(pig["bType"]) and not pig.get("sell"):
         return "wait", wait_text(pig, pen, now, st)
     h = minutes(pig["since"], now) / 60
     if count and count[0] >= count[1]:
         return "ship", f"廣場滿了({count[0]}/{count[1]}),先讓出一格"
     if h >= WAIT_H:
         return "ship", f"等了 {WAIT_H} 小時沒有對象"
+    if pig.get("sell"):                           # 活動豬、隱藏中間豬:腳本不會配,留一天給使用者
+        return "wait", f"腳本不會配這種豬,放滿 {WAIT_H} 小時就出貨"
     return "wait", wait_text(pig, pen, now, st)
 
 

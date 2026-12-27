@@ -173,6 +173,44 @@ def spent(rows, mine, own):
             and breed.used(r) and r.get("isPair") != "1" and n in own]
 
 
+def takeover(rows, cst, bst, own, got, names, ab, idle_too=True):
+    """廣場裡自己的豬、沒有腳本在管的 → 接手(2026-12-27 使用者:不管我做什麼事情都要接著處理,不要一直卡在那邊)。
+    在配種區(使用者配的)→ 記進 cst(本檔):公豬配完出貨;母豬每輪去接小豬,接完出貨。
+    還沒配、也配不出新圖鑑的 → 記進 bst(breed.py):配雜種豬,等 24 小時沒對象就出貨。
+    ♀ 有路線但借不到公豬(要使用者自己配)→ 進廣場滿 24 小時才接手。會改 cst、bst,回傳要印的行。"""
+    out, mine = [], {p["no"] for p in cst["pigs"] + bst["pigs"]}
+    for n, r in sorted(rows.items()):
+        if n in mine or n not in own or r.get("place") != "2" or r.get("isAlive") not in ("1", None) or r.get("sex") not in ("0", "1"):
+            continue
+        b, sex = int(r["bType"]), "♂" if r["sex"] == "0" else "♀"
+        pig = dict(no=n, name=names.get(b, f"#{b}"), bType=b, sex=sex, rare=int(ab.get(b, {}).get("rare") or 5))
+        if r.get("isPair") == "1":                # pill_for:使用者配的不餵生產藥(不花點數)
+            now = breed.stamp()
+            cst["pigs"].append(dict(pig, paired=now, pill_for=now, user=True, goal="使用者配的", res=[], p=0))
+            out.append(f"接手 {pig['name']} no{n} {sex}(使用者配的)," + ("生了就接小豬、出貨" if sex == "♀" else "配完就出貨"))
+            continue
+        if not idle_too or not got or bst["mode"] != "on" or breed.used(r):      # 配過的由 spent() 出貨
+            continue
+        if b not in B.ANY_MIX and (B.male_goals(b, got) or sex == "♀" and plan(b, got)):
+            continue                              # 腳本會拿牠配新圖鑑
+        if b not in B.ANY_MIX and sex == "♀" and B.routes_for(b, got) and in_plaza_h(r) < breed.WAIT_H:
+            continue                              # 只有使用者自己能配的路線:先留一天
+        sell = not 1 <= b < 800
+        bst["pigs"].append(dict(pig, since=breed.stamp(), user=True, **({"sell": True} if sell else {})))
+        bst["log"].append(f"{breed.stamp()} 接手 {pig['name']} no{n} {sex}(沒人配)")
+        out.append(f"接手 {pig['name']} no{n} {sex}(在廣場沒人配)," + ("腳本不會配" if sell else "幫牠配雜種豬") + f",{breed.WAIT_H} 小時內沒配成就出貨")
+    return out
+
+
+def in_plaza_h(r):
+    """進廣場幾小時了(placeIn 是 UTC);讀不到 → 0。"""
+    try:
+        t = datetime.datetime.strptime(r["placeIn"], "%Y-%m-%d %H:%M:%S") + datetime.timedelta(hours=8)
+        return (datetime.datetime.now() - t).total_seconds() / 3600
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
 def others(rows, mine, got, names):
     """廣場裡腳本沒在管的豬,每頭一行:誰放的、為什麼還在(2026-12-24 使用者:北鼻豬留在廣場,報告沒寫原因)。"""
     log, out = jl("plaza_state_money.json" if MONEY else "plaza_state.json", {}).get("log", []), []
@@ -337,10 +375,21 @@ def tend(RT):
 
     medicine()
 
-    # 1 接生、出貨(只管自己配的)
+    # 0 使用者配的、放了沒配的 → 接手
+    own_nos = set()
+    if not MONEY:
+        import codex_watch
+        own_nos = codex_watch.own_pigs()
+        adopt = lambda idle: takeover(rows, st, bst, own_nos, got, names, ab, idle)
+        bst = breed.load()
+        for x in adopt(False):
+            say(x)
+        save(st)
+
+    # 1 接生、出貨(自己配的 + 接手的)
     for p in list(st["pigs"]):
         row, tag = rows.get(p["no"]), f"{p['name']} no{p['no']} {p['sex']}"
-        if p["sex"] == "♀" and row and row.get("isPair") == "1" and breed.minutes(p["paired"]) > breed.early_min(p):
+        if p["sex"] == "♀" and row and row.get("isPair") == "1" and (p.get("user") or breed.minutes(p["paired"]) > breed.early_min(p)):      # 使用者幾點配的不知道 → 每輪都去看
             r = pz.deliver(p["no"])
             if r == "ok":
                 p["born"] = True
@@ -375,7 +424,7 @@ def tend(RT):
     if not MONEY:
         import codex_watch
         mine = {p["no"] for p in breed.load()["pigs"] + st["pigs"]}
-        for no in spent(rows, mine, codex_watch.own_pigs()):
+        for no in spent(rows, mine, own_nos):
             if time.time() - t0 > BUDGET:
                 break
             b = int(rows[no]["bType"])
@@ -445,9 +494,15 @@ def tend(RT):
         rows = pz.look()
         pending = carrying(st["pigs"], rows, got)
     medicine()
+    if not MONEY:                                  # 配完新圖鑑才看剩下誰沒人配;下一輪 breed.py 開始幫牠配
+        bst = breed.load()
+        new = adopt(True)
+        for x in new:
+            say(x)
+        if new:
+            breed.save(bst)
     save(st)
     if not MONEY:
-        import codex_watch
         codex_watch.save_plaza(rows)               # 2026-12-25:排序要知道廣場裡有哪些豬(不重複抓)
     out += others(rows, {p["no"] for p in breed.load()["pigs"] + st["pigs"]}, got, names)
     return out
@@ -464,7 +519,7 @@ def decide(p, row):
     m = breed.minutes(p["paired"])
     if p["sex"] == "♂":
         return ("ship", "配完了") if m >= breed.MALE_MIN and row.get("isPair") != "1" else ("wait", "配種中")
-    if (m <= breed.birth_min(p) and not p.get("born")) or row.get("isPair") == "1":
+    if (m <= breed.birth_min(p) and not p.get("born") and not (p.get("user") and breed.used(row))) or row.get("isPair") == "1":
         return "wait", "懷孕中或小豬還沒接"
     return "ship", "生完了"
 
