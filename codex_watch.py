@@ -64,10 +64,15 @@ def plaza_species(account="blue"):
     """廣場裡 BLUE 自己的豬有哪些品種(借來的公豬不算)。讀不到、太舊 → 空集合。"""
     if account != "blue":
         return set()
-    now = _plaza(STALE_H * 60) or {}
+    now, mine = _plaza(STALE_H * 60) or {}, own_pigs()
+    return {b for n, b in now.items() if n in mine}
+
+
+def own_pigs():
+    """BLUE 自己的豬的 no(小屋養過的 + 巡場放進廣場的)。借來的公豬不在裡面。"""
     mine = {int(p["no"]) for p in _load("farm_state.json", {}).get("pigs", []) if str(p.get("no") or "").isdigit()}
     mine |= {int(m.group(1)) for x in _load("plaza_state.json", {}).get("log", []) if (m := re.search(r" no(\d+)$", x))}
-    return {b for n, b in now.items() if n in mine}
+    return mine
 
 
 def check(pen, got=None):

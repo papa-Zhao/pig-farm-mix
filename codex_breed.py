@@ -165,20 +165,11 @@ def report_lines():
     return [f"  借公豬自動配種:已配 {st['pairs']} 組、生了 {st['born']} 頭、租金共 {st['spent']:,} pt" + (f";懷孕中 {'、'.join(preg)}" if preg else "")]
 
 
-def by_patrol(no, row, log):
-    """這頭是巡場放進廣場的嗎:plaza_state 的 log 有牠,而且遊戲的進廣場時間(UTC)跟紀錄差不到 15 分(使用者拿走再放回來的就對不上)。"""
-    try:
-        t = datetime.datetime.strptime(row["placeIn"], "%Y-%m-%d %H:%M:%S") + datetime.timedelta(hours=8)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return any(re.search(rf" no{no}$", x) and abs((datetime.datetime.strptime(x[:16], "%Y-%m-%d %H:%M") - t).total_seconds()) <= 900
-               for x in log)
-
-
-def spent_boars(rows, mine, log):
-    """巡場放的公豬,已經配過(不管誰配的)、腳本又沒在管 → 要出貨的 no(2026-12-27 使用者同意)。使用者自己放的不算。"""
+def spent_boars(rows, mine, own):
+    """廣場裡自己的公豬(own),已經配過、腳本又沒在管 → 要出貨的 no。
+    2026-12-27 使用者要求:不管誰放的、誰配的都賣。借來的公豬不在 own 裡,不能賣(會自己離開)。"""
     return [n for n, r in sorted(rows.items()) if n not in mine and r.get("place") == "2" and r.get("isAlive") in ("1", None)
-            and r.get("sex") == "0" and breed.used(r) and r.get("isPair") != "1" and by_patrol(n, r, log)]
+            and r.get("sex") == "0" and breed.used(r) and r.get("isPair") != "1" and n in own]
 
 
 def others(rows, mine, got, names):
@@ -193,7 +184,7 @@ def others(rows, mine, got, names):
             t = f"({datetime.datetime.strptime(r['placeIn'], '%Y-%m-%d %H:%M:%S') + datetime.timedelta(hours=8):%m-%d %H:%M} 進廣場)"
         except (KeyError, TypeError, ValueError):
             pass
-        why = ["巡場放的" if any(re.search(rf" no{n}$", x) for x in log) else "不是巡場放的(紀錄裡沒有),腳本不會賣牠"]
+        why = ["巡場放的" if any(re.search(rf" no{n}$", x) for x in log) else "不是巡場放的(紀錄裡沒有)" + (",配過後會自動出貨" if sex == "♂" and not MONEY else ",腳本不會賣牠")]
         if r.get("isPair") == "1":
             why.append("配種中")
         elif breed.used(r):
@@ -377,10 +368,11 @@ def tend(RT):
             st["log"].append(f"{breed.stamp()} {do} {tag}:{why}")
             save(st)
 
-    # 1.5 巡場放的公豬已經被配過(別的玩家租走、使用者拿去配)→ 出貨
+    # 1.5 廣場裡自己的公豬已經配過(別的玩家租走、使用者拿去配)→ 出貨
     if not MONEY:
+        import codex_watch
         mine = {p["no"] for p in breed.load()["pigs"] + st["pigs"]}
-        for no in spent_boars(rows, mine, jl("plaza_state.json", {}).get("log", [])):
+        for no in spent_boars(rows, mine, codex_watch.own_pigs()):
             if time.time() - t0 > BUDGET:
                 break
             b = int(rows[no]["bType"])
@@ -394,7 +386,7 @@ def tend(RT):
             rows.pop(no)
             st["fail"].pop(f"ship{no}", None)
             out.append(f"廣場出貨 {p['name']} no{no} (♂)" + (f" +{v}pt" if v else ""))
-            say(f"{p['name']} no{no} ♂ 是巡場放的、已經配過 → 出貨")
+            say(f"{p['name']} no{no} ♂ 已經配過 → 出貨")
             save(st)
 
     # 2 配新的
