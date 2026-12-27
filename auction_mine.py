@@ -7,7 +7,7 @@ r"""使用者自己的帳號在拍賣場「出品中」的小豬是什麼品種(
     選項: --within 3        最近幾小時內上架的。畫面寫「剩餘 20 小時」就要用 5 以上;最多 23
           --account money|blue   只用這台看(預設兩台都看)
           --wait 30         在巡場就等,最多等幾分鐘
-  --pigs 每段的寫法:體重(必填)、★星數、顏色(白 灰 肉 米 粉)、食物(不挑食 / 有點挑食 / 挑食),用空白或逗號隔開,順序不拘。
+  --pigs 每段的寫法:體重(必填)、星數(★5 或 5星)、顏色(白 灰 肉 米 粉)、食物(不挑食 / 有點挑食 / 挑食),用空白或逗號隔開,順序不拘。
   python = %LOCALAPPDATA%\Programs\Python312\python.exe
 運作:
   使用者的帳號在手機上,這台電腦讀不到;所以用兩個 AI 帳號打開拍賣列表,從記憶體讀出品者和品種(auction_weight.py 的掃描)。
@@ -134,7 +134,7 @@ def main():
 
     got = look([a.account] if a.account else list(W.ACCOUNTS), min(a.within, 23), a.wait)
     if not got:
-        print("兩台都沒看成,這次不知道品種(不是查不到,晚點再跑一次)")
+        print("這次沒看成,不知道品種(不是查不到,晚點再跑一次)")
         return 1
 
     from auction_species import WEIGHT_OFFSET

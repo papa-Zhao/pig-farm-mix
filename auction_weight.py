@@ -53,6 +53,11 @@ def left(r):
     return (end - dt.datetime.now(dt.timezone.utc)).total_seconds() / 3600
 
 
+def key(r):
+    """一筆拍賣的唯一代號。編號 no 是每個賣家自己數的,不同賣家會重複(2026-12-27 以前只用 no,合併時會少豬、可能漏報)。"""
+    return f"{r['owner']}-{r['no']}"
+
+
 def whole(blk, newest=False):
     """是不是一塊沒缺頭缺尾、照期限由近到遠排的列表(伺服器一頁 30 筆)。newest:由遠到近(剛上架的在前)。"""
     ends = [r["limit"] for r in blk]
@@ -156,7 +161,7 @@ def scan(who, hours, newest=False):
                 fail("點「期限」後沒有變成快結束的在前")
         time.sleep(0.5)
         p = pid()
-        seen, sizes, full, top = {}, [], None, ""     # seen:(出品者, no) → 紀錄(沒抓到完整一塊時的備用;no 是每個賣家自己數的,會重複);sizes:每次讀到最大的一塊幾筆
+        seen, sizes, full, top = {}, [], None, ""     # seen:key(r) → 紀錄(沒抓到完整一塊時的備用);sizes:每次讀到最大的一塊幾筆
         while full is None and time.time() - t0 < SCAN_LIMIT:
             blocks = read_blocks(p, A.REC_RE)
             sizes.append(max(map(len, blocks), default=0))
@@ -170,9 +175,9 @@ def scan(who, hours, newest=False):
                     full = blk
                     break
                 for r in blk:
-                    old = seen.get((r["owner"], r["no"]))
+                    old = seen.get(key(r))
                     if old is None or (r["bidcount"], r["price"]) > (old["bidcount"], old["price"]):
-                        seen[r["owner"], r["no"]] = r
+                        seen[key(r)] = r
             if full is None:
                 C.adb("shell", "input", "swipe", "450", "1100", "450", "500", "300")
                 time.sleep(0.5)
@@ -274,7 +279,7 @@ def pick(records, low, high):
             continue
         end = dt.datetime.strptime(r["limit"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc).astimezone()
         name, color, graze = nm.get(r["bType"], (f"沒資料的品種 #{r['bType']}", "", False))
-        rows.append(dict(no=r["no"], size="小" if kg < low else "大", kg=kg, name=name, pNo=r["bType"], rare=r["rare"], color=color,
+        rows.append(dict(key=key(r), size="小" if kg < low else "大", kg=kg, name=name, pNo=r["bType"], rare=r["rare"], color=color,
                          own=r["bType"] not in mine.get("miss", []), sex="♂" if r["sex"] == "0" else "♀", food=FOOD.get(r["food"], r["food"]), graze=graze,
                          price=r["price"], bids=r["bidcount"], seller=r["oname"], end=end.strftime("%H:%M"), end_ts=end.timestamp()))
     return sorted(rows, key=lambda x: x["end_ts"])
@@ -386,24 +391,24 @@ def main():
 
     merged = {}
     for r in (r for res in got.values() for r in res["records"]):
-        o = merged.get(r["no"])
+        o = merged.get(key(r))
         if o is None or (r["bidcount"], r["price"]) > (o["bidcount"], o["price"]):
-            merged[r["no"]] = r
+            merged[key(r)] = r
     rows = pick(merged.values(), a.low, a.high)
     missed = [ACCOUNTS[w]["name"] for w in todo if w not in got or not got[w]["complete"]]
     told = {k: v for k, v in old.get("told", {}).items() if v > time.time()}       # 報過、還沒結束的
-    new = [x for x in rows if x["no"] not in told and x["own"]]
+    new = [x for x in rows if x["key"] not in told and x["own"]]
     hidden = sum(not x["own"] for x in rows)
     print(f"合併 {len(merged)} 筆,符合 {len(rows)} 隻" + (f",新的 {len(new)} 隻" if a.notify else "")
           + (f",{hidden} 隻是使用者沒登錄的" if hidden else ""))
     for x in rows:
-        print("  " + x["size"] + " " + text(x) + ("(報過)" if a.notify and x["no"] in told else ""))
+        print("  " + x["size"] + " " + text(x) + ("(報過)" if a.notify and x["key"] in told else ""))
     if a.notify:
         if new:
             import notify
             notify.send(*report(new, a, missed, hidden))
             print("已送通知")
-        told.update({x["no"]: x["end_ts"] for x in new})
+        told.update({x["key"]: x["end_ts"] for x in new})
         json.dump(dict(time=time.strftime("%Y-%m-%d %H:%M"), seen=len(merged), missed=missed, fails=0, rows=rows, told=told),
                   open(OUT, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return 0
