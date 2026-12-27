@@ -148,7 +148,7 @@ def main():
 
     def line(r):
         sp = sps.get(r["bType"])
-        return (f"{r['kg']:.1f}kg ★{r['rare']} {'♂' if r['sex'] == '0' else '♀'} {r['price']}pt({r['bidcount']} 標) → "
+        return (f"{r['kg']:.1f}kg ★{r['rare']} {'♂' if r['sex'] == '0' else '♀'} {r['price']}pt({r['bidcount']} 標) {W.ends_at(r):%m/%d %H:%M:%S} 截止 → "
                 + (f"{sp['name']}(#{r['bType']})" if sp else f"沒資料的品種 #{r['bType']}"))
 
     print()

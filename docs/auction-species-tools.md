@@ -66,7 +66,7 @@ $env:PYTHONIOENCODING='utf-8'; & "$env:LOCALAPPDATA\Programs\Python312\python.ex
 | `--name 字` | 品種名或出品者(賣家)名包含此字 |
 | `--sort price/weight/rare/time/pig` | 排序 |
 
-輸出欄位:賣家、豬名、品種、星數、性別、體重、價格、挑食、放牧、剩餘時間,最後有品種統計。
+輸出欄位:賣家、豬名、品種、星數、性別、體重、價格、截止時間(台灣時間,寫到秒)、剩餘時間、挑食、放牧,最後有品種統計。
 
 ### 3. 查使用者自己出品的豬(2026-12-27)
 
@@ -97,7 +97,7 @@ $env:PYTHONIOENCODING='utf-8'; & "$env:LOCALAPPDATA\Programs\Python312\python.ex
 - food:0 不挑食、1 有點挑食、2 挑食
 - sex:0 ♂、1 ♀
 - 顯示體重 = 儲存體重 + 22
-- 時間為 UTC,台灣 +8
+- 時間為 UTC,台灣 +8;精確到秒,顯示截止時間一律寫到秒(`auction_weight.ends_at()`)
 - 放牧不看 flag7,改查 `pig_about.json` 的 `isExer`
 - 列表字串是暫時的,記憶體只留最新載入的一頁,舊頁會被覆蓋,所以 `--scroll` 邊捲邊合併
 

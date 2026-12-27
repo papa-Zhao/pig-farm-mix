@@ -47,10 +47,14 @@ OK_MAX = 10                             # 結果視窗最多連關幾個
 DUE_BTN = (330, 440, 568, 512)          # 列表頁中間的「期限」鈕;樣板是點過之後的「期限↓」
 
 
+def ends_at(r):
+    """這筆拍賣的截止時間(台灣時間)。記憶體裡是 UTC、精確到秒;顯示時一律寫到秒(使用者 2026-12-28 要求)。"""
+    return dt.datetime.strptime(r["limit"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc).astimezone()
+
+
 def left(r):
     """這筆拍賣還剩幾小時。"""
-    end = dt.datetime.strptime(r["limit"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc)
-    return (end - dt.datetime.now(dt.timezone.utc)).total_seconds() / 3600
+    return (ends_at(r) - dt.datetime.now(dt.timezone.utc)).total_seconds() / 3600
 
 
 def key(r):
@@ -277,11 +281,11 @@ def pick(records, low, high):
         kg = round(r["weight"] + WEIGHT_OFFSET, 1)
         if low <= kg <= high:
             continue
-        end = dt.datetime.strptime(r["limit"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc).astimezone()
+        end = ends_at(r)
         name, color, graze = nm.get(r["bType"], (f"沒資料的品種 #{r['bType']}", "", False))
         rows.append(dict(key=key(r), size="小" if kg < low else "大", kg=kg, name=name, pNo=r["bType"], rare=r["rare"], color=color,
                          own=r["bType"] not in mine.get("miss", []), sex="♂" if r["sex"] == "0" else "♀", food=FOOD.get(r["food"], r["food"]), graze=graze,
-                         price=r["price"], bids=r["bidcount"], seller=r["oname"], end=end.strftime("%H:%M"), end_ts=end.timestamp()))
+                         price=r["price"], bids=r["bidcount"], seller=r["oname"], end=end.strftime("%H:%M:%S"), end_ts=end.timestamp()))
     return sorted(rows, key=lambda x: x["end_ts"])
 
 

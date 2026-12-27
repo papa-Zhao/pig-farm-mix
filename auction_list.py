@@ -14,7 +14,7 @@ import argparse, datetime as dt, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from auction_species import memory_records, WEIGHT_OFFSET, FOOD, GRAZE, announce   # import 時已處理 --account 並從 argv 拿掉
-from auction_weight import key as auction_key     # 出品者 ID + 編號;編號 no 不同賣家會重複,不能單獨用
+from auction_weight import ends_at, key as auction_key     # key = 出品者 ID + 編號;編號 no 不同賣家會重複,不能單獨用
 
 
 def main():
@@ -113,13 +113,13 @@ def main():
         used = sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
         return s + " " * max(0, w - used)
 
-    print(pad("品種", 16) + pad("★", 3) + pad("色", 6) + pad("性", 3) + pad("體重", 7) + pad("現價", 7) + pad("標", 3) + pad("剩餘", 8) + pad("食物", 9) + pad("放牧", 7) + "出品者")
+    print(pad("品種", 16) + pad("★", 3) + pad("色", 6) + pad("性", 3) + pad("體重", 7) + pad("現價", 7) + pad("標", 3) + pad("截止", 16) + pad("剩餘", 8) + pad("食物", 9) + pad("放牧", 7) + "出品者")
     for r, name, color in rows:
         sp = about.get(r["bType"])
         graze = "?" if not sp else ("放牧" if str(sp[6]) == "1" else "-")     # 放牧需求取品種資料(pig_about.isExer)
         print(pad(name, 16) + pad(str(r["rare"]), 3) + pad(color, 6) + pad("♂" if r["sex"] == "0" else "♀", 3)
               + pad(f"{r['weight'] + WEIGHT_OFFSET:.1f}", 7) + pad(str(r["price"]), 7) + pad(str(r["bidcount"]), 3)
-              + pad(f"{left(r):.1f}h", 8) + pad(FOOD.get(r["food"], r["food"]), 9) + pad(graze, 7) + r["oname"])
+              + pad(f"{ends_at(r):%m/%d %H:%M:%S}", 16) + pad(f"{left(r):.1f}h", 8) + pad(FOOD.get(r["food"], r["food"]), 9) + pad(graze, 7) + r["oname"])
     if rows:
         from collections import Counter
         c = Counter(n for _, n, _ in rows)
