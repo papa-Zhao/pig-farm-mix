@@ -53,10 +53,10 @@ def left(r):
     return (end - dt.datetime.now(dt.timezone.utc)).total_seconds() / 3600
 
 
-def whole(blk):
-    """是不是一塊沒缺頭缺尾、照期限由近到遠排的列表(伺服器一頁 30 筆)。"""
+def whole(blk, newest=False):
+    """是不是一塊沒缺頭缺尾、照期限由近到遠排的列表(伺服器一頁 30 筆)。newest:由遠到近(剛上架的在前)。"""
     ends = [r["limit"] for r in blk]
-    return len(blk) >= PAGE and len(blk) % PAGE == 0 and ends == sorted(ends)
+    return len(blk) >= PAGE and len(blk) % PAGE == 0 and ends == sorted(ends, reverse=newest)
 
 
 def read_blocks(p, rec_re):
@@ -70,9 +70,9 @@ def read_blocks(p, rec_re):
     for d in parts:
         last = None
         for m in rec_re.finditer(d) if b"&" in d else ():
-            no, price, weight, limit, _, rare, _, food, _, sex, oname, _, _, cnt, btype = (x.decode("utf-8", "replace") for x in m.groups())
+            no, price, weight, limit, owner, rare, _, food, _, sex, oname, _, _, cnt, btype = (x.decode("utf-8", "replace") for x in m.groups())
             r = dict(no=no, price=int(price), weight=float(weight), limit=limit, rare=int(rare), food=food, sex=sex,
-                     oname=oname, bidcount=int(cnt), bType=int(btype))
+                     owner=owner, oname=oname, bidcount=int(cnt), bType=int(btype))
             if last is not None and m.start() - last <= 2:      # 兩筆之間只隔一個 &
                 blocks[-1].append(r)
             else:
@@ -82,7 +82,9 @@ def read_blocks(p, rec_re):
 
 
 # ---------- 看一台(子程序:--scan 帳號;mumu_mem 在 import 時就決定連哪台) ----------
-def scan(who, hours):
+def scan(who, hours, newest=False):
+    """newest=False:剩餘 hours 小時內的(期限由近到遠)。newest=True:最近 hours 小時內上架的(auction_mine.py 用;
+    按「尋找」後的預設順序就是剛上架的在前,2026-12-27 實測,所以不用點排序)。"""
     acc = ACCOUNTS[who]
     os.environ["MUMU_DEV"] = acc["dev"]
     import cv2
@@ -145,33 +147,40 @@ def scan(who, hours):
             fail("沒看到拍賣搜尋頁,或有條件被勾起來")
         C.tap(450, 1180)                            # 尋找
         time.sleep(3)
-        for _ in range(2):
+        for _ in range(0 if newest else 2):
             C.tap(450, 475)                         # 期限↑ → 快結束的在前(按鈕變成 期限↓)
             if wait_for(DUE_BTN, "auction_due_asc.png", 5, 0.97):
                 break
         else:
-            fail("點「期限」後沒有變成快結束的在前")
+            if not newest:
+                fail("點「期限」後沒有變成快結束的在前")
         time.sleep(0.5)
         p = pid()
-        seen, sizes, full = {}, [], None                    # seen:no → 紀錄(沒抓到完整一塊時的備用);sizes:每次讀到最大的一塊幾筆
+        seen, sizes, full, top = {}, [], None, ""     # seen:(出品者, no) → 紀錄(沒抓到完整一塊時的備用;no 是每個賣家自己數的,會重複);sizes:每次讀到最大的一塊幾筆
         while full is None and time.time() - t0 < SCAN_LIMIT:
             blocks = read_blocks(p, A.REC_RE)
             sizes.append(max(map(len, blocks), default=0))
+            if newest:                              # 剛上架的在前:開頭要是這次看到最新的那筆,才不會拿到幾分鐘前搜尋留下的舊列表
+                top = max([top] + [blk[0]["limit"] for blk in blocks if len(blk) >= PAGE])
             for blk in blocks:
-                if whole(blk) and left(blk[-1]) > hours:
+                if newest and whole(blk, True) and blk[0]["limit"] == top and left(blk[-1]) < 24 - hours:
+                    full = blk
+                    break
+                if not newest and whole(blk) and left(blk[-1]) > hours:
                     full = blk
                     break
                 for r in blk:
-                    old = seen.get(r["no"])
+                    old = seen.get((r["owner"], r["no"]))
                     if old is None or (r["bidcount"], r["price"]) > (old["bidcount"], old["price"]):
-                        seen[r["no"]] = r
+                        seen[r["owner"], r["no"]] = r
             if full is None:
                 C.adb("shell", "input", "swipe", "450", "1100", "450", "500", "300")
                 time.sleep(0.5)
-        recs = [dict(r, left_h=round(left(r), 3)) for r in (full or seen.values()) if 0 < left(r) <= hours]
+        lo, hi = (24 - hours, 24.1) if newest else (0, hours)
+        recs = [dict(r, left_h=round(left(r), 3)) for r in (full or seen.values()) if lo < left(r) <= hi]
         if not recs:
-            fail("期限排序後一筆一小時內的都沒讀到")
-        return dict(records=recs, complete=full is not None, reach_h=max(r["left_h"] for r in recs), sizes=sizes, results=len(results),
+            fail(f"最近 {hours:g} 小時上架的一筆都沒讀到" if newest else "期限排序後一筆一小時內的都沒讀到")
+        return dict(records=recs, complete=full is not None, reach_h=(min if newest else max)(r["left_h"] for r in recs), sizes=sizes, results=len(results),
                     sec=round(time.time() - t0, 1))
     finally:
         C.tap(746, 318)                             # 關閉拍賣
@@ -220,9 +229,9 @@ def to_patrol(acc):
     return (acc["patrol"] - t.tm_min - t.tm_sec / 60) % 15
 
 
-def run_scan(who, hours):
+def run_scan(who, hours, newest=False):
     """回傳 (結果 dict, None) 或 (None, 原因)。"""
-    r = subprocess.run([PY, os.path.abspath(__file__), "--scan", who, "--hours", str(hours)], cwd=HERE,
+    r = subprocess.run([PY, os.path.abspath(__file__), "--scan", who, "--hours", str(hours)] + ["--newest"] * newest, cwd=HERE,
                        capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=SCAN_LIMIT + 90,
                        env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     out = r.stdout.decode("utf-8", "replace")
@@ -315,10 +324,11 @@ def main():
     ap.add_argument("--wait", type=float, default=30)
     ap.add_argument("--notify", action="store_true")
     ap.add_argument("--scan", choices=list(ACCOUNTS), help=argparse.SUPPRESS)
+    ap.add_argument("--newest", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
     os.chdir(HERE)
     if a.scan:
-        print("RESULT " + json.dumps(scan(a.scan, a.hours), ensure_ascii=False))
+        print("RESULT " + json.dumps(scan(a.scan, a.hours, a.newest), ensure_ascii=False))
         return 0
     if sys.stdout is None or a.notify:              # 排程用 pythonw 跑,沒有主控台
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
