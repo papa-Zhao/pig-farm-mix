@@ -211,7 +211,7 @@ def decide(pig, row, count, st, now=None, pen=()):
     if row.get("place") in ("0", "1"):
         return "drop", "使用者移回小屋了"
     if (row.get("isPair") == "1" or used(row)) and not pig.get("paired"):
-        return "drop", "已經被配過了(使用者配的,或被別的玩家租走)"      # ♂ 由 codex_breed.spent_boars 出貨
+        return "drop", "已經被配過了(使用者配的,或被別的玩家租走)"      # 之後由 codex_breed.spent 出貨
     if pig.get("paired"):
         m = minutes(pig["paired"], now)
         if pig["sex"] == "♂":

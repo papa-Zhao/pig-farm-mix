@@ -69,9 +69,15 @@ def plaza_species(account="blue"):
 
 
 def own_pigs():
-    """BLUE 自己的豬的 no(小屋養過的 + 巡場放進廣場的)。借來的公豬不在裡面。"""
+    """BLUE 自己的豬的 no(小屋養過的 + 巡場放進廣場的)。借來的公豬不在裡面。
+    進小屋超過 3 天的會從 farm_state 搬到 farm_pigs_gone.jsonl(hourly.archive_pigs),也要算。"""
     mine = {int(p["no"]) for p in _load("farm_state.json", {}).get("pigs", []) if str(p.get("no") or "").isdigit()}
     mine |= {int(m.group(1)) for x in _load("plaza_state.json", {}).get("log", []) if (m := re.search(r" no(\d+)$", x))}
+    try:
+        with open(os.path.join(HERE, "farm_pigs_gone.jsonl"), encoding="utf-8") as f:
+            mine |= {int(m.group(1)) for x in f if (m := re.search(r'"no": (\d+)', x))}
+    except OSError:
+        pass
     return mine
 
 
