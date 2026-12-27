@@ -14,6 +14,7 @@ import argparse, datetime as dt, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from auction_species import memory_records, WEIGHT_OFFSET, FOOD, GRAZE, announce   # import 時已處理 --account 並從 argv 拿掉
+from auction_weight import key as auction_key     # 出品者 ID + 編號;編號 no 不同賣家會重複,不能單獨用
 
 
 def main():
@@ -33,14 +34,14 @@ def main():
     about = {r[0]: r for r in json.load(open(os.path.join(HERE, "pig_about.json"), encoding="utf-8"))["pigs"]}
 
     def dedupe(rs, seen=None):
-        """同一筆拍賣(編號 no)只留一份;出價次數只會增加,所以留 bidcount 最大的(最新)。回傳新增/更新筆數。"""
+        """同一筆拍賣(出品者 + 編號)只留一份;出價次數只會增加,所以留 bidcount 最大的(最新)。回傳新增/更新筆數。"""
         seen = {} if seen is None else seen
         n = 0
         for r in rs:
-            old = seen.get(r["no"])
+            old = seen.get(auction_key(r))
             if old is None or r["bidcount"] > old["bidcount"] or (r["bidcount"] == old["bidcount"] and r["price"] > old["price"]):
                 n += old is None or r["bidcount"] > old["bidcount"]
-                seen[r["no"]] = r
+                seen[auction_key(r)] = r
         return seen, n
 
     if a.watch is not None:
