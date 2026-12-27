@@ -794,6 +794,9 @@ def ship_or_keep(pen, q):
                         notify_plaza(name, q["no"], routes, ps, sex)
                 return True
             ps.setdefault("fail", {})[str(q["no"])] = ps.get("fail", {}).get(str(q["no"]), 0) + 1
+            if r == 2 and IS_BLUE:                  # 按了「豬豬廣場」但畫面回不來 → 可能其實放進去了,breed.adopt 到廣場時再確認(2026-12-27 牛仔豬 no319)
+                ps.setdefault("unsure", {})[str(q["no"])] = dict(name=name, bType=int(q["bType"]), sex=sex, auto=auto,
+                                                                rare=int((q.get("breed") or {}).get("rare") or 0), at=time.strftime("%Y-%m-%d %H:%M"))
             _save_plaza(ps)
             # 2026-12-15:第 1 次失敗多半下一輪重試就成功 → 只記延後;連續 PLAZA_AI 次才叫醒 AI。
             # 畫面真的壞掉的話,呼叫端的 to_pen() 會失敗、routine 回 2,一樣會叫醒。

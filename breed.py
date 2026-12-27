@@ -667,12 +667,33 @@ def seen(row):
     return "|".join(str((row or {}).get(k)) for k in ("place", "isPair", "bleedno", "isRental", "growthdate"))
 
 
+def adopt(st, ps, rows):
+    """「放進廣場後畫面不對」的豬(plaza_state 的 unsure):其實已在廣場 → 補登成巡場放的;還在小屋或已不在 → 不用再確認。會改 st、ps,回傳要印的行。
+    2026-12-27:牛仔豬 no319 進了廣場卻記成失敗 → 被當成使用者放的,沒取消租借、沒配種、也不會賣。"""
+    out = []
+    for k, u in list(ps.get("unsure", {}).items()):
+        no, r = int(k), rows.get(int(k))
+        if r is not None and r.get("place") not in ("0", "1", "2"):
+            continue
+        ps["unsure"].pop(k)
+        if r is None or r["place"] != "2" or r.get("isAlive") not in ("1", None):
+            continue
+        ps.get("fail", {}).pop(k, None)
+        ps.setdefault("log", []).append(f"{u['at']} {u['name']}{'♂' if u['sex'] == '♂' else ''} no{no}")
+        if u.get("auto") and no not in st["done"] and all(p["no"] != no for p in st["pigs"]):
+            st["pigs"].append(dict(no=no, name=u["name"], bType=u["bType"], sex=u["sex"], rare=u["rare"], since=u["at"]))
+        st["log"].append(f"{stamp()} 補登 {u['name']} no{no} {u['sex']}(上次放進廣場時畫面不對,其實有進去)")
+        out.append(f"自動配種:{u['name']} no{no} {u['sex']} 上次其實有放進廣場,已補登")
+    return out
+
+
 def tend(RT, act=True, pen=()):
     """到廣場配種、把配完的出貨。回傳要印的行。"""
     import plaza
     C, st, out, t0 = RT.C, load(), [], dt.datetime.now()
     late = lambda: (dt.datetime.now() - t0).total_seconds() > BUDGET
-    if not st["pigs"]:
+    unsure = act and RT._jload(RT.PLAZA_STATE, {}).get("unsure")
+    if not st["pigs"] and not unsure:
         return out
     if C.goto_tab("plaza") is None:
         return ["自動配種:切不到廣場,下次再看"]
@@ -683,6 +704,11 @@ def tend(RT, act=True, pen=()):
     pz = Plaza(RT)
     pz.bright = float(img[560:1400].mean())
     rows = pz.look()
+    if unsure:
+        ps = RT._jload(RT.PLAZA_STATE, {})
+        out += adopt(st, ps, rows)
+        save(st)
+        RT._save_plaza(ps)
     if act:
         for p in waiting(st, "♂"):
             if (rows.get(p["no"]) or {}).get("isRental") == "1":
