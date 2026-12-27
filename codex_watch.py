@@ -81,6 +81,22 @@ def own_pigs():
     return mine
 
 
+def own_pigs_money():
+    """賺錢號自己的豬的 no。沒有逐頭名冊 → 小屋現有的(pen_watch)+ 離開小屋的(events.jsonl gone,2026-12-22 起)+ 巡場放進廣場的。"""
+    mine = {int(n) for n in _load("money_state.json", {}).get("pen_watch") or {}}
+    mine |= {int(m.group(1)) for x in _load("plaza_state_money.json", {}).get("log", []) if (m := re.search(r" no(\d+)$", x))}
+    try:
+        with open(os.path.join(HERE, "events.jsonl"), encoding="utf-8") as f:
+            for x in f:
+                if '"gone"' in x and '"money"' in x:
+                    e = json.loads(x)
+                    if e.get("kind") == "gone" and e.get("account") == "money" and e.get("no"):
+                        mine.add(int(e["no"]))
+    except (OSError, ValueError):
+        pass
+    return mine
+
+
 def check(pen, got=None):
     """pen = {no: (名字, bType)}(這輪巡場開始時小屋和放牧場的豬)。→ 不見了、又還沒收錄的 [(no, 名字)]。"""
     plaza = _plaza(FRESH_MIN)

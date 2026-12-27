@@ -575,7 +575,7 @@ def buy_sow_floor(c, money, st, pt, did, more_ai):
     if not money:
         pigs = pigs + load("breed_state.json", {}).get("pigs", [])
     until = (load(c["state"], {}).get("equipment") or {}).get("母豬用地板到期") or ""
-    if (not any(p.get("paired") and p.get("sex") == "♀" and not p.get("born") for p in pigs)
+    if (not any(p.get("paired") and p.get("sex") == "♀" and not p.get("born") and not p.get("user") for p in pigs)   # 使用者自己配的不花 5000pt
             or until > time.strftime("%Y-%m-%d %H:%M") or pt is None or pt < 5000 + SOW_KEEP
             or any("回不到" in x for x in more_ai)):
         return pt

@@ -165,6 +165,23 @@ def report_lines():
     return [f"  借公豬自動配種:已配 {st['pairs']} 組、生了 {st['born']} 頭、租金共 {st['spent']:,} pt" + (f";懷孕中 {'、'.join(preg)}" if preg else "")]
 
 
+def blue_pigs():
+    """breed.py 在管的豬。只有 BLUE 有;賺錢號不能算進來(兩台的 no 各編各的,會撞號)。"""
+    return [] if MONEY else breed.load()["pigs"]
+
+
+def own_nos_now():
+    import codex_watch
+    return codex_watch.own_pigs_money() if MONEY else codex_watch.own_pigs()
+
+
+def idle_money(rows, mine, own, left):
+    """賺錢號:自己的豬放在廣場滿 24 小時還沒配 → 要出貨的 no(2026-12-27 使用者同意)。還要配種次數時,♀ 留著給腳本配。"""
+    return [n for n, r in sorted(rows.items()) if n not in mine and n in own and r.get("place") == "2" and r.get("isAlive") in ("1", None)
+            and r.get("sex") in ("0", "1") and r.get("isPair") != "1" and not breed.used(r)
+            and not (r["sex"] == "1" and left > 0) and in_plaza_h(r) >= breed.WAIT_H]
+
+
 def spent(rows, mine, own):
     """廣場裡自己的豬(own),♂ 配過了、♀ 生完了,腳本又沒在管 → 要出貨的 no。
     2026-12-27 使用者要求:不管誰放的、誰配的都賣。借來的公豬不在 own 裡,不能賣(會自己離開)。
@@ -214,8 +231,7 @@ def in_plaza_h(r):
 def others(rows, mine, got, names):
     """廣場裡腳本沒在管的豬,每頭一行:誰放的、為什麼還在(2026-12-24 使用者:北鼻豬留在廣場,報告沒寫原因)。"""
     log, out = jl("plaza_state_money.json" if MONEY else "plaza_state.json", {}).get("log", []), []
-    import codex_watch
-    own = codex_watch.own_pigs()
+    own = own_nos_now()
     for n, r in sorted(rows.items()):
         if n in mine or r.get("place") != "2" or r.get("isAlive") not in ("1", None):
             continue
@@ -225,7 +241,7 @@ def others(rows, mine, got, names):
             t = f"({datetime.datetime.strptime(r['placeIn'], '%Y-%m-%d %H:%M:%S') + datetime.timedelta(hours=8):%m-%d %H:%M} 進廣場)"
         except (KeyError, TypeError, ValueError):
             pass
-        why = ["巡場放的" if any(re.search(rf" no{n}$", x) for x in log) else "不是巡場放的(紀錄裡沒有)" + (",腳本不會賣牠" if MONEY else ",生完後會自動出貨" if sex == "♀" else ",配過後會自動出貨" if n in own else ",應該是借來的公豬,會自己離開")]
+        why = ["巡場放的" if any(re.search(rf" no{n}$", x) for x in log) else "不是巡場放的(紀錄裡沒有)" + ((",生完後會自動出貨" if sex == "♀" else ",配過後會自動出貨") + (",24 小時沒配也出貨" if MONEY else "") if n in own else ",應該是借來的公豬,會自己離開" if sex == "♂" else ",認不出是誰的,腳本不動牠")]
         if r.get("isPair") == "1":
             why.append("配種中")
         elif breed.used(r):
@@ -376,15 +392,12 @@ def tend(RT):
     medicine()
 
     # 0 使用者配的、放了沒配的 → 接手
-    own_nos = set()
-    if not MONEY:
-        import codex_watch
-        own_nos = codex_watch.own_pigs()
-        adopt = lambda idle: takeover(rows, st, bst, own_nos, got, names, ab, idle)
-        bst = breed.load()
-        for x in adopt(False):
-            say(x)
-        save(st)
+    own_nos = own_nos_now()
+    adopt = lambda idle: takeover(rows, st, bst, own_nos, got, names, ab, idle)
+    bst = dict(pigs=[], log=[], mode="off") if MONEY else breed.load()
+    for x in adopt(False):
+        say(x)
+    save(st)
 
     # 1 接生、出貨(自己配的 + 接手的)
     for p in list(st["pigs"]):
@@ -421,28 +434,29 @@ def tend(RT):
             save(st)
 
     # 1.5 廣場裡自己的豬:♂ 已經配過(別的玩家租走、使用者拿去配)、♀ 生完了 → 出貨
-    if not MONEY:
-        import codex_watch
-        mine = {p["no"] for p in breed.load()["pigs"] + st["pigs"]}
-        for no in spent(rows, mine, own_nos):
-            if time.time() - t0 > BUDGET:
-                break
-            b = int(rows[no]["bType"])
-            sex, why = ("♀", "已經生完") if rows[no].get("sex") == "1" else ("♂", "已經配過")
-            p = dict(no=no, name=names.get(b, f"#{b}"), bType=b, sex=sex)
-            v = pz.ship(p)
-            if v is None:
-                failed(f"ship{no}", f"{p['name']} no{no} {sex} {why},要從廣場出貨")
-                C.goto_tab("plaza")
-                continue
-            rows.pop(no)
-            st["fail"].pop(f"ship{no}", None)
-            out.append(f"廣場出貨 {p['name']} no{no} ({sex})" + (f" +{v}pt" if v else ""))
-            say(f"{p['name']} no{no} {sex} {why} → 出貨")
-            save(st)
+    mine = {p["no"] for p in blue_pigs() + st["pigs"]}
+    idle = idle_money(rows, mine, own_nos, money_left()) if MONEY else []
+    for no in spent(rows, mine, own_nos) + idle:
+        if time.time() - t0 > BUDGET:
+            break
+        b = int(rows[no]["bType"])
+        sex, why = ("♀", "已經生完") if rows[no].get("sex") == "1" else ("♂", "已經配過")
+        if no in idle:
+            why = f"在廣場滿 {breed.WAIT_H} 小時沒配"
+        p = dict(no=no, name=names.get(b, f"#{b}"), bType=b, sex=sex)
+        v = pz.ship(p)
+        if v is None:
+            failed(f"ship{no}", f"{p['name']} no{no} {sex} {why},要從廣場出貨")
+            C.goto_tab("plaza")
+            continue
+        rows.pop(no)
+        st["fail"].pop(f"ship{no}", None)
+        out.append(f"廣場出貨 {p['name']} no{no} ({sex})" + (f" +{v}pt" if v else ""))
+        say(f"{p['name']} no{no} {sex} {why} → 出貨")
+        save(st)
 
     # 2 配新的
-    skip = {p["no"] for p in breed.load()["pigs"]} | {p["no"] for p in st["pigs"]}
+    skip = {p["no"] for p in blue_pigs() + st["pigs"]}
     free = {n: r for n, r in rows.items() if n not in skip and r.get("place") == "2" and r.get("isPair") != "1"
             and not breed.used(r) and r.get("isAlive") in ("1", None)}
     left = money_left() if MONEY else 99
@@ -503,8 +517,9 @@ def tend(RT):
             breed.save(bst)
     save(st)
     if not MONEY:
+        import codex_watch
         codex_watch.save_plaza(rows)               # 2026-12-25:排序要知道廣場裡有哪些豬(不重複抓)
-    out += others(rows, {p["no"] for p in breed.load()["pigs"] + st["pigs"]}, got, names)
+    out += others(rows, {p["no"] for p in blue_pigs() + st["pigs"]}, got, names)
     return out
 
 
