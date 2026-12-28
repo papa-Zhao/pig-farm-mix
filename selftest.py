@@ -1,7 +1,7 @@
 r"""不碰遊戲的自我檢查(約 20 秒):改完程式先跑,deploy.py go 也會跑。全部通過 → 回傳 0。
 
   python selftest.py          全部
-  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt auction feed buy)
+  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt auction feed buy pics)
 連不到模擬器的假位址 + 暫存資料夾,所以在正式資料夾跑也不會動到紀錄和 lock。
 """
 import contextlib, io, json, os, re, sys, tempfile, threading, time, types
@@ -375,7 +375,52 @@ def t_buy():
     return "買 3 頭 → 頭數 7、點數、餵食都對"
 
 
-TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, feed=t_feed, buy=t_buy)
+def t_pics():
+    """圖鑑網站的豬圖:和網站不同的才列;確認後不再列,中途又重裁的下次再列;v3 的兩份名單跟著改。"""
+    import contextlib, io, shutil, tempfile
+    import event_new as E
+    keep = {k: getattr(E, k) for k in ("IMG", "PICS", "STATE", "SITE_HTML", "SITE_V3")}
+    read = lambda p: open(p, encoding="utf-8", newline="").read()
+
+    def write(p, t):
+        with open(p, "w", encoding="utf-8", newline="") as f:
+            f.write(t)
+
+    def page():
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            E.cmd_page()
+        got = {k: json.loads(v) for k, v in re.findall(r"^(\w+)=(.*)$", out.getvalue(), re.M)}
+        assert got["PAGE_NOS"] == got["PAGE_EDITS"] == [], got
+        return [x["as"] for x in got["PAGE_FILES"]], [(x["old_text"], x["new_text"]) for x in got["V3_EDITS"]]
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            for k, f in dict(IMG="img", PICS="pics.json", STATE="st.json", SITE_HTML="index.html", SITE_V3="v3.html").items():
+                setattr(E, k, os.path.join(d, f))
+            os.mkdir(E.IMG)
+            shutil.copy(keep["SITE_HTML"], E.SITE_HTML)
+            v3 = re.sub(r"const piglets=\{[^}]*\}", "const piglets={30:708,77:712,632:720}", read(keep["SITE_V3"]))
+            v3 = re.sub(r"const pictures=new Set\(\[[\d, ]+\]", "const pictures=new Set([1, 30]", v3)
+            write(E.SITE_V3, v3)
+            for n in (30, 77, 9999):                          # 9999 不在網站清單上
+                write(os.path.join(E.IMG, f"{n}.png"), f"圖 {n}")
+            files, eds = page()
+            assert files == ["img/30.png", "img/77.png"], files
+            want = E.apply(v3, eds)
+            assert "const piglets={632:720}" in want and "const pictures=new Set([77, 1, 30]" in want, eds
+            write(os.path.join(E.IMG, "30.png"), "傳到一半又重裁")
+            with contextlib.redirect_stdout(io.StringIO()):
+                E.cmd_paged([])
+            assert read(E.SITE_V3) == want
+            assert page() == (["img/30.png"], []), page()
+            write(E.STATE, json.dumps({"1999": {"game": {"name": "測試豬"}, "color": "米色"}}))      # 新豬還沒有圖 → 先不登,其他照常
+            assert page() == (["img/30.png"], []), page()
+        finally:
+            for k, v in keep.items():
+                setattr(E, k, v)
+    return "只列不同的、確認後不再列"
+
+
+TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, feed=t_feed, buy=t_buy, pics=t_pics)
 
 
 def main():

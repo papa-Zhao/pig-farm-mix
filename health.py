@@ -161,8 +161,10 @@ def site(now):
     d = os.path.join(HERE, "logs", "my_codex")           # codex_web_sync.py --mine 每天留一份
     last = max((x[:10] for x in os.listdir(d)), default="") if os.path.isdir(d) else ""
     late = not last or (now.date() - datetime.date.fromisoformat(last)).days > 2
+    pics = [n for n in E.pics_todo() if now.timestamp() - os.path.getmtime(os.path.join(E.IMG, f"{n}.png")) > 30 * 3600]
     return [], ([f"圖鑑網站首頁和 V3 頁的豬不一樣:{diff[:8]}(python event_new.py page)"] if diff else []) + (
-        [f"使用者在圖鑑網站的進度{last + ' 之後就' if last else ''}沒有備份(日報步驟 3a-1)"] if late else []), [f"使用者進度備份到 {last}"] if last else []
+        [f"使用者在圖鑑網站的進度{last + ' 之後就' if last else ''}沒有備份(日報步驟 3a-1)"] if late else []) + (
+        [f"圖鑑網站還有 {len(pics)} 張新圖沒換上:{pics[:8]}(python event_new.py page)"] if pics else []), [f"使用者進度備份到 {last}"] if last else []
 
 
 def code(now):

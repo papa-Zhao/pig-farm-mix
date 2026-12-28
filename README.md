@@ -99,7 +99,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 **決策**
 - `strategy.py`:策略設定與進出貨紀錄;`stock_plan.py`:BLUE 每一格要進貨還是狩獵
 - `breed.py`、`breed_routes.py`、`codex_breed.py`:自動配種與留種路線
-- `event_pigs.py`:活動豬資料;`event_new.py`:攻略還沒收錄的新活動豬(查攻略、讀遊戲 Event 圖鑑、登上圖鑑網站)
+- `event_pigs.py`:活動豬資料;`event_new.py`:攻略還沒收錄的新活動豬(查攻略、讀遊戲 Event 圖鑑、登上圖鑑網站),網站的豬圖換成遊戲裁圖
 
 **狩獵**
 - `hunt_auto.py`、`hunt_plan.py`、`hunt_daily.py`、`hunt_test_report.py`
@@ -127,7 +127,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `sim_forced.py`、`sim_multi.py`、`sim_predict.py`
 - `memscan.py`、`mumu_calib.py`、`mumu_calib2.py`、`mumu_diag.py`、`mumu_dump.py`、`mumu_fit.py`、`mumu_node.py`、`mumu_nodecheck.py`、`mumu_pigs.py`、`mumu_scan.py`、`mumu_test_touch.py`、`mumu_track.py`、`mumu_vptr.py`
 
-`圖鑑網站/` 是圖鑑網頁的本機副本:首頁 `index.html`、V3 整合版 `v3.html`、`farm.svg`(豬的圖片只在線上)。線上版以 Claude artifact 為準:改網頁先把線上的抓下來,`python event_new.py sync 檔案…` 蓋掉本機的,從那份改,改完兩邊同步(豬名會被 `codex_web_sync.py` 用到)。兩頁各存一份豬的資料,新豬要兩頁都加(`event_new.py page` 會一起產生)。改之前可以在 Claude 用 `.claude/launch.json` 的「圖鑑網站本機預覽」先看。
+`圖鑑網站/` 是圖鑑網頁的本機副本:首頁 `index.html`、V3 整合版 `v3.html`、`farm.svg`(豬的圖片只在線上)。線上版以 Claude artifact 為準:改網頁先把線上的抓下來,`python event_new.py sync 檔案…` 蓋掉本機的,從那份改,改完兩邊同步(豬名會被 `codex_web_sync.py` 用到)。兩頁各存一份豬的資料,新豬要兩頁都加(`event_new.py page` 會一起產生)。豬圖也由 `event_new.py page` 比對:`codex_img/` 的遊戲裁圖和網站上那張(記在 `site_pics.json`)不同就列出來上傳,不要用「網站已經有圖」判斷。改之前可以在 Claude 用 `.claude/launch.json` 的「圖鑑網站本機預覽」先看。
 
 ## 資料檔
 

@@ -10,11 +10,12 @@ r"""新活動豬(攻略資料沒有的編號)從抓到到登上圖鑑網站的�
   python event_new.py game [money] [編號=第幾格]   開遊戲的 Event 圖鑑(自己等巡場、建/刪 lock)
   python event_new.py set 編號 name=… rare=3 foods=雜糧,紅薯 graze=0 hours=10 color=米色   看截圖更正文字辨識的結果
   python event_new.py page                印 PAGE_EDITS(首頁 index.html)、V3_EDITS(v3.html)給 edit_version,PAGE_FILES 給 publish_files
-  python event_new.py paged 編號 …        網站兩頁都改好之後執行:本機 圖鑑網站\ 的兩頁同步改、記完成
+                                          (PAGE_FILES 也列出所有「遊戲裁圖和網站上那張不同」的豬,不只新活動豬,2026-12-28)
+  python event_new.py paged [編號 …]      網站都改好之後執行:本機 圖鑑網站\ 的兩頁同步改、記完成、記下傳了哪些圖
   python event_new.py sync 檔案 …         從網站抓下來的 index.html / v3.html 蓋掉本機的(改網站之前先做,以網站為準)
 攻略站對程式直接讀取回 403,只能用瀏覽器開;不要改標頭硬抓。
 """
-import atexit, difflib, json, os, re, subprocess, sys, time
+import atexit, difflib, hashlib, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHIPPED = os.path.join(HERE, "event_shipped.json")      # 每帳號出貨過的活動豬 {"blue": [pNo], "money": [pNo]}
@@ -22,6 +23,8 @@ STATE = os.path.join(HERE, "event_new.json")
 WEB = os.path.join(HERE, "event_pigs_web.json")
 SITE_HTML = os.path.join(HERE, "圖鑑網站", "index.html")
 SITE_V3 = os.path.join(HERE, "圖鑑網站", "v3.html")       # 首頁可以切過去的另一頁,豬的資料自己存一份(2026-12-28 起兩頁一起登)
+IMG = os.path.join(HERE, "codex_img")                      # 從遊戲裡裁的豬圖
+PICS = os.path.join(HERE, "site_pics.json")               # 網站上現在是哪一張 {編號: 雜湊};"sent" = 最近一次 page 列出、還沒確認傳好的
 FOODS = {"1": "雜糧", "2": "素食MIX", "3": "紅薯", "4": "玉米", "5": "草本飼料", "6": "橡子", "7": "高級MIX", "8": "松露"}
 CODE = {v: k for k, v in FOODS.items()}
 COLORS = {"肉色": "肉色", "灰色": "灰色", "米色": "米色", "粉紅": "粉紅色", "粉紅色": "粉紅色", "白色": "白色", "野豬": "野色", "野色": "野色", "特別": "特別"}
@@ -462,10 +465,48 @@ def pages():
     return [p for p in (SITE_HTML, SITE_V3) if os.path.exists(p)]
 
 
+# ---- 豬圖 ----
+def _sig(n):
+    with open(os.path.join(IMG, f"{n}.png"), "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()[:16]
+
+
+def crops():
+    """有遊戲裁圖、也在網站清單上的編號。"""
+    on = {int(x) for x in re.findall(r'"no":(\d+)\}', open(SITE_HTML, encoding="utf-8").read())}
+    return sorted(on & {int(f[:-4]) for f in os.listdir(IMG) if re.fullmatch(r"\d+\.png", f)}) if os.path.isdir(IMG) else []
+
+
+def pics_todo():
+    """網站上還不是遊戲裁圖的編號。以前由日報 AI 看「網站是不是已經有圖」,參考站的舊圖也算有,
+    2026-12-28 查到 13 張一直沒換(#30 瑪格麗特豬放的是三元豬)。改成比對檔案。"""
+    have = _load(PICS, {})
+    return [n for n in crops() if have.get(str(n)) != _sig(n)]
+
+
+def pics_edits(html):
+    """v3.html 另外寫死兩份名單:用幼豬圖代替的、有圖片的。有遊戲裁圖的豬都改用自己的圖。"""
+    nos, out = crops(), []
+    young = re.search(r"const piglets=\{([^}]*)\}", html)
+    pics = re.search(r"const pictures=new Set\(\[([\d, ]+)\]\)", html)
+    if not young or not pics:
+        raise ValueError("v3.html 找不到 piglets / pictures 名單")
+    keep = [x for x in young[1].split(",") if x and int(x.split(":")[0]) not in nos]
+    if ",".join(keep) != young[1]:
+        out.append((young[0], "const piglets={" + ",".join(keep) + "}"))
+    listed = {int(x) for x in pics[1].split(",")}
+    if add := [n for n in nos if n not in listed]:
+        out.append(("const pictures=new Set([", "const pictures=new Set([" + "".join(f"{n}, " for n in add)))
+    return out
+
+
 def cmd_page():
     html, st, files, ok = {p: open(p, encoding="utf-8").read() for p in pages()}, state(), [], []
     eds = {p: [] for p in (SITE_HTML, SITE_V3)}
     for n in todo()[2]:
+        if not st[str(n)].get("page") and not os.path.exists(os.path.join(IMG, f"{n}.png")):
+            print(f"需要AI:#{n} 沒有豬圖,先不登 → python event_new.py game [money] {n}=第幾格 重裁")
+            continue
         try:
             new = {p: edits_for(t, n, st[str(n)]) for p, t in html.items()}
         except ValueError as x:
@@ -476,7 +517,12 @@ def cmd_page():
             eds[p] += x
         ok.append(n)
         if not st[str(n)].get("page"):
-            files.append({"as": f"img/{n}.png", "path": os.path.join(HERE, "codex_img", f"{n}.png")})
+            files.append(n)
+    files += [n for n in pics_todo() if n not in files]
+    if SITE_V3 in html:
+        eds[SITE_V3] += pics_edits(html[SITE_V3])
+    _save(PICS, {**_load(PICS, {}), "sent": {str(n): _sig(n) for n in files}})
+    files = [{"as": f"img/{n}.png", "path": os.path.join(IMG, f"{n}.png")} for n in files]
     print("PAGE_NOS=" + json.dumps(ok))
     for tag, p in (("PAGE_EDITS", SITE_HTML), ("V3_EDITS", SITE_V3)):
         print(f"{tag}=" + json.dumps([{"old_text": o, "new_text": w} for o, w in eds[p]], ensure_ascii=False))
@@ -515,7 +561,14 @@ def cmd_paged(nos):
         e["page"] = "site" if e.get("site") else "game"
         e["page_name"] = entry(int(n), e)[0]["n"]
     _save(STATE, st)
-    print("記完成:" + "、".join(nos) + "(接著 codex_web_sync.py 會列出要打勾「已收集」的)")
+    pics = _load(PICS, {})
+    sent = pics.pop("sent", {})
+    _save(PICS, {**pics, **sent})              # 只記 page 列出的那一版;之後才裁的下次再傳
+    if os.path.exists(SITE_V3):
+        html = open(SITE_V3, encoding="utf-8", newline="").read()
+        with open(SITE_V3, "w", encoding="utf-8", newline="") as f:
+            f.write(apply(html, pics_edits(html)))
+    print("記完成:" + ("、".join(nos) or "沒有新豬") + f",圖 {len(sent)} 張(接著 codex_web_sync.py 會列出要打勾「已收集」的)")
     return 0
 
 
@@ -530,7 +583,8 @@ def main():
     if not a:
         site, game, page = todo()
         print(f"EVENT_SITE={json.dumps(site)}" + ("  → 攻略站今天還沒查" if site else ""))
-        print(f"EVENT_GAME_blue={json.dumps(game['blue'])}\nEVENT_GAME_money={json.dumps(game['money'])}\nEVENT_PAGE={json.dumps(page)}")
+        print(f"EVENT_GAME_blue={json.dumps(game['blue'])}\nEVENT_GAME_money={json.dumps(game['money'])}\nEVENT_PAGE={json.dumps(page)}"
+              f"\nEVENT_PICS={json.dumps(pics_todo())}")
         return 0
     if a[0] == "js":
         print(js())
