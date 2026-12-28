@@ -5,7 +5,7 @@ r"""改程式的固定流程(2026-12-28):養豬場資料夾就是正在跑的程
   python deploy.py diff 副本資料夾    列出副本改了哪些檔
   python deploy.py go 副本資料夾      副本先跑 selftest.py → 等兩台都閒著(最多 45 分鐘)→ 拿住兩個 lock → 一次換完
                                       (做副本之後原本的檔又被別人改過 → 不換,列出來)
-換上線只複製程式、文件、範本(git 追蹤的,加上副本裡新增的 .py / .md);紀錄檔(farm_state.json 之類)不會被副本的舊資料蓋掉。
+換上線只複製程式、文件、範本(git 追蹤的,加上副本裡新增的 .py / .md / .ps1);紀錄檔(farm_state.json 之類)不會被副本的舊資料蓋掉。
 """
 import hashlib, json, os, shutil, subprocess, sys, time
 
@@ -56,7 +56,7 @@ def changed(copy):
         base = json.load(open(os.path.join(copy, BASE), encoding="utf-8"))
     except (OSError, ValueError):
         sys.exit("副本裡沒有 .deploy_base.json,要用 deploy.py new 做副本")
-    files = set(tracked()) | {x for x in os.listdir(copy) if x.endswith((".py", ".md")) and x not in ("account_state.md", "farm_history.md", "money_history.md")}
+    files = set(tracked()) | {x for x in os.listdir(copy) if x.endswith((".py", ".md", ".ps1")) and x not in ("account_state.md", "farm_history.md", "money_history.md")}
     out = []
     for f in sorted(files):
         mine, live = sha(os.path.join(copy, f)), sha(os.path.join(HERE, f))

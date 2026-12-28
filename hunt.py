@@ -12,9 +12,9 @@ r"""養豬場MIX 狩獵練習場 自動狩獵
 import argparse, glob, json, msvcrt, os, random, subprocess, threading, time
 import cv2
 import numpy as np
+from adb_path import ADB
 
 # ===== 設定 =====
-ADB = r"C:\Program Files\BlueStacks_polar\HD-Adb.exe"
 DEVICE = "127.0.0.1:6610"
 TOUCH_DEV = "/dev/input/event3"   # 啟動時會依名稱 "BlueStacks Virtual Touch" 自動找
 

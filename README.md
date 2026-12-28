@@ -13,6 +13,20 @@
 - 不要搬動或改名根目錄的程式:排程和程式之間都用這裡的檔名互相呼叫。
 - `strategy.json`、`breed_keep.json`、`game_guard.json` 是設定,程式也會自己更新。還原舊版前先看差異。
 
+## 暫停和恢復
+
+想自己用模擬器、關掉模擬器時,先暫停全部排程(正在跑的那輪會自己跑完)。**只關模擬器不算暫停**:下一輪巡場會把它開回來(`game_guard.py`)。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows_tasks.ps1 -Pause
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows_tasks.ps1 -Resume
+```
+
+電腦重開後會自己恢復(自動登入 → MuMu 和兩台模擬器自己開 → 排程照時間跑);停電後要有人按電源鍵,除非 BIOS 設定來電自動開機。
+
 ## 改程式的流程
 
 巡場途中只換其中一個檔會新舊混用而出錯,所以在副本改,再一次換上線:
@@ -73,7 +87,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `routine.py`:出貨、餵食、留種
 - `buy.py`:進貨;`equip.py`:買設備;`pasture.py`:放牧場;`plaza.py`:豬豬廣場
 - `feed10.py`:餵滿 10 次的判斷;`grow_weight.py`:長成時的體重條件;`old_pig.py`:養老豬;`ship_price.py`:出貨售價預估
-- `sweeper.py`:便便掃除機檢查;`game_guard.py`:遊戲重開;`event_board.py`:活動看板;`weekly_missions.py`:週任務
+- `sweeper.py`:便便掃除機檢查;`game_guard.py`:遊戲重開、模擬器沒開就打開;`event_board.py`:活動看板;`weekly_missions.py`:週任務
 - `gamelock.py`:遊戲 lock 的共用寫法(誰在用、等待、只刪自己的)
 - `soft_retry.py`:小失敗先重試;`wake_ai.py`:叫醒 AI;`notify.py`:行事曆通知;`logfmt.py`:紀錄排版
 
@@ -94,7 +108,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `daily_prep.py`、`daily_report.py`、`account_state.py`、`rank_info.py`
 
 **讀遊戲畫面和記憶體(只讀)**
-- `mumu_mem.py`、`mumu_dev.py`、`mumu_pig_state.py`、`mumu_poop.py`
+- `mumu_mem.py`、`mumu_dev.py`、`mumu_pig_state.py`、`mumu_poop.py`;`adb_path.py`:adb 的位置
 - `pen_count.py`、`pen_label.py`、`pen_list.py`、`pt_ocr.py`、`ocr_boxes.ps1`、`ocr_win.ps1`、`bubble_log.py`
 - `auction_list.py`、`auction_species.py`、`mumu_auction_scan.py`
 - `auction_weight.py`:每小時找拍賣場剩 1 小時內、小於 23kg 或大於 41kg 的小豬(使用者拚大小獎章用),只看不出價;使用者已經有那種章的品種不提醒。改巡場時間要一起改裡面的 `patrol`
@@ -132,7 +146,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 ## 環境
 
 - Windows 11、Python 3.12(`pip install -r requirements.txt`)
-- MuMu 模擬器(開 root)、ADB 用 `C:\Program Files\BlueStacks_polar\HD-Adb.exe`
+- MuMu 模擬器(開 root)、ADB 用 `C:\Program Files\BlueStacks_polar\HD-Adb.exe`(BlueStacks 移除後會自動改用 MuMu 自己的,見 `adb_path.py`)
 
 ## 版本控管
 

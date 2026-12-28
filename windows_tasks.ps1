@@ -1,9 +1,10 @@
 ﻿# 養豬場的 Windows 排程,定義都在這裡(2026-12-28)。換電腦、重灌、排程不見或被改掉時,用這支重建。
 #   powershell -ExecutionPolicy Bypass -File windows_tasks.ps1          只比對,列出和這裡不一樣的
 #   powershell -ExecutionPolicy Bypass -File windows_tasks.ps1 -Apply   照這裡建立 / 改正
+#   powershell -ExecutionPolicy Bypass -File windows_tasks.ps1 -Pause / -Resume   全部暫停 / 恢復(正在跑的那輪會自己跑完)
 # 時間錯開是故意的(兩台巡場差 8 分鐘、掃除機在 :X3/:X8、拍賣在 :45);改巡場時間要一起改 auction_weight.py 的 patrol。
 # 巡場不設「錯過就補跑」:剛開機時模擬器還沒好,補跑一定失敗,等下一輪就好。
-param([switch]$Apply)
+param([switch]$Apply, [switch]$Pause, [switch]$Resume)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $py = "$env:LOCALAPPDATA\Programs\Python312\pythonw.exe"
 function Every([datetime]$at, $min) { New-ScheduledTaskTrigger -Once -At $at -RepetitionInterval (New-TimeSpan -Minutes $min) }
@@ -19,6 +20,13 @@ $tasks = @(
   @{ name = 'pig-sweeper-blue'; arg = 'sweeper.py'; limit = 10; catchup = $true; trig = @(Every '2026-12-14T22:48:46' 5); note = '每 5 分鐘確認便便掃除機還在,壞了就買' }
   @{ name = 'pig-sweeper-money'; arg = 'sweeper.py money'; limit = 10; catchup = $true; trig = @(Every '2026-12-14T22:53:16' 5); note = '每 5 分鐘確認便便掃除機還在,壞了就買' }
 )
+if ($Pause -or $Resume) {
+  foreach ($d in $tasks) {
+    if ($Pause) { $t = Disable-ScheduledTask -TaskName $d.name -TaskPath '\' -ErrorAction Stop } else { $t = Enable-ScheduledTask -TaskName $d.name -TaskPath '\' -ErrorAction Stop }
+    "$($d.name):$(if ($t.State -eq 'Disabled') { '暫停了' } else { '恢復了' })"
+  }
+  exit 0
+}
 function Show-Def($t) {
   $trig = $t.Triggers | ForEach-Object { '{0}@{1}/{2}' -f ($_.CimClass.CimClassName -replace 'MSFT_Task|Trigger', ''), ([datetime]$_.StartBoundary).ToString('HH:mm:ss'), $_.Repetition.Interval }
   [ordered]@{ '程式' = $t.Actions[0].Execute; '參數' = $t.Actions[0].Arguments; '資料夾' = $t.Actions[0].WorkingDirectory; '時間' = ($trig -join ' + ')

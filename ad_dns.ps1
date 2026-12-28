@@ -4,6 +4,7 @@
 #   第二個參數不填 = blue(127.0.0.1:16384,AI 巡場用);money = 賺錢號(127.0.0.1:16416)
 param([string]$cmd = "status", [string]$target = "blue")
 $adb = "C:\Program Files\BlueStacks_polar\HD-Adb.exe"
+if (-not (Test-Path $adb)) { $adb = "C:\Program Files\Netease\MuMuPlayer\nx_main\adb.exe" }
 switch ($target) {
   "blue"  { $dev = "127.0.0.1:16384" }
   "money" { $dev = "127.0.0.1:16416" }

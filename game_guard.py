@@ -6,7 +6,7 @@ r"""遊戲開太久會自己當掉 → 巡場開頭檢查,太久就先重開、�
 用法(在養豬場資料夾):
     python game_guard.py [money]             只看:開了幾小時、設定、會不會重開(不動遊戲)
     python game_guard.py [money] --restart   現在就重開一次(自己建/刪 lock;有別人的 lock 就不做)
-    python game_guard.py --on / --off        自動重開 開 / 關(兩帳號一起)
+    python game_guard.py --on / --off        自動重開 開 / 關(兩帳號一起;關掉時模擬器沒開也不會自己開)
 hourly.py 每輪在 routine.py 之前呼叫 ensure()(lock 已經是巡場自己的,所以不會撞到狩獵或週任務)。
 
 模擬器整個沒開(當機、被關掉)→ 用 MuMu 自己的命令列開起來再開遊戲(2026-12-28,boot())。
@@ -223,6 +223,17 @@ def vm(who, *cmd):
         return {}
 
 
+def root(dev):
+    """剛開好的模擬器 adb 還不是 root,讀不到遊戲記憶體(12-23 停電後第一次就讀失敗)。指令常會卡住,逾時也照樣往下重連。"""
+    for a in (["-s", dev, "root"], ["disconnect", dev], ["connect", dev]):
+        try:
+            subprocess.run([_c().ADB, *a], capture_output=True, timeout=10, stdin=subprocess.DEVNULL,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired:
+            pass
+        time.sleep(3)
+
+
 def boot(who):
     """模擬器沒開 → 開起來,等 Android 開好。本來就開著、或查不到 → None;有動手 → (成功?, 說明)。只開,不關也不重開模擬器。"""
     if vm(who, "info").get("is_process_started") is not False:
@@ -235,6 +246,7 @@ def boot(who):
         time.sleep(5)
         if vm(who, "info").get("is_android_started"):
             time.sleep(BOOT_REST)
+            root(DEVICES[who])
             return True, f"模擬器沒開 → 開好了({time.time() - t0:.0f} 秒)"
     note(who)                                     # 成功的由後面的 reopen 記
     return False, f"模擬器沒開,自動開了 {BOOT_WAIT} 秒還沒好"
@@ -261,7 +273,7 @@ def ensure(money):
         if C.DEVICE != DEVICES[who]:              # 2026-12-22:賺錢號巡場曾連到 BLUE 的模擬器 → 帳號和裝置不合就什麼都不做
             return dict(msgs=[f"遊戲開多久的檢查略過:連到的是 {C.DEVICE},不是{'賺錢號' if money else ' BLUE '}的 {DEVICES[who]}"],
                         done=None, fail=None)
-        b = boot(who)
+        b = boot(who) if cf["auto"] else None     # 自動重開關掉時(--off),模擬器也不自己開
         if b and not b[0]:
             return dict(msgs=[], done=None, fail=b[1])
         up = uptime()

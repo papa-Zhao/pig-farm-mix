@@ -5,6 +5,7 @@
 # 返回鍵:.\ai_adb.ps1 back
 param([string]$cmd, [string]$a, [string]$b, [string]$c, [string]$d, [string]$e)
 $adb = "C:\Program Files\BlueStacks_polar\HD-Adb.exe"
+if (-not (Test-Path $adb)) { $adb = "C:\Program Files\Netease\MuMuPlayer\nx_main\adb.exe" }
 $dev = "127.0.0.1:16384"
 & $adb connect $dev | Out-Null
 switch ($cmd) {

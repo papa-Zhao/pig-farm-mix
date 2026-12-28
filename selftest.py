@@ -1,7 +1,7 @@
 r"""不碰遊戲的自我檢查(約 20 秒):改完程式先跑,deploy.py go 也會跑。全部通過 → 回傳 0。
 
   python selftest.py          全部
-  python selftest.py 名稱 …   只跑某幾項(compile json pages lock hourly notify guard hunt)
+  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt)
 連不到模擬器的假位址 + 暫存資料夾,所以在正式資料夾跑也不會動到紀錄和 lock。
 """
 import contextlib, io, json, os, re, sys, tempfile, threading, time, types
@@ -24,6 +24,16 @@ def t_compile():
             compile(open(os.path.join(HERE, f), "rb").read(), f, "exec")
             n += 1
     return f"{n} 支"
+
+
+def t_adb():
+    """adb 的位置只能寫在 adb_path.py(BlueStacks 移除時才換得過去)。"""
+    import adb_path
+    bad = [f for f in os.listdir(HERE) if f.endswith(".py") and f not in ("adb_path.py", "selftest.py")
+           and "BlueStacks_polar" in open(os.path.join(HERE, f), encoding="utf-8").read()]
+    assert not bad, f"這些檔自己寫了 adb 的位置:{bad}"
+    assert os.path.exists(adb_path.ADB), "找不到 adb"
+    return os.path.basename(adb_path.ADB)
 
 
 def t_json():
@@ -164,11 +174,11 @@ def t_notify():
 def t_guard():
     """模擬器沒開才開;開著、查不到就不動;開不起來要說。"""
     import game_guard as G
-    keep = (G.vm, G.time, G.recent, G.note)
-    clock, sent, noted = [0.0], [], []
+    keep = (G.vm, G.time, G.recent, G.note, G.root, G.conf, G._c)
+    clock, sent, noted, rooted = [0.0], [], [], []
     try:
         G.time = types.SimpleNamespace(time=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s))
-        G.recent, G.note = (lambda w: 0), noted.append
+        G.recent, G.note, G.root = (lambda w: 0), noted.append, rooted.append
 
         def fake(infos):
             it = iter(infos)
@@ -187,14 +197,20 @@ def t_guard():
         G.vm = fake([{}])
         assert G.boot("blue") is None and not sent
         G.vm = fake([off, off, {"is_process_started": True, "is_android_started": False}, on])
-        assert G.boot("money")[0] is True and sent == [("control", "launch")] and not noted
+        assert G.boot("money")[0] is True and sent == [("control", "launch")] and not noted and rooted == [G.DEVICES["money"]]
         G.vm = fake([off])
         assert G.boot("money")[0] is False and noted == ["money"]
         G.recent = lambda w: G.MAX_PER_DAY
         n = len(sent)
         assert G.boot("blue")[0] is False and len(sent) == n
+        G.recent = lambda w: 0                    # 使用者關掉自動重開(--off)→ 模擬器沒開也不動它
+        G._c = lambda: types.SimpleNamespace(DEVICE=G.DEVICES["blue"], adb=lambda *a: types.SimpleNamespace(stdout=b""), screen=lambda: None)
+        for auto, more in ((False, 0), (True, 1)):
+            G.conf = lambda: {**G.DEFAULT, "auto": auto}
+            G.ensure(False)
+            assert len(sent) == n + more, (auto, sent)
     finally:
-        G.vm, G.time, G.recent, G.note = keep
+        G.vm, G.time, G.recent, G.note, G.root, G.conf, G._c = keep
     return "模擬器沒開才開"
 
 
@@ -207,7 +223,7 @@ def t_hunt():
     return "狩獵紀錄寫檔"
 
 
-TESTS = dict(compile=t_compile, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt)
+TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt)
 
 
 def main():

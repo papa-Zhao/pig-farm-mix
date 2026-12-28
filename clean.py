@@ -21,7 +21,8 @@ import argparse, msvcrt, os, random, subprocess, time
 import cv2
 import numpy as np
 
-ADB = r"C:\Program Files\BlueStacks_polar\HD-Adb.exe"
+from adb_path import ADB
+
 DEVICE = os.environ.get("MUMU_DEV", "127.0.0.1:16384")   # MuMu BLUE;賺錢號巡場設 MUMU_DEV=127.0.0.1:16416
 INTERVAL = 60            # 幾秒檢查一次
 LOCK_FRESH = 30 * 60     # busy.lock 多久沒更新就當作是殘留檔(程式當掉沒刪)

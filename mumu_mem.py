@@ -1,8 +1,8 @@
 """透過 MuMu 的 adb root 唯讀遊戲記憶體(/proc/<pid>/mem)。只讀不寫。"""
 import subprocess, re, time, sys, os
 import numpy as np
+from adb_path import ADB
 
-ADB = r"C:\Program Files\BlueStacks_polar\HD-Adb.exe"
 # 預設 BLUE(16384);環境變數 MUMU_DEV=127.0.0.1:16416 → 賺錢號
 DEV = os.environ.get("MUMU_DEV", "127.0.0.1:16384")
 IS_BLUE = DEV == "127.0.0.1:16384"

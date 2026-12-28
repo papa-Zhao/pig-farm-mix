@@ -8,8 +8,8 @@
 """
 import sys, os, json, time, subprocess, math
 import cv2, numpy as np
+from adb_path import ADB
 HERE = os.path.dirname(os.path.abspath(__file__))
-ADB = r"C:\Program Files\BlueStacks_polar\HD-Adb.exe"
 DEV = {"money": "127.0.0.1:16416", "blue": "127.0.0.1:16384"}[sys.argv[1]]
 ACCT = sys.argv[1]
 os.environ["MUMU_DEV"] = DEV        # clean.py 用這個決定連哪一台,要在 import 前設
