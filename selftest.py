@@ -1008,7 +1008,8 @@ def t_sows():
     def rent(RT_, pz_, pig, want, *a):
         calls.append(pig["no"])
         return "ok", "", 500, "便宜的公豬"
-    patch = [(K, "MONEY", False), (K, "rent_for", rent), (K, "own_nos_now", lambda: set(rows)), (K, "load", lambda: st), (K, "save", lambda s: None), (K, "others", lambda *a: []),
+    fast = types.SimpleNamespace(**dict(vars(time), sleep=lambda s: None))          # 等畫面的時間不用真的等
+    patch = [(K, "MONEY", False), (K, "time", fast), (K, "rent_for", rent), (K, "own_nos_now", lambda: set(rows)), (K, "load", lambda: st), (K, "save", lambda s: None), (K, "others", lambda *a: []),
              (K, "takeover", lambda *a: []), (K, "quota", lambda: -1), (K.B, "collected", lambda: got), (K.pill, "medicate", lambda *a: []), (breed, "Plaza", lambda rt_: pz),
              (breed, "load", lambda: dict(pigs=[], log=[], mode="on")), (breed, "save", lambda s: None), (codex_watch, "save_plaza", lambda r: None),
              (W, "sows", lambda acc, now=None: more[0]), (W, "pregnant", lambda acc: 1), (plaza, "peek_count", lambda: (3, 6)), (RT, "to_pen", lambda *a: True), (RT, "ACCOUNT", "blue"),

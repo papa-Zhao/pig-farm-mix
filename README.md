@@ -80,6 +80,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 | [docs/pig-farm-mix-pig-list.md](docs/pig-farm-mix-pig-list.md) | 全品種資料與配種配方(程式會讀) |
 | [docs/pig-farm-mix-hunting-list.md](docs/pig-farm-mix-hunting-list.md)、[docs/pig-farm-mix-hunt-only-odds.md](docs/pig-farm-mix-hunt-only-odds.md) | 狩獵品種與機率 |
 | [docs/hunt-auto.md](docs/hunt-auto.md) | 自動狩獵的做法 |
+| [docs/weekly-missions.md](docs/weekly-missions.md) | 每週任務:全部 9 種、各等級的數量和獎勵、怎麼自動解 |
 | [docs/auction-species-tools.md](docs/auction-species-tools.md) | 拍賣品種讀取工具 |
 | [hunt_test_report.md](hunt_test_report.md) | 全球狩獵 5 區實測結果 |
 | [賺錢號方案.html](賺錢號方案.html) | 賺錢號最初的方案(2026-12-09) |
