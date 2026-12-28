@@ -6,7 +6,7 @@
 """
 import json, struct, sys, time
 import numpy as np
-from mumu_mem import pid, maps, read
+from mumu_mem import pid, maps, read, read_many
 
 VT_LO, VT_HI = 0x4000229e5000, 0x400022ac2000   # 遊戲主程式(arm64 via houdini)的 vtable 所在區段
 S = 2.8125                                       # 遊戲座標 → 900x1600 螢幕
@@ -27,8 +27,8 @@ def census(p, regs=None, area=PEN_AREA):
     """回傳 {vptr: [(addr, x, y), ...]},位置在 +0x50。"""
     x0, x1, y0, y1 = area
     out = {}
-    for s, e in regs or heap_regions(p):
-        d = read(p, s, e - s)
+    regs = regs or heap_regions(p)
+    for (s, e), d in zip(regs, read_many(p, regs)):
         n = len(d) // 8 * 8
         if n < 0x60:
             continue
@@ -104,8 +104,7 @@ def pen_node(tag):
     layer = pen_layer(p)
     if layer is None:
         return None
-    for s, e in heap_regions(p):
-        d = read(p, s, e - s)
+    for d in read_many(p, heap_regions(p)):
         q = np.frombuffer(d[:len(d) // 8 * 8], np.uint64)
         for i in np.nonzero(q == np.uint64(NODE_VPTR))[0]:
             o = int(i) * 8

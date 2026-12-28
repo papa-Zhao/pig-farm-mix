@@ -39,7 +39,8 @@ def log(msg):
 
 
 def main():
-    import mumu_poop
+    import mumu_mem, mumu_poop
+    mumu_mem.FAST = True        # 每 5 分鐘讀一次,讀快一點少佔模擬器(8 秒 → 2 秒)
     try:
         node = mumu_poop.pen_node(mumu_poop.SWEEPER_TAG)
     except Exception as e:      # noqa: BLE001

@@ -364,6 +364,116 @@ def t_feed():
     return "今晚那輪:以前餵 0 頭,現在 6 頭"
 
 
+def t_scan():
+    """掃遊戲記憶體的壓縮讀法:內容和一塊一塊讀的一樣;回傳不完整、沒有回應 → 自動改回舊讀法。"""
+    import gzip
+    import mumu_mem as mm
+    base = 0x7400_0000_0000
+    mem = b"".join(bytes([i % 251, i // 251]) * 2048 for i in range(460))
+    regs = [(base + 4096 * 3 * i, base + 4096 * (3 * i + 1 + i % 2)) for i in range(150)]          # 超過 PACK 塊 → 分兩次指令
+    want = [mem[s - base:e - base] for s, e in regs]
+    keep = mm.sh, mm.FAST
+    try:
+        for name, spoil in (("正常", lambda d: d), ("傳到一半斷掉", lambda d: d[:len(d) // 2]), ("沒有回應", lambda d: b""), ("少一頁", None)):
+            calls = []
+
+            def sh(cmd, binary=False, timeout=60):
+                if cmd.startswith("for r in"):
+                    assert len(cmd) < 4000, "指令太長,adb 會沒有回應"
+                    calls.append(1)
+                    d = b"".join(mem[int(a) - base:int(a) - base + int(n)] for a, n in re.findall(r"(\d+):(\d+)", cmd.split(";")[0]))
+                    return spoil(gzip.compress(d, 1)) if spoil else gzip.compress(d[4096:], 1)
+                skip, n = (int(x) for x in re.search(r"skip=(\d+) count=(\d+)", cmd).groups())
+                return mem[skip * 4096 - base:(skip + n) * 4096 - base]
+            mm.sh, mm.FAST = sh, True
+            assert list(mm.read_many(1, regs)) == want, name
+            assert mm.FAST == (name == "正常") and len(calls) == (2 if name == "正常" else 1), (name, calls)
+            assert list(mm.read_many(1, regs)) == want, name                                       # 退回之後照樣讀得到
+    finally:
+        mm.sh, mm.FAST = keep
+    import datetime                                                                                 # 退回慢讀法 → 說一聲、記下來、健康檢查警告
+    import health, hourly as H, routine as RT
+    keep = (RT._main, RT.DRY, mm.FAST, H.HERE, health.RUNS)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            for bad in (False, True):
+                RT._main, RT.DRY, buf = lambda: setattr(mm, "FAST", not bad) or 0, True, io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    assert RT.main() == 0
+                assert ("掃記憶體退回慢的讀法" in buf.getvalue()) == bad, buf.getvalue()
+            assert 'slow = "掃記憶體退回慢的讀法" in out' in open(os.path.join(HERE, "hourly.py"), encoding="utf-8").read()
+            health.RUNS, now = os.path.join(d, "runs.jsonl"), datetime.datetime.now()
+            for n in (health.SLOW_SCANS - 1, health.SLOW_SCANS):
+                with open(health.RUNS, "w", encoding="utf-8") as f:
+                    for i in range(6):
+                        f.write(json.dumps(dict(t=f"{now - datetime.timedelta(minutes=45 * (6 - i)):%Y-%m-%d %H:%M}", acc="money", min=9, mode="QUICK", need=0, **({"slow": True} if i < n else {}))) + "\n")
+                assert any("慢的讀法" in x for x in health.patrols(now)[1]) == (n >= health.SLOW_SCANS), health.patrols(now)
+    finally:
+        RT._main, RT.DRY, mm.FAST, H.HERE, health.RUNS = keep
+    return "正常、斷掉、沒回應、少一頁;一直退回會警告"
+
+
+def t_meal():
+    """餵一頭(假的遊戲和時鐘,跑真正的 routine.feed):掃描快或慢,飼料晚落地、豬走很久才吃、被搶吃,都只買一次。"""
+    import contextlib, io, struct
+    import bubble_log, routine as RT, soft_retry
+    C, FOOD = RT.C, 1000
+
+    def run(scan, drop, eat, eater=7):
+        """掃一次 scan 秒;買完 drop 秒後飼料才出現、再往下掉 0.8 秒;拖到豬旁邊 eat 秒後被 eater 吃掉(None = 沒人吃)。"""
+        clk, g, buf = [1.8e9], dict(buy=None, spot=None, moved=None, buys=0, drags=[]), io.StringIO()
+        eaten = lambda: eat is not None and g["moved"] is not None and clk[0] >= g["moved"] + eat
+
+        def scanned(v):
+            clk[0] += scan
+            return v() if callable(v) else v
+
+        def pos(a):
+            clk[0] += 0.03
+            if a != FOOD:
+                return {7: (600, 1000), 8: (200, 750)}[a]
+            fall = max(0, g["buy"] + drop + 0.8 - clk[0])
+            return g["spot"] or (450, round(809 - 300 * fall))
+
+        def adb(*a):
+            if a[2] == "tap" and a[3:] == ("50", "60"):
+                g["buy"], g["buys"] = clk[0], g["buys"] + 1
+            elif a[2] == "swipe":
+                x, y, x2, y2 = map(int, a[3:7])
+                fx, fy = pos(FOOD)
+                g["drags"].append((x, y))
+                clk[0] += 0.6
+                if abs(x - fx) < 45 and abs(y - fy) < 25:                                          # 抓得到才會動
+                    g["spot"], g["moved"] = (x2, y2), g["moved"] or clk[0]
+        pen = types.SimpleNamespace(p=1, pos=pos, asleep=lambda a: False, addr_of=lambda *a: scanned(7), sprite_addrs=lambda: scanned([(7, ""), (8, "")]),
+                                    meals_all=lambda: scanned(lambda: {n: 3 + (n == eater and eaten()) for n in (7, 8)}))
+        ground = lambda pen, a=None: scanned(lambda: {FOOD: pos(FOOD)} if g["buy"] and clk[0] >= g["buy"] + drop and not eaten() else {})
+        fake = types.SimpleNamespace(time=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), strftime=time.strftime, localtime=time.localtime)
+        patch = [(RT, "time", fake), (RT, "DRY", False), (RT, "foods_on_ground", ground), (RT, "shot", lambda: None), (RT, "yes_btn", lambda img: (50, 60)),
+                 (RT, "read", lambda p, a, n: struct.pack("<Q", 0x5000)[:n]), (C, "adb", adb), (C, "set_view", lambda left, layer=None: 0), (C, "screen", lambda: None),
+                 (bubble_log, "done", lambda: True), (soft_retry, "bump", lambda *a, **k: 1), (RT, "wake_pen", lambda: scanned(False))]
+        keep = [(o, k, getattr(o, k)) for o, k, _ in patch]
+        try:
+            for o, k, v in patch:
+                setattr(o, k, v)
+            with contextlib.redirect_stdout(buf):
+                r = RT.feed(pen, dict(no=7, tex=701, x=600, y=1000, addr=7, linked=True, breed=dict(name="豬")), "雜糧", [7])
+        finally:
+            for o, k, v in keep:
+                setattr(o, k, v)
+        return r, g, clk[0] - 1.8e9, buf.getvalue()
+
+    took = {}
+    for scan in (0.9, 4.0):                                                                       # 新、舊讀法
+        for drop, eat, eater, want in ((1, 3, 7, "ok"), (6, 20, 7, "ok"), (2, 5, 8, "stolen")):
+            r, g, sec, out = run(scan, drop, eat, eater)
+            assert r == want and g["buys"] == 1 and len(g["drags"]) == 1 and abs(g["drags"][0][1] - 809) < 20, (scan, drop, eat, r, g, out)
+            took.setdefault(scan, sec)
+        r, g, sec, out = run(scan, 2, None)
+        assert r == "none" and g["buys"] == 1 and "不要再買" in out and sec < 400, (scan, r, g, sec, out)
+    return f"最順的一頭 {took[4.0]:.0f} 秒 → {took[0.9]:.0f} 秒"
+
+
 def t_user():
     """等豬時使用者切到別頁在用:認得出來(廣告、當掉、公告不算),後面進貨、配種都不碰畫面。"""
     import contextlib, io
@@ -479,7 +589,7 @@ def t_pics():
     return "只列不同的、確認後不再列"
 
 
-TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, feed=t_feed, user=t_user, buy=t_buy, pics=t_pics)
+TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, pics=t_pics)
 
 
 def main():

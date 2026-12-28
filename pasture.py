@@ -74,7 +74,7 @@ def goto(ranch):
             C.tap(*SIGN_TO_RANCH)
         else:
             C.tap(*SIGN_TO_PEN)
-        time.sleep(2.5)
+        time.sleep(4.5)                # 2026-12-29:掃記憶體變快(4 秒 → 1 秒),豬出現的時間改在這裡等
     img = C.screen()
     if img is None or in_ranch(img) != ranch:
         raise RuntimeError("切不到" + ("放牧場" if ranch else "小屋"))

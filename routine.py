@@ -28,6 +28,7 @@ import bubble_log
 import feed10
 import grow_weight
 import old_pig
+import mumu_mem
 from mumu_mem import read, IS_BLUE
 
 HERE = C.HERE
@@ -174,6 +175,7 @@ def to_pen(tries=3, ad_wait=90):
     2026-12-16:出貨後遊戲會跳「卡車回來之前放一下廣告」插頁(廣告被 DNS 封鎖,載不出來,卡車回來才自己消失)。
     試完還不在小屋分頁 → 最多再等 ad_wait 秒讓插頁自己消失,不要馬上當失敗叫醒 AI。"""
     closed = 0                          # 關留下的視窗不算在 tries 裡,最多 4 次
+    moved = False                       # 有切頁 → 小屋剛重新載入,等豬都出現才能讀記憶體(2026-12-29 掃描變快,以前靠掃描慢撐過去)
     while tries > 0:
         tries -= 1
         img = shot()
@@ -191,6 +193,7 @@ def to_pen(tries=3, ad_wait=90):
                 closed, tries = closed + 1, tries + 1
                 continue
             C.tap(335, 205)
+            moved = True
             time.sleep(2.5)
             continue
         if C.on_pen(img, None) and C.popup(img) is None:
@@ -198,6 +201,7 @@ def to_pen(tries=3, ad_wait=90):
                 if FEEDING_RANCH:
                     return True
                 C.tap(*R.SIGN_TO_PEN)
+                moved = True
                 time.sleep(2.5)
                 continue
             try:
@@ -205,6 +209,8 @@ def to_pen(tries=3, ad_wait=90):
             except Exception as e:          # noqa: BLE001
                 say(f"切回右頁失敗:{e}")
                 return False
+            if moved:
+                time.sleep(2)
             return True
         if C.popup(img) is not None:
             C.dismiss(img)
@@ -275,7 +281,11 @@ class Pen:
 
     def __init__(self):
         self.p = M.ensure_root()
-        self.regs = M.heap_regions(self.p)
+
+    @property
+    def regs(self):
+        """每次重問:一輪會跑十幾分鐘,遊戲中途多拿的記憶體不在開頭那份清單裡(2026-12-29 前會漏看,豬吃了也沒看到)。"""
+        return M.heap_regions(self.p)
 
     def pigs(self):
         pigs, now, wood = M.state()
@@ -537,7 +547,7 @@ def locate(pen, pig):
     原本分得出是哪頭、現在卻和同圖的別頭分不出來(豬走了但資料列還在)→ 也當作沒看到。"""
     for k in range(3):
         if k:
-            time.sleep(2)
+            time.sleep(4)
         pigs = pen.pigs()[0]
         for q in pigs:
             if (q["tex"] == pig["tex"] and q.get("no") == pig.get("no") and q.get("place") in ("0", None)
@@ -635,7 +645,7 @@ def ship(pen, pig):
         return False
 
     gone = False
-    for k in range(10):                   # 結果視窗開著時記憶體還沒移掉豬 → 回小屋後再等(最多約 30 秒)
+    for k in range(18):                   # 結果視窗開著時記憶體還沒移掉豬 → 回小屋後再等(最多約 90 秒)
         gone = is_gone()
         if gone:
             break
@@ -968,6 +978,20 @@ GRABS = ((0, 0), (-35, 8), (35, 8), (0, -18), (-25, -12), (25, -12), (0, 15))   
 BODY = (-75, 75, -60, 95)                # 豬 sprite 位置 → 身體範圍 x0,x1,y0,y1(2026-12-15 對截圖估的)
 DROP_OX = (0, -40, 40, -70, 70)         # 飼料放在目標豬旁邊的橫向偏移候選(太遠牠不一定會走過去吃)
 COVER_WAIT = 4                          # 飼料全被豬蓋住時,等醒著的豬走開的秒數
+DROP_WAIT = 8                           # 秒:買了飼料等它出現在地上。這個和 EAT_WAIT 以前是靠「掃一次記憶體 4 秒」撐出來的,
+EAT_WAIT = 25                           # 秒:飼料拖到豬旁邊後等牠走過去吃          2026-12-29 掃描變快(mumu_mem.read_many)後改成看時間
+
+
+def still(pen, addr):
+    """這個東西的位置,等它不動了才回傳(剛買的飼料會往下掉)。"""
+    a = pen.pos(addr)
+    for _ in range(10):
+        time.sleep(0.3)
+        b = pen.pos(addr)
+        if b == a:
+            break
+        a = b
+    return a
 
 
 def covered(pt, bodies):
@@ -1028,6 +1052,7 @@ def feed(pen, pig, food, group):
     layer = (struct.unpack("<Q", read(pen.p, addr + mp.PARENT_OFF, 8))[0] & mp._PTR) if addr else mp.pen_layer(pen.p)
     other_addrs = [a for a, _ in pen.sprite_addrs() if a != addr]
     wakes, weights = 0, {}
+    bubbles = not bubble_log.done()       # 泡泡對照圖收齊了就不用讀體重(每次多掃一次記憶體)
 
     def ate(watch=None):
         """有豬吃到了 → "ok"(目標/同圖那組)或 "stolen"(別頭);還沒 → None。"""
@@ -1035,7 +1060,7 @@ def feed(pen, pig, food, group):
         eaters = sorted(n for n, c in now.items() if c > before.get(n, 0))
         if not eaters:
             return None
-        if watch:
+        if watch and bubbles:
             row = pen.row(eaters[0])
             watch.save(eaters[0], food, weights.get(eaters[0]), row and row.get("weight"))
         cost = f"(-{PRICE[food]}pt)" if PRICE[food] else ""
@@ -1071,9 +1096,14 @@ def feed(pen, pig, food, group):
         if mine is not None and struct.unpack("<Q", read(pen.p, mine + mp.PARENT_OFF, 8))[0] & mp._PTR != layer:
             mine = None                   # 已經從地上消失
         if mine is None:
-            mine = next((f for f in foods_on_ground(pen, addr) if f not in had), None)
+            end = time.time() + (DROP_WAIT if attempt == 0 else 0)      # 剛買的要等它落地
+            while True:
+                mine = next((f for f in foods_on_ground(pen, addr) if f not in had), None)
+                if mine is not None or time.time() > end:
+                    break
+                time.sleep(1)
         if mine is not None:
-            pos = pen.pos(mine)
+            pos = still(pen, mine)
         elif attempt == 0:
             pos = (FOOD_DROP[0] - C.set_view(x < C.EDGE, layer), FOOD_DROP[1])
         else:
@@ -1126,11 +1156,13 @@ def feed(pen, pig, food, group):
         except Exception:                 # noqa: BLE001
             pass
         dst = (round(max(40, min(860, x + shift + ox))), max(660, min(1180, y + 10)))
-        weights = {n: r.get("weight") for n, r in M.rows(pen.p, pen.regs).items()}
+        if bubbles:
+            weights = {n: r.get("weight") for n, r in M.rows(pen.p, pen.regs).items()}
         C.adb("shell", "input", "swipe", *map(str, src), *map(str, dst), "600")
         watch = bubble_log.Watch(C.screen)    # 2026-12-16:截泡泡圖對照增重級距
-        for _ in range(4):
-            time.sleep(2)
+        end = time.time() + EAT_WAIT
+        while time.time() < end:
+            time.sleep(1.5)
             r = ate(watch)
             if r:
                 return r
@@ -1152,10 +1184,13 @@ def main():
     """包一層:不管 _main 怎麼結束(回 2、丟例外),都盡量讓遊戲停在小屋。
     2026-12-15:巡場每次都會進放牧場(拉回/數頭數),中途出錯(讀記憶體失敗等)就直接結束,畫面會一直停在放牧場。"""
     code = 2
+    mumu_mem.FAST = True                      # 這支和 pasture.py 裡的等待都是看時間,掃描快慢不影響
     try:
         code = _main()
         return code
     finally:
+        if not mumu_mem.FAST:                  # 只是變慢,不影響結果;hourly.py 記下來,一直這樣 health.py 會警告
+            say("掃記憶體退回慢的讀法(mumu_mem.read_many)")
         if not DRY and "--ensure-pen" not in sys.argv:
             try:
                 global FEEDING_RANCH
@@ -1447,7 +1482,7 @@ def _main():
     if not DRY and not user:
         n_seen = len(pigs)
         pigs, wood = pen.pigs()
-        for _ in range(3):                # 2026-12-22 18:36 有一輪整個讀不到豬(清單空白)→ 確認在小屋後重讀
+        for _ in range(5):                # 2026-12-22 18:36 有一輪整個讀不到豬(清單空白)→ 確認在小屋後重讀
             if not n_seen or any("no" in q and q.get("breed") for q in pigs):
                 break
             to_pen()

@@ -16,7 +16,7 @@
 """
 import csv, datetime as dt, json, os, re, struct, sys
 import numpy as np
-from mumu_mem import pid, maps, read, IS_BLUE   # 環境變數 MUMU_DEV=127.0.0.1:16416 → 賺錢號
+from mumu_mem import pid, maps, read, read_many, IS_BLUE   # 環境變數 MUMU_DEV=127.0.0.1:16416 → 賺錢號
 from mumu_poop import census, heap_regions, ensure_root
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -221,8 +221,7 @@ def rows(p, regs):
     2026-12-11:記憶體裡留有舊副本,掃描時遊戲剛好改寫資料就可能只掃到舊的(拉丁豬餵 12 次讀成 1 次),
     所以同一個行程裡進食紀錄不准倒退。"""
     best = {}
-    for s, e in regs:
-        d = read(p, s, e - s)
+    for d in read_many(p, regs):
         for m in DATE_RE.finditer(d):
             o = m.start() - 24          # 這格是 date → 前一格是 no
             vals = [_sstr(p, d, o + 24 * k) for k in range(len(COLS))]

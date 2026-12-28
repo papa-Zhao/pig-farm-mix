@@ -685,6 +685,7 @@ def start(money, auto=False):
         log = (f"{time.strftime('%Y-%m-%d %H:%M')} " + ("(自動)" if auto else "")
                + ("出貨 " + "、".join(sold) + ";" if sold else "") + gain + ("餵 " + "、".join(fed) + ";" if fed else "") + f"routine 失敗(代碼 {code})")
         return dict(mode="STOP", time=now, shipped=shipped, fed=fed, need_ai=[f"routine 失敗(代碼 {code})"], log=log)
+    slow = "掃記憶體退回慢的讀法" in out
     user = bool(re.search(r"^使用者在用遊戲", out, re.M))       # 2026-12-28:等豬時使用者切到別頁 → 後面要碰畫面的都留到下一輪
     import cleaner_status
     cs, cwarn = cleaner_status.status(money, restart=True, clear_stuck=True)   # routine 成功 = 畫面是乾淨小屋
@@ -847,7 +848,7 @@ def start(money, auto=False):
            + f"小屋 {pen_n}" + (f";{pt}pt" if pt is not None else "")
            + (";需要AI:" + " / ".join(need_ai) if need_ai else ""))
     return dict(mode="FULL" if need_ai or due else "QUICK", time=now, shipped=shipped, fed=fed, did=did,
-                need_ai=need_ai, due=due, log=log, pt=pt, wake=bool(need_ai), rescan=lost, user=user)
+                need_ai=need_ai, due=due, log=log, pt=pt, wake=bool(need_ai), rescan=lost, user=user, slow=slow)
 
 
 def entries(runs, pt_now):
@@ -1030,7 +1031,7 @@ def main_auto(money):
     beat.set()
     gamelock.drop(lock, text)
     note_run(money, r["mode"], need=len(r.get("need_ai") or []), **({"wait": waited} if waited >= 0.5 else {}), **({"healed": healed} if healed else {}),
-             **({"user": True} if r.get("user") else {}))
+             **{k: True for k in ("user", "slow") if r.get(k)})
     if r.get("rescan") and not r.get("wake"):       # 要叫醒 AI 時不搶畫面,下一輪再掃
         try:
             import codex_watch

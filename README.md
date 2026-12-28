@@ -110,7 +110,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `daily_prep.py`、`daily_report.py`、`account_state.py`、`rank_info.py`
 
 **讀遊戲畫面和記憶體(只讀)**
-- `mumu_mem.py`、`mumu_dev.py`、`mumu_pig_state.py`、`mumu_poop.py`;`adb_path.py`:adb 的位置
+- `mumu_mem.py`(`read_many`:掃整個遊戲記憶體的壓縮讀法,4 秒 → 1 秒;`FAST` 目前只有 `routine.py`、`sweeper.py` 打開,別支要先把靠掃描慢撐出來的等待改成看時間)、`mumu_dev.py`、`mumu_pig_state.py`、`mumu_poop.py`;`adb_path.py`:adb 的位置
 - `pen_count.py`、`pen_label.py`、`pen_list.py`、`pt_ocr.py`、`ocr_boxes.ps1`、`ocr_win.ps1`、`bubble_log.py`
 - `auction_list.py`、`auction_species.py`、`mumu_auction_scan.py`
 - `auction_weight.py`:每小時找拍賣場剩 1 小時內(排程多看 35 分鐘,免得兩台都在巡場時太晚報)、小於 23kg 或大於 41kg 的小豬(使用者拚大小獎章用),只看不出價;使用者已經有那種章的品種不提醒。改巡場時間要一起改裡面的 `patrol`

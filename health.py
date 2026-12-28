@@ -19,6 +19,7 @@ RUNS = os.path.join(HERE, "logs", "patrol_runs.jsonl")
 LOGIN_CMD = r'& "$env:USERPROFILE\.local\bin\claude.exe" auth login'
 LOGIN_DAYS = 7                              # 剩幾天開始提醒
 LOGIN_EARLY = 3                             # CLI 說「最早」會在到期日前 3 天就失效
+SLOW_SCANS = 3                              # 24 小時內幾輪退回慢的記憶體讀法 → 警告(偶爾一次是 adb 閃斷)
 GAP_MIN, SLOW_MIN = 70, 30                  # 分鐘:兩輪開始時間差超過 → 中斷;一輪跑超過 → 太久
 TASKS = {"養豬場 BLUE 自動巡場": 60, "養豬場 賺錢號 自動巡場": 60, "pig-sweeper-blue": 20, "pig-sweeper-money": 20,
          "養豬場 拍賣體重": 80, "養豬場 BLUE 週任務": 25 * 60, "養豬場 賺錢號 週任務": 25 * 60}      # 幾分鐘內該跑過
@@ -74,6 +75,8 @@ def patrols(now):
         slow = [r for r in done if r["min"] > SLOW_MIN]
         if slow:
             warn.append(f"{name} 有 {len(slow)} 輪跑超過 {SLOW_MIN} 分鐘:" + "、".join(f"{r['at']:%H:%M}({r['min']:.0f} 分)" for r in slow[:4]))
+        if (n := sum(bool(r.get("slow")) for r in done)) >= SLOW_SCANS:
+            warn.append(f"{name} 有 {n} 輪掃記憶體退回慢的讀法,一輪會多好幾分鐘(mumu_mem.read_many;多半是 MuMu 更新後 dd 或 gzip 不一樣)")
         skip, healed = [r for r in day if r["mode"] == "SKIP"], [r for r in done if r.get("healed")]
         mins = sorted(r["min"] for r in done)
         info.append(f"{name} 24 小時 {len(done)} 輪" + (f",一輪中位數 {mins[len(mins) // 2]:.0f} 分、最久 {mins[-1]:.0f} 分" if mins else "")

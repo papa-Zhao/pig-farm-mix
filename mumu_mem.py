@@ -1,5 +1,5 @@
 """透過 MuMu 的 adb root 唯讀遊戲記憶體(/proc/<pid>/mem)。只讀不寫。"""
-import subprocess, re, time, sys, os
+import subprocess, re, time, sys, os, zlib
 import numpy as np
 from adb_path import ADB
 
@@ -7,6 +7,8 @@ from adb_path import ADB
 DEV = os.environ.get("MUMU_DEV", "127.0.0.1:16384")
 IS_BLUE = DEV == "127.0.0.1:16384"
 PKG = "jp.j_o_e.NewPigCnt"
+FAST = False                             # True = read_many 用壓縮讀法。routine.py 會打開;別支程式有些等待是靠掃描慢撐出來的,檢查過才開
+PACK = 100                               # 一次指令最多讀幾塊:指令太長(約 4KB)adb 會整個沒有回應
 
 
 def sh(cmd, binary=False, timeout=60):
@@ -43,6 +45,35 @@ def read(p, addr, size):
     data = sh(f"dd if=/proc/{p}/mem bs={bs} skip={skip} count={cnt} 2>/dev/null", binary=True)
     off = addr - skip * bs
     return data[off:off + size]
+
+
+def read_many(p, regs):
+    """讀很多塊(掃整個遊戲記憶體用),依 regs 的順序給出每一塊的內容。
+    FAST:在模擬器裡一次讀完、壓縮後才傳(約 100MB 只傳 10MB),掃一次 3.7 秒 → 0.7~0.9 秒(2026-12-29 兩台實測,內容一樣)。
+    長度不對(遊戲剛好放掉其中一塊)、adb 出錯 → 這支程式後面都改回一塊一塊讀。"""
+    global FAST
+    regs = list(regs)
+    if FAST:
+        try:
+            return _packed(p, regs)
+        except (OSError, ValueError, zlib.error, subprocess.SubprocessError):
+            FAST = False
+    return (read(p, s, e - s) for s, e in regs)
+
+
+def _packed(p, regs):
+    out = []
+    for i in range(0, len(regs), PACK):
+        part = regs[i:i + PACK]
+        d = zlib.decompress(sh("for r in " + " ".join(f"{s}:{e - s}" for s, e in part) + f"; do dd if=/proc/{p}/mem bs=1048576 "
+                               "iflag=skip_bytes,count_bytes skip=${r%:*} count=${r#*:} 2>/dev/null; done | gzip -1", binary=True), 31)
+        if len(d) != sum(e - s for s, e in part):
+            raise ValueError("讀到的長度不對")
+        o = 0
+        for s, e in part:
+            out.append(d[o:o + e - s])
+            o += e - s
+    return out
 
 
 if __name__ == "__main__":
