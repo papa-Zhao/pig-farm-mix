@@ -340,7 +340,7 @@ def apple_pick(plan, items):
 
 def keep_table(plan):
     """抓到後看得到的組別(星數/挑食/放牧;公母價值不同才分開)各從第幾繩起就留:1 = 第一繩就留、2 = 第二繩起、3 = 最後一繩才留。
-    場上剩哪些豬每次不同,這裡用平均的場地算;狩獵中照真正剩下的顏色判斷(judge)。→ [{color, 1: [(條件字, 新圖鑑機率)], 2: […], 3: […]}]"""
+    場上剩哪些豬每次不同,這裡用平均的場地算;狩獵中照真正剩下的顏色判斷(judge)。→ [{color, 1: [條件字], 2: […], 3: […]}]"""
     o, out = odds(plan), []
     bar = {1: o.typical(ROPES - 1, PIGS - 1)[0], 2: o.typical(ROPES - 2, PIGS - 2)[0]}
     for col in plan["color_order"]:
@@ -353,7 +353,9 @@ def keep_table(plan):
             mean = {s: sum(worth(c, s) for c in cs) / len(cs) for s in "♀♂"}
             stage = {s: next((i for i in (1, 2) if w > 0 and w >= bar[i]), 3) for s, w in mean.items()}
             for s in (["♀♂"] if stage["♀"] == stage["♂"] else "♀♂"):
-                row[stage[s[0]]].append((f"★{rare}{picky or ''}{'要放牧' if exer else ''}{'' if len(s) > 1 else s}", round(p, 2)))
+                w = mean[s[0]]
+                note = f"{w * 1000:.0f}pt" if plan.get("event") else "配種用" if w and not p else f"{p:.0%}"
+                row[stage[s[0]]].append(f"★{rare}{picky or ''}{'要放牧' if exer else ''}{'' if len(s) > 1 else s}({note})")
         out.append(row)
     return out
 
@@ -363,8 +365,12 @@ STAGES = {1: "第一繩就留", 2: "第二繩起留", 3: "最後一繩才留"}
 
 def keep_lines(plan):
     """留的規則,一個顏色一行(狩獵 log、巡場 log 共用)。"""
-    return [f"{t['color']}:" + ";".join(f"{STAGES[i]} " + "、".join(f"{x}({p:.0%})" for x, p in t[i]) for i in (1, 2, 3) if t[i])
-            for t in keep_table(plan)]
+    return [f"{t['color']}:" + ";".join(f"{STAGES[i]} " + "、".join(t[i]) for i in (1, 2, 3) if t[i]) for t in keep_table(plan)]
+
+
+def keep_rule(plan):
+    return ("留的條件:這一組平均的價值 ≥ 放生、用剩下的繩子繼續抓的期望值(括號 = " + ("平均淨利" if plan.get("event") else "新圖鑑機率") + ");"
+            + ("最後一繩抓到的一律留" if plan["last_keep"] else "最後一繩沒價值也放生"))
 
 
 AIM_RULE = "每繩有 3 個時機:前兩個只等價值最高的顏色,最後一個才照順序放寬"
@@ -375,7 +381,7 @@ def describe(plan):
     return [f"地點:{plan['field']};券:{plan['ticket']}券({plan['ticket_btn']})",
             "瞄準顏色順序:" + " > ".join(f"{o['color']}(新 {o['new']}/{o['n']}" + (f",地區唯一 {o['uniq']}" if o.get("uniq") else "") + ")"
                                         for o in plan["colors"]) + ";" + AIM_RULE, *keep_lines(plan),
-            "留的條件:這一組平均的價值 ≥ 放生、用剩下的繩子繼續抓的期望值(括號 = 新圖鑑機率);" + ("最後一繩抓到的一律留" if plan["last_keep"] else "最後一繩沒價值也放生")]
+            keep_rule(plan)]
 
 
 def picky_label(foods):

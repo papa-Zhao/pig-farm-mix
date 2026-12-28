@@ -318,7 +318,7 @@ def hunt_plan_lines(pick):
         lines += [f"    {i}. {pad(o['color'])}  新圖鑑 {o['new']}/{o['n']}"
                   + (f"(地區唯一:{'、'.join(o['uniq_names'])})" if o.get("uniq") else "") for i, o in enumerate(plan["colors"], 1)]
         lines.append("  " + hunt_plan.AIM_RULE)
-        lines.append("  留的條件(這一組的價值比放生、繼續抓的平均高;括號 = 新圖鑑機率):")
+        lines.append("  " + hunt_plan.keep_rule(plan))
         lines += ["    " + x for x in hunt_plan.keep_lines(plan)]
     except Exception as e:              # noqa: BLE001
         lines.append(f"  (規則摘要失敗:{e})")

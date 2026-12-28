@@ -299,6 +299,10 @@ def t_hunt():
         b = plan(*[pig(n, "肉色", 2, 2 * (n == 1)) for n in range(1, 6)], *[pig(n, "米色", 3, 2 * (n < 8)) for n in range(6, 9)])
         assert not says(b, 2, ["米色"] * 2, 2) and says(b, 2, ["肉色"], 1)          # 20% 的那組:還有 67% 的米色就放生,只剩肉色就留
         mom = plan(pig(1, "肉色", 2) | dict(parent=(.6, 0.)), pig(2, "肉色", 3))
+        mom["color_order"] = ["肉色"]
+        assert P.keep_lines(mom) == ["肉色:第一繩就留 ★2不挑食♀(配種用);最後一繩才留 ★2不挑食♂(0%)、★3不挑食(0%)"], P.keep_lines(mom)
+        ev = dict(plan(*[pig(n, "白色", 3) | dict(net=1500 * n, prob=1) for n in (1, 2)]), event=True, color_order=["白色"])
+        assert P.keep_lines(ev)[0].endswith("★3不挑食(2250pt)") and "平均淨利" in P.keep_rule(ev), P.keep_lines(ev)
         assert says(mom, 2, ["肉色"], 1, "♀") and not says(mom, 2, ["肉色"], 1, "♂")   # 能配出新圖鑑的只要 ♀
         assert P.apple_pick(mom, {"紅蘋果": 1, "青蘋果": 1})[0] == "紅蘋果" and P.apple_pick(mom, {"青蘋果": 1}) is None is P.apple_pick(a, {"紅蘋果": 9})
         both = plan(*[pig(n, "肉色", 2) | dict(parent=(.6, 0.)) for n in range(1, 5)], *[pig(n, "白色", 2, 2 * (n == 5)) for n in range(5, 9)])
