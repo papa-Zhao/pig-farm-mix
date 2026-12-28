@@ -11,8 +11,8 @@
 
   python codex_web_sync.py --done-medal ai|money
                                            把印出來的 WEB_MEDAL_* 寫進網站之後執行(2026-12-26 加,重量小章/大章,資料來自 codex_medal.py)
-  python codex_web_sync.py --mine 檔案.txt  使用者本人的 doc(pig-farm,只讀)用 db_get as_file 存下來 → 算出他還沒登錄的品種,
-                                           存 my_codex.json 給 auction_weight.py 用(2026-12-26 使用者要求每天自動更新)
+  python codex_web_sync.py --mine 檔案.txt  使用者本人的 doc(pig-farm,只讀)用 db_get as_file 存下來 → 算出他還沒登錄的品種、
+                                           已經有小章/大章的品種,存 my_codex.json 給 auction_weight.py 用(2026-12-26 使用者要求每天自動更新)
 
 資料來源:BLUE = codex_blue.json(codex_scan.py)+ farm_state.json codex_img + codex_pending.json;賺錢號 = codex_money.json。
 名稱:用 pNo 對到網站清單(圖鑑網站\\index.html 裡的 {"n":名稱,…,"no":pNo});對不到再用去掉 / ( ) 空白後的名稱比。
@@ -144,11 +144,12 @@ def stale(acct):
     return False
 
 
-MINE, MINE_DROP = "my_codex.json", 5      # 比上次少超過 5 種 = 讀錯檔或網站資料壞了,不覆蓋
+MINE, MINE_DROP = "my_codex.json", 5      # 登錄或獎章比上次少超過 5 種 = 讀錯檔或網站資料壞了,不覆蓋
 
 
 def save_mine(path):
-    """使用者在圖鑑網站勾的已收錄 → my_codex.json {"date", "have": 幾種, "miss": [圖鑑 1-6 卷裡還沒登錄的 pNo]}。只寫本機。"""
+    """使用者在圖鑑網站勾的 → my_codex.json {"date", "have": 登錄幾種, "miss": [圖鑑 1-6 卷裡還沒登錄的 pNo],
+    "s": [已有小章的 pNo], "l": [已有大章的 pNo]}(2026-12-28 加 s / l)。只寫本機。"""
     d = read_seed(path)
     got = d.get("got", d) if isinstance(d, dict) else d
     names = {norm(k) for k in got if not isinstance(got, dict) or got[k]}
@@ -162,11 +163,22 @@ def save_mine(path):
     if not by_no or not have or len(have) < len(was) - MINE_DROP:
         print(f"⚠ 使用者名單看起來不對(讀到 {len(have)} 種,上次 {len(was)} 種),沒有更新 {MINE}")
         return 1
-    json.dump({"date": time.strftime("%Y-%m-%d"), "have": len(have), "miss": sorted(all_no - have)},
+    # 獎章用網站清單的 pNo 對,不用豬名(武士豬有 #51 和 #161 5 星兩種,遊戲裡同名)
+    md = d.get("md") or {} if isinstance(d, dict) else {}
+    s, l = ([norm(k) for k, v in md.items() if v[i]] for i in (0, 1))
+    small, large = (sorted(no for no, n in by_no.items() if norm(n) in x) for x in (s, l))
+    before = len(old.get("s", [])) + len(old.get("l", []))
+    if len(small) + len(large) < before - MINE_DROP:
+        print(f"⚠ 使用者的獎章看起來不對(讀到 {len(small) + len(large)} 個,上次 {before} 個),沒有更新 {MINE}")
+        return 1
+    lost = sorted(set(s + l) - {norm(n) for n in by_no.values()})
+    if lost:
+        print(f"獎章對不到品種(當成沒有):{'、'.join(lost)}")
+    json.dump({"date": time.strftime("%Y-%m-%d"), "have": len(have), "miss": sorted(all_no - have), "s": small, "l": large},
               open(os.path.join(HERE, MINE), "w", encoding="utf-8"), ensure_ascii=False)
     title = {r[0]: r[iN] for r in about["pigs"]}
     new = [title[n] for n in sorted(have - was)] if was else []
-    print(f"{MINE}:使用者已登錄 {len(have)} 種,沒登錄 {len(all_no - have)} 種" + (f";新登錄 {'、'.join(new)}" if new else ""))
+    print(f"{MINE}:使用者已登錄 {len(have)} 種,沒登錄 {len(all_no - have)} 種;小章 {len(small)} 種、大章 {len(large)} 種" + (f";新登錄 {'、'.join(new)}" if new else ""))
     return 0
 
 

@@ -73,7 +73,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `mumu_mem.py`、`mumu_dev.py`、`mumu_pig_state.py`、`mumu_poop.py`
 - `pen_count.py`、`pen_label.py`、`pen_list.py`、`pt_ocr.py`、`ocr_boxes.ps1`、`ocr_win.ps1`、`bubble_log.py`
 - `auction_list.py`、`auction_species.py`、`mumu_auction_scan.py`
-- `auction_weight.py`:每小時找拍賣場剩 1 小時內、小於 23kg 或大於 41kg 的小豬(使用者拚大小獎章用),只看不出價。改巡場時間要一起改裡面的 `patrol`
+- `auction_weight.py`:每小時找拍賣場剩 1 小時內、小於 23kg 或大於 41kg 的小豬(使用者拚大小獎章用),只看不出價;使用者已經有那種章的品種不提醒。改巡場時間要一起改裡面的 `patrol`
 - `auction_mine.py`:使用者自己的帳號「出品中」的小豬是什麼品種(用兩個 AI 帳號的拍賣列表查,查不到就寫查不到),只看不出價
 - `ai_adb.ps1`、`money_adb.ps1`:手動截圖和點擊;`ad_dns.ps1`:廣告 DNS
 

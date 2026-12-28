@@ -10,6 +10,7 @@ r"""拍賣場找「快結束、體重特別輕或特別重」的小豬(使用者
 重要:拍賣列表只會列出「看的那個帳號圖鑑已收錄」的品種(2026-12-26 實測:兩台列表 73 / 86 種,全在各自圖鑑裡)
      → 兩台都看再合併。兩台都沒收錄的品種還是看不到。使用者自己沒收錄的在他的拍賣也搜尋不到
      (使用者 2026-12-26 確認)→ 不放進提醒,只寫幾隻沒列;名單是 my_codex.json,每日日報從圖鑑網站更新(codex_web_sync.py --mine)。
+     使用者已經有章的也不提醒(2026-12-28 要求):大的看大章、小的看小章,分開算;同一份名單,只寫進 log。
 運作:
   1. 等這台沒人用(lock 不在、離下一輪巡場還有 MARGIN 分鐘以上),建 lock。兩台同時進行。
   2. 養殖中心 → 拍賣 → 尋找(不設條件)→ 點「期限↑」變成快結束的在前 → 往下捲,
@@ -26,7 +27,7 @@ import argparse, datetime as dt, json, os, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "auction_weight.json")
-MINE = os.path.join(HERE, "my_codex.json")      # 使用者自己的圖鑑收錄(日報每天從圖鑑網站更新):{"date", "miss": [沒登錄的 pNo]}
+MINE = os.path.join(HERE, "my_codex.json")      # 使用者自己的圖鑑(日報每天從圖鑑網站更新):{"date", "miss": [沒登錄的 pNo], "s": [已有小章的], "l": [已有大章的]}
 LOG = os.path.join(HERE, "logs", "auction_weight.log")
 LOG_KEEP = 400000                       # log 超過這麼多位元組就只留後半
 PY = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Python312", "python.exe")
@@ -284,14 +285,14 @@ def pick(records, low, high):
         end = ends_at(r)
         name, color, graze = nm.get(r["bType"], (f"沒資料的品種 #{r['bType']}", "", False))
         rows.append(dict(key=key(r), size="小" if kg < low else "大", kg=kg, name=name, pNo=r["bType"], rare=r["rare"], color=color,
-                         own=r["bType"] not in mine.get("miss", []), sex="♂" if r["sex"] == "0" else "♀", food=FOOD.get(r["food"], r["food"]), graze=graze,
+                         own=r["bType"] not in mine.get("miss", []), medal=r["bType"] in mine.get("s" if kg < low else "l", []), sex="♂" if r["sex"] == "0" else "♀", food=FOOD.get(r["food"], r["food"]), graze=graze,
                          price=r["price"], bids=r["bidcount"], seller=r["oname"], end=end.strftime("%H:%M:%S"), end_ts=end.timestamp()))
     return sorted(rows, key=lambda x: x["end_ts"])
 
 
 def text(x):
     return (f"{x['end']} 結束(剩 {max(0, x['end_ts'] - time.time()) / 60:.0f} 分)|{x['kg']:.1f}kg {x['name']} {x['sex']}|★{x['rare']} {x['color']}|{x['food']}{'、要放牧' if x['graze'] else ''}"
-            f"|{x['price']}pt({x['bids']} 標)|{x['seller']}" + ("" if x["own"] else "|⚠ 你還沒登錄,搜尋不到"))
+            f"|{x['price']}pt({x['bids']} 標)|{x['seller']}" + ("" if x["own"] else "|⚠ 你還沒登錄,搜尋不到") + (f"|已有{x['size']}章" if x["medal"] else ""))
 
 
 def card(x):
@@ -401,10 +402,10 @@ def main():
     rows = pick(merged.values(), a.low, a.high)
     missed = [ACCOUNTS[w]["name"] for w in todo if w not in got or not got[w]["complete"]]
     told = {k: v for k, v in old.get("told", {}).items() if v > time.time()}       # 報過、還沒結束的
-    new = [x for x in rows if x["key"] not in told and x["own"]]
-    hidden = sum(not x["own"] for x in rows)
+    new = [x for x in rows if x["key"] not in told and x["own"] and not x["medal"]]
+    hidden, medal = sum(not x["own"] for x in rows), sum(x["medal"] for x in rows)
     print(f"合併 {len(merged)} 筆,符合 {len(rows)} 隻" + (f",新的 {len(new)} 隻" if a.notify else "")
-          + (f",{hidden} 隻是使用者沒登錄的" if hidden else ""))
+          + (f",{hidden} 隻是使用者沒登錄的" if hidden else "") + (f",{medal} 隻使用者已經有章" if medal else ""))
     for x in rows:
         print("  " + x["size"] + " " + text(x) + ("(報過)" if a.notify and x["key"] in told else ""))
     if a.notify:
