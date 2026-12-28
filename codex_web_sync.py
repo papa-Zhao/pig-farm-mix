@@ -12,7 +12,8 @@
   python codex_web_sync.py --done-medal ai|money
                                            把印出來的 WEB_MEDAL_* 寫進網站之後執行(2026-12-26 加,重量小章/大章,資料來自 codex_medal.py)
   python codex_web_sync.py --mine 檔案.txt  使用者本人的 doc(pig-farm,只讀)用 db_get as_file 存下來 → 算出他還沒登錄的品種、
-                                           已經有小章/大章的品種,存 my_codex.json 給 auction_weight.py 用(2026-12-26 使用者要求每天自動更新)
+                                           已經有小章/大章的品種,存 my_codex.json 給 auction_weight.py 用(2026-12-26 使用者要求每天自動更新)。
+                                           整份 doc 也留一份在 logs\\my_codex\\日期.json(12-28):他勾的進度只存在網站上,資料壞了可以照著補回去
 
 資料來源:BLUE = codex_blue.json(codex_scan.py)+ farm_state.json codex_img + codex_pending.json;賺錢號 = codex_money.json。
 名稱:用 pNo 對到網站清單(圖鑑網站\\index.html 裡的 {"n":名稱,…,"no":pNo});對不到再用去掉 / ( ) 空白後的名稱比。
@@ -144,6 +145,7 @@ def stale(acct):
     return False
 
 
+MINE_COPY = os.path.join("logs", "my_codex")
 MINE, MINE_DROP = "my_codex.json", 5      # 登錄或獎章比上次少超過 5 種 = 讀錯檔或網站資料壞了,不覆蓋
 
 
@@ -174,6 +176,8 @@ def save_mine(path):
     lost = sorted(set(s + l) - {norm(n) for n in by_no.values()})
     if lost:
         print(f"獎章對不到品種(當成沒有):{'、'.join(lost)}")
+    os.makedirs(MINE_COPY, exist_ok=True)
+    json.dump(d, open(os.path.join(MINE_COPY, time.strftime("%Y-%m-%d") + ".json"), "w", encoding="utf-8"), ensure_ascii=False)
     json.dump({"date": time.strftime("%Y-%m-%d"), "have": len(have), "miss": sorted(all_no - have), "s": small, "l": large},
               open(os.path.join(HERE, MINE), "w", encoding="utf-8"), ensure_ascii=False)
     title = {r[0]: r[iN] for r in about["pigs"]}

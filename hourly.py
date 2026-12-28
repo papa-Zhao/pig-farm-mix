@@ -965,7 +965,7 @@ def main_auto(money):
     os.chdir(HERE)
     path = os.path.join(HERE, "logs", c["autolog"])
     trim_log(path, 4)                      # 加上這次 = 近 5 則
-    sys.stdout = open(path, "a", encoding="utf-8")
+    sys.stdout = open(path, "a", encoding="utf-8", buffering=1)      # 逐行寫入:被強制結束(40 分鐘)時才查得到停在哪一步
     sys.stderr = sys.stdout
     print(f"===== {time.strftime('%Y-%m-%d %H:%M:%S')} 自動巡場")
     lock, text = os.path.join(HERE, c["lock"]), c["lock_text"] + "(自動)"

@@ -6,7 +6,7 @@ r"""系統健康檢查(2026-12-28):每天日報跑一次,平常全部正常;有�
 - Claude CLI 登入期限:過期後叫醒 AI、拍賣提醒、行事曆通知全部停,只有使用者能登入 → 提早 7 天放進「今天要你做的」
 - 兩台巡場:24 小時內跑幾輪、有沒有中斷、跳過、跑太久、畫面卡住自己恢復幾次(hourly.py 每輪記一行 logs\patrol_runs.jsonl)
 - Windows 排程:有沒有被停用、不見、太久沒跑、上次結果不是 0
-- 行事曆通知送不出去的次數、磁碟空間、圖鑑網站兩頁是否一致、程式改了超過一天沒 commit、有沒有還沒 push 的
+- 行事曆通知送不出去的次數、磁碟空間、圖鑑網站兩頁是否一致、使用者自己的進度有沒有每天備份(logs\my_codex)、程式改了超過一天沒 commit、有沒有還沒 push 的
 check() → (todo, warn, info):todo = 只有使用者能做(HTML);warn = 有問題,日報的 AI 要寫一行;info = 參考數字。
 """
 import datetime, html, json, os, re, shutil, subprocess, sys, time
@@ -126,7 +126,11 @@ def site(now):
     import event_new as E
     got = [{x["no"]: x for x in json.loads(re.search(r"^const D=(\{.*\});$", open(p, encoding="utf-8").read(), re.M).group(1))["p"]} for p in E.pages()]
     diff = sorted({n for g in got for n in g.keys() | got[0].keys() if g.get(n) != got[0].get(n)})
-    return [], ([f"圖鑑網站首頁和 V3 頁的豬不一樣:{diff[:8]}(python event_new.py page)"] if diff else []), []
+    d = os.path.join(HERE, "logs", "my_codex")           # codex_web_sync.py --mine 每天留一份
+    last = max((x[:10] for x in os.listdir(d)), default="") if os.path.isdir(d) else ""
+    late = not last or (now.date() - datetime.date.fromisoformat(last)).days > 2
+    return [], ([f"圖鑑網站首頁和 V3 頁的豬不一樣:{diff[:8]}(python event_new.py page)"] if diff else []) + (
+        [f"使用者在圖鑑網站的進度{last + ' 之後就' if last else ''}沒有備份(日報步驟 3a-1)"] if late else []), [f"使用者進度備份到 {last}"] if last else []
 
 
 def code(now):
