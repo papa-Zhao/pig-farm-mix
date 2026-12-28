@@ -557,8 +557,12 @@ def t_first():
     def run_py(c, args, timeout=900):
         calls.append(args[0])
         n = int(args[args.index("--n") + 1]) if "--n" in args else 0
+        if "--ensure-pen" in args:
+            return 0, ""
         if args[0] == "routine.py":
             assert "--no-ship" in args, args
+            if here[0] == "卡住":
+                raise H.subprocess.TimeoutExpired("routine.py", timeout)
             return 0, "餵 新豬 no9 玉米(-300pt)\n" + ("使用者在用遊戲(…),這輪收手\n" if here[0] else "現況:\n點數 8700\n")
         return 0, "".join(f"進貨 A級 第 {i + 1} 頭 OK(小屋 7 頭)\n" for i in range(n)) + "餵 豬8 no8 雜糧\n現況:\n點數 8000\n" if args[0] == "buy.py" else ""
 
@@ -584,6 +588,8 @@ def t_first():
         assert go(False, 5, 0) == ((8700, 7), new, ["routine.py"], False, 1), go(False, 5, 0)                  # 狩獵 2 頭 → 最後餵一次
         here[0] = True
         assert go(True, 7, 1, wood=None) == ((9000, 7), new, ["routine.py"], True, 1), go(True, 7, 1, wood=None)     # 使用者來了 → 地板到期也先不買
+        here[0] = "卡住"
+        assert go(True, 7, 1) == ((9000, 7), [], ["routine.py"] * 2, False, 1), go(True, 7, 1)      # 逾時 → 回到小屋、不叫醒 AI
     finally:
         for (o, k), v in keep.items():
             setattr(o, k, v)

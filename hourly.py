@@ -573,7 +573,11 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
 
     # 2026-12-29:狩獵抓到的、配種生的新豬當輪就吃第一餐(用點數買的 buy.py 已經餵了);以前要等 48 分鐘後的下一輪
     if fresh and not st.get("user_here") and not any("回不到" in x for x in need):
-        code, o = run_py(c, ["routine.py", "--no-ship", "--stay", "0.1"])      # 0.1:只等 3 分鐘內會餓的,6 分鐘後不再開始餵
+        try:
+            _, o = run_py(c, ["routine.py", "--no-ship", "--stay", "0.1"])      # 0.1:只等 3 分鐘內會餓的,6 分鐘後不再開始餵
+        except subprocess.TimeoutExpired:       # 不叫醒 AI:下一輪本來就會餵
+            print("新豬第一餐沒餵完(逾時),下一輪再餵")
+            _, o = run_py(c, ["routine.py", "--ensure-pen"], timeout=180)
         need.extend(re.findall(r"^需要AI:(.*)$", o, re.M))
         if fed is not None:
             fed.extend(re.findall(r"^餵 (.+)$", o, re.M))
