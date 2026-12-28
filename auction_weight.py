@@ -131,23 +131,27 @@ def scan(who, hours, newest=False):
 
     def open_search():
         """養殖中心 → 拍賣,等到搜尋頁出現。先跳出來的競拍結果按 OK 關掉
-        (這時還沒點任何一隻豬,有 OK 的只會是通知,不會變成出價)。"""
-        C.tap(110, 204)                             # 養殖中心
-        time.sleep(2)
-        C.tap(450, 520)                             # 拍賣
-        end, closed, ready = time.time() + 8, 0, 0
-        while time.time() < end:
-            ready = ready + 1 if same(SEARCH_BOX, "auction_search.png") >= 0.95 else 0
-            if ready == 2:                          # 連續兩次才算:結果視窗可能晚一點才跳
-                return True
-            if closed < OK_MAX and same(OK_BOX, "auction_ok.png") >= 0.95:
-                C.imwrite(os.path.join(HERE, "captures", f"auction_result_{who}.png"), C.screen())
-                C.tap(*C.WON_OK)
-                closed += 1
-                results.append(time.strftime("%H:%M:%S"))
-                time.sleep(1.2)
-                end = time.time() + 8
-            time.sleep(0.5)
+        (這時還沒點任何一隻豬,有 OK 的只會是通知,不會變成出價)。
+        按 OK 之後遊戲會自己跳到豬豬廣場(得標的豬在那裡等進貨)→ 要從養殖中心重走一次;
+        12-27 12:45、12-28 22:45 都是停在廣場等搜尋頁而漏看。"""
+        for _ in range(OK_MAX + 1):
+            C.tap(110, 204)                         # 養殖中心
+            time.sleep(2)
+            C.tap(450, 520)                         # 拍賣
+            end, ready, won = time.time() + 8, 0, False
+            while time.time() < end and not won:
+                ready = ready + 1 if same(SEARCH_BOX, "auction_search.png") >= 0.95 else 0
+                if ready == 2:                      # 連續兩次才算:結果視窗可能晚一點才跳
+                    return True
+                if same(OK_BOX, "auction_ok.png") >= 0.95:
+                    C.imwrite(os.path.join(HERE, "captures", f"auction_result_{who}.png"), C.screen())
+                    C.tap(*C.WON_OK)
+                    results.append(time.strftime("%H:%M:%S"))
+                    won = True
+                    time.sleep(1.5)
+                time.sleep(0.5)
+            if not won:
+                return False
         return False
 
     if C.goto_tab("pen") is None:
@@ -356,22 +360,25 @@ def main():
     end, got = time.time() + a.wait * 60, {}
 
     def watch(who):
-        """等這台有空 → 看一次。got[who] = 結果或 None。"""
+        """等這台有空 → 看一次,沒看成再看一次。got[who] = 結果或 None。"""
         acc = ACCOUNTS[who]
         path = os.path.join(HERE, acc["lock"])
-        while to_patrol(acc) < MARGIN or not take_lock(path):
-            if time.time() > end:
-                print(f"{acc['name']} 一直在忙,這次沒看")
-                return
-            time.sleep(10)
-        try:
-            res, why = run_scan(who, hours)
-        except subprocess.TimeoutExpired:
-            res, why = None, "看太久,停掉了"
-        finally:
-            drop_lock(path)
-        if res is None:
-            print(f"{acc['name']} 沒看成:{why}")
+        for again in (",再看一次", ""):
+            while to_patrol(acc) < MARGIN or not take_lock(path):
+                if time.time() > end:
+                    print(f"{acc['name']} 一直在忙,這次沒看")
+                    return
+                time.sleep(10)
+            try:
+                res, why = run_scan(who, hours)
+            except subprocess.TimeoutExpired:
+                res, why = None, "看太久,停掉了"
+            finally:
+                drop_lock(path)
+            if res is not None:
+                break
+            print(f"{acc['name']} 沒看成:{why}{again}")
+        else:
             return
         got[who] = res
         print(f"{acc['name']}:{len(res['records'])} 筆({res['sec']} 秒,每次讀到最大一塊 {res['sizes']})"
