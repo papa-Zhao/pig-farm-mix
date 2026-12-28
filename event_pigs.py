@@ -73,7 +73,7 @@ def unknown(pno):
 
 def net(r):
     """養一頭大約淨賺多少 pt:售價基數 − 佔欄位 − 最便宜的飼料(挑食的要餵到最少次數)。"""
-    hours = r["lifespan"] * 0.8 * 1.013 + 0.38
+    hours = r["lifespan"] * 0.8 * 1.013 + 0.4
     feed = min((PRICE[f] for f in r["foods_zh"]), default=0) * r["eat_times"]
     return round(r["price"] - hours * SLOT_PT - feed)
 

@@ -43,8 +43,8 @@ python deploy.py go C:\Temp\pig       # 副本跑 selftest.py → 等兩台都�
 
 | 工作 | 時間 | 指令 |
 |---|---|---|
-| 養豬場 BLUE 自動巡場 | 每 45 分鐘 | `pythonw hourly.py --auto` |
-| 養豬場 賺錢號 自動巡場 | 每 45 分鐘 | `pythonw hourly.py money --auto` |
+| 養豬場 BLUE 自動巡場 | 每 48 分鐘(00:38 起) | `pythonw hourly.py --auto` |
+| 養豬場 賺錢號 自動巡場 | 每 48 分鐘(00:46 起) | `pythonw hourly.py money --auto` |
 | 養豬場 BLUE 週任務 | 每天 21:00、週一 08:00 | `pythonw weekly_missions.py` |
 | 養豬場 賺錢號 週任務 | 每天 21:10、週一 08:10 | `pythonw weekly_missions.py money` |
 | pig-sweeper-blue / money | 每 5 分鐘 | `pythonw sweeper.py [money]` |
@@ -56,7 +56,9 @@ python deploy.py go C:\Temp\pig       # 副本跑 selftest.py → 等兩台都�
 powershell -ExecutionPolicy Bypass -File windows_tasks.ps1
 ```
 
-自動巡場餵完後會留在小屋等快餓的豬,等到這輪開始後第 14 分鐘(`hourly.py` 的 `STAY_MIN`),所以一輪常要 15~20 分鐘(第 20 分鐘後不再開始餵新的豬,`routine.py` 的 `FEED_TAIL`);等待時你切到別頁操作,這輪就收手(進貨、配種留到下一輪),不會把畫面拉回小屋。07:45~08:30 開始的不多等,把遊戲留給週任務和日報。
+為什麼是 48 分鐘:最多的豬在木屑地板上 47 分鐘才餓(從遊戲程式讀出來的,`mumu_pig_state.hunger_min`),上一輪餵過的下一輪剛好都餓了。時刻寫在 `patrol_times.py`,要和 `windows_tasks.ps1` 一起改。
+
+自動巡場餵完後會留在小屋等快餓的豬,等到這輪開始後第 10 分鐘(`hourly.py` 的 `STAY_MIN`),所以一輪常要 5~12 分鐘(第 16 分鐘後不再開始餵新的豬,`routine.py` 的 `FEED_TAIL`);等待時你切到別頁操作,這輪就收手(進貨、配種留到下一輪),不會把畫面拉回小屋。07:45~08:30 開始的不多等,把遊戲留給週任務和日報。
 
 `python health.py` 檢查整套流程(登入期限、有沒有少巡、餵食準時率、排程的狀態和定義、通知、圖鑑網站兩頁一不一致、使用者的圖鑑進度有沒有備份到 `logs/my_codex/`、沒存的程式、日報說明的副本);日報每天會跑。叫醒 AI 和行事曆通知靠 Claude CLI 的登入,**登入有期限**(看 `claude auth status`),到期前一週日報會提醒,只有本人能用 `claude auth login` 重新登入。CLI 建議的 `claude setup-token`(一年期)不能用:那種登入抓不到 Google 日曆連接器,通知會全部失效。
 

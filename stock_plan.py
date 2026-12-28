@@ -35,7 +35,7 @@ import strategy                             # noqa: E402
 TICKET_COST = {"NORMAL": 500, "SPECIAL": 500}
 PT_PER_HOUR = 200                           # 一個欄位一小時約賺多少 pt(12-15~12-22 兩帳號實際出貨:A 200、C 228)
 GROW = 0.8 * 1.013                          # 木屑地板 ×0.8、實測修正 ×1.013(同 mumu_pig_state)
-WAIT_H = 0.38                               # 長成後平均等多久才輪到巡場出貨(每 45 分一輪的一半)
+WAIT_H = 0.4                                # 長成後平均等多久才輪到巡場出貨(每 48 分一輪的一半)
 
 
 def slot_hours(life):

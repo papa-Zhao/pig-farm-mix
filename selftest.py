@@ -288,7 +288,7 @@ def t_feed():
 
     def run(pigs, *argv, home=True, wakeable=True, user=False, slow=120):
         """pigs:{no: (幾分鐘後餓, 在睡?)} → 餵了誰(照順序)、第幾分鐘結束、切頁幾次、代碼、輸出。user:等豬時使用者切到別頁。"""
-        clk, iv = [1.8e9], 43.5
+        clk, iv = [1.8e9], 47
         last, asleep, fed, wakes = {n: clk[0] + (d - iv) * 60 for n, (d, _) in pigs.items()}, {n for n, (_, z) in pigs.items() if z}, [], []
 
         class Pen:
@@ -349,7 +349,7 @@ def t_feed():
     fed, end, _, code, out = run({n: (9 + n / 2, 0) for n in range(1, 8)}, "--stay", "14", slow=330)
     assert code == 0 and len(fed) == 2 and 20 < end < H.ROUTINE_MAX and out.count("這輪餵太久了") == 1, (fed, end, out)       # 每頭都難餵:到第 20 分鐘就停,不會被中斷
     assert H.ROUTINE_MAX >= H.STAY_MIN + RT.FEED_TAIL / 60 + 6
-    q = dict(no=9, shippable=True, can_eat=False, minSinceEat=40.0, breed=dict(interval_min=43.5, likes=["不挑食"], fed_ok=9, need=1), foods=["雜糧"] * 9, bType=1)
+    q = dict(no=9, shippable=True, can_eat=False, minSinceEat=43.5, breed=dict(interval_min=47, likes=["不挑食"], fed_ok=9, need=1), foods=["雜糧"] * 9, bType=1)
     assert RT.soon_hungry([q], 600) == 0 and RT.soon_hungry([q], 600, {9: "豬"}) == 215            # 留著餵滿 10 次的也等
     keep, got = (H.subprocess, H.T0), []
     try:
@@ -589,7 +589,50 @@ def t_pics():
     return "只列不同的、確認後不再列"
 
 
-TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, pics=t_pics)
+def t_hunger():
+    """幾分鐘會餓:和遊戲程式的算法一樣(2026-12-29 以前以為 58 分的豬 43.5 分就餓,飼料早放 3.5 分鐘、每輪都塞車)。"""
+    import event_pigs
+    import feed10
+    import mumu_pig_state as M
+
+    def game(hours, rate):
+        """照 libcocos2dcpp.so 的飽足度函式:吃完第幾分鐘開始 < 0.7(遊戲看的是「整數分鐘」)。"""
+        for m in range(1, 1000):
+            if hours == 0 and (m >= 60 or int(m * rate) >= 58) or hours and m * 60 >= hours * 3600 * (2 - rate):
+                return m
+    for h, base in ((0, 58), (1, 60), (2, 120)):
+        assert [M.hunger_min(base), M.hunger_min(base, False)] == [game(h, 1.25), game(h, 1)], (base, M.hunger_min(base))
+    bd = M.breeds()
+    assert {b["interval_min"] for no, b in bd.items() if no not in M.SHORT} <= {58, 60, 120, 180} and bd[632]["interval_min"] == 30     # 新的間距要先想清楚怎麼算
+    assert event_pigs.unknown(9999)["interval_min"] == 60
+    assert [feed10.cadence(dict(interval_min=M.hunger_min(x))) for x in (58, 60, 120, 180)] == [48, 48, 96, 144]
+    return f"58 分的豬木屑地板 {M.hunger_min(58)} 分餓"
+
+
+def t_times():
+    """巡場時刻表:patrol_times.py 和 Windows 排程的定義一樣;避開日報、週任務;拍賣檢查大多不用等。"""
+    import auction_weight as W
+    import hourly as H
+    import mumu_pig_state as M
+    import patrol_times as P
+    assert 1440 % P.ROUND == 0 and 0 < P.ROUND - M.hunger_min(58) <= 3, "一天要剛好整數輪;一輪要比 47 分長一點點"
+    ps, want = open(os.path.join(HERE, "windows_tasks.ps1"), encoding="utf-8-sig").read(), []
+    for acc, name in (("blue", "BLUE"), ("money", "賺錢號")):
+        m = re.search(rf"name = '養豬場 {name} 自動巡場'.*?Every '[\d-]+T(\d\d):(\d\d):00' (\d+)\)", ps)
+        assert m and int(m[3]) == P.ROUND and (int(m[1]) * 60 + int(m[2])) % P.ROUND == P.FIRST[acc], f"{name} 的時刻和 patrol_times.py 不一樣:{m and m.group(0)[-40:]}"
+        day = [P.FIRST[acc] + k * P.ROUND for k in range(1440 // P.ROUND)]
+        assert not [d for d in day if 8 * 60 + 5 <= d <= 8 * 60 + 35 or 20 * 60 + 50 <= d <= 21 * 60 + 15], f"{name} 撞到日報或週任務:{day}"
+        want.append(day)
+    at = lambda h, m, s=0: time.struct_time((2026, 12, 29, h, m, s, 1, 363, 0))
+    assert P.to_next("blue", at(0, 45)) == 41 and P.to_next("money", at(0, 45)) == 1 and P.to_next("blue", at(23, 50)) == 0 and P.to_next("blue", at(23, 51)) == 47
+    assert [P.clear("money", 3, at(0, *x)) for x in ((42, 59), (43, 1), (46, 0), (46, 20), (46, 31))] == [True, False, False, False, True]
+    free = [all(P.to_next(a, at(h, 45)) >= W.MARGIN and P.ROUND - P.to_next(a, at(h, 45)) > 10 for a in P.FIRST) for h in range(24)]
+    assert sum(free) >= 18, free
+    assert W.SLACK >= H.STAY_MIN + 20
+    return f"{P.ROUND} 分一輪、一天 {1440 // P.ROUND} 輪;24 次拍賣檢查有 {sum(free)} 次兩台都閒著"
+
+
+TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, pics=t_pics, hunger=t_hunger, times=t_times)
 
 
 def main():

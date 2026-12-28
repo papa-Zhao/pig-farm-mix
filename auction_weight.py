@@ -19,12 +19,13 @@ r"""拍賣場找「快結束、體重特別輕或特別重」的小豬(使用者
      所以要讀得快(平行讀,約 1.3 秒)。抓到一整塊、最後一筆剩餘超過要的時間才算看完,這樣不會漏,也不會混到上次的殘留。
      打開拍賣時可能先跳出這個帳號的競拍結果(「競拍成功」,2026-12-26 21:45 兩台都被它擋住,巡場跟著卡住)→ 先按 OK 關完。
   3. 關掉拍賣、回小屋、還 lock。
-  為什麼 :45:兩台巡場每 45 分鐘一輪,每 3 小時有一次兩台都在忙,那次要等約 15~20 分鐘才看得成
-  (2026-12-28 巡場改成等快餓的豬,hourly.py STAY_MIN,一輪變長);
+  為什麼 :45:巡場 48 分鐘一輪(patrol_times.py),四次裡有三次兩台都閒著;另外那次(00:45、04:45…)要等約 5~15 分鐘才看得成;
   --notify 多看 SLACK 分鐘(剩 95 分內):等待那段時間會結束的,前一次就先報,使用者也至少有約 15 分鐘出價。
 結果:auction_weight.json(最近一次 + 報過的)、logs\auction_weight.log。結束代碼 0 = 至少一台看完,1 = 兩台都沒看成。
 """
 import argparse, datetime as dt, json, os, subprocess, sys, threading, time
+
+import patrol_times
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "auction_weight.json")
@@ -34,11 +35,9 @@ LOG_KEEP = 400000                       # log 超過這麼多位元組就只留�
 PY = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Python312", "python.exe")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 LOCK_TEXT = "拍賣體重(自動)"
-ACCOUNTS = {"money": dict(dev="127.0.0.1:16416", lock="busy_money.lock", name="賺錢號", patrol=4),
-            "blue": dict(dev="127.0.0.1:16384", lock="busy.lock", name="BLUE", patrol=12)}
-# patrol:自動巡場每 45 分鐘一輪,開始的分鐘數除以 15 的餘數(賺錢號 :04/:19/:34/:49、BLUE :12/:27/:42/:57)。
-# 巡場遇到 lock 會整輪跳過,所以快到它的時間就不開始。改巡場時間要一起改這裡。
-MARGIN = 3                              # 分鐘:離下一輪巡場不到這麼久就先不看(看一次約 1 分鐘)
+ACCOUNTS = {"money": dict(dev="127.0.0.1:16416", lock="busy_money.lock", name="賺錢號"),
+            "blue": dict(dev="127.0.0.1:16384", lock="busy.lock", name="BLUE")}
+MARGIN = 3                              # 分鐘:離下一輪巡場(patrol_times.py)不到這麼久就先不看(看一次約 1 分鐘),不然巡場要等它
 SLACK = 35                              # 分鐘:見檔頭「為什麼 :45」;要比 hourly.py 的 STAY_MIN 多 20 以上(selftest 會檢查)
 FAIL_NOTE = 3                           # 連續幾次兩台都沒看成才通知(小失敗不吵)
 TOO_LATE = 4                            # 分鐘:剩不到這麼久的不報(手機約 3 分鐘後才響,來不及出價;12-28 20:47 報了 20:46:32 結標的)
@@ -239,12 +238,6 @@ def drop_lock(path):
         pass
 
 
-def to_patrol(acc):
-    """離這台下一個可能的巡場時間還有幾分鐘。"""
-    t = time.localtime()
-    return (acc["patrol"] - t.tm_min - t.tm_sec / 60) % 15
-
-
 def run_scan(who, hours, newest=False):
     """回傳 (結果 dict, None) 或 (None, 原因)。"""
     r = subprocess.run([PY, os.path.abspath(__file__), "--scan", who, "--hours", str(hours)] + ["--newest"] * newest, cwd=HERE,
@@ -365,7 +358,7 @@ def main():
         acc = ACCOUNTS[who]
         path = os.path.join(HERE, acc["lock"])
         for again in (",再看一次", ""):
-            while to_patrol(acc) < MARGIN or not take_lock(path):
+            while not patrol_times.clear(who, MARGIN) or not take_lock(path):
                 if time.time() > end:
                     print(f"{acc['name']} 一直在忙,這次沒看")
                     return

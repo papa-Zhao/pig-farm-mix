@@ -875,7 +875,7 @@ def ship_or_keep(pen, q):
 # → 牠一餓就最先餵橡子,吃滿 10 次之後也繼續餵(順便長體重,長成時還要 ≥160kg,見 grow_weight.py);牠醒著又餓時不放別的飼料。
 GUARD = {7}
 HUNGRY_WAIT = 180                         # 秒:餵完後最多再等這麼久,等快餓的豬(整輪合計);自動巡場用 --stay 等更久
-FEED_TAIL = 360                           # 秒:--stay 等完之後最多再開始餵這麼久(= 這輪第 20 分鐘),還沒餵的留到下一輪;難餵的一頭要 4~6 分鐘,不設上限一天會有幾輪超過 hourly.py 的時限被中斷
+FEED_TAIL = 360                           # 秒:--stay 等完之後最多再開始餵這麼久(自動巡場 = 這輪第 16 分鐘),還沒餵的留到下一輪;難餵的一頭要 4~6 分鐘,不設上限一天會有幾輪超過 hourly.py 的時限被中斷
 LONG_NAP = 60                             # 秒:要等得比這久 → 先叫醒已經餓的豬,等完先確認還在小屋
 GUARD_MARGIN = 3                         # 再幾分鐘就餓了 → 也先等牠餓、餵完牠再餵別頭
 
@@ -1389,9 +1389,8 @@ def _main():
                 # 2026-12-22:會搶吃的(guarded)最先餵,其他照價格低 → 高
                 todo.append((-1 if guarded(q) else PRICE[food], 0 if nonpicky(q) else 1, q["no"], q, food))
             if not todo:
-                # 2026-12-22:巡場改 45 分,跟餵食間距 43.5 分只差一點 → 再幾十秒就餓的等牠一下,不然要再等一整輪
-                # 2026-12-28:自動巡場等到這輪第 14 分鐘(--stay)。12-22~12-28 約三成的餵食是「餓了卻錯過一整輪」:
-                #   出貨、等別的程式讓每輪開始餵的時間不一樣,上一輪晚餵的,這一輪都還差 4~11 分鐘才餓
+                # 再幾分鐘就餓的等牠一下,不然要再等一整輪;自動巡場等到這輪第 hourly.STAY_MIN 分鐘(--stay)。
+                # 出貨、等別的程式讓每輪開始餵的時間不一樣,上一輪晚餵的,這一輪還差幾分鐘才餓(12-22~12-28 約三成因此錯過一整輪)
                 nap = 0 if DRY else soon_hungry([q for q in known if q["no"] not in skipped and tries.get(q["no"], 0) < 2],
                                                 min(max(HUNGRY_WAIT - hungry_waited, stay_until - time.time()), feed_until - time.time()), held)
                 if nap and not (sleepers and nap > LONG_NAP and wakes < WAKE_MAX - 1):

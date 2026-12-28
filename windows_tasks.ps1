@@ -2,18 +2,18 @@
 #   powershell -ExecutionPolicy Bypass -File windows_tasks.ps1          只比對,列出和這裡不一樣的
 #   powershell -ExecutionPolicy Bypass -File windows_tasks.ps1 -Apply   照這裡建立 / 改正
 #   powershell -ExecutionPolicy Bypass -File windows_tasks.ps1 -Pause / -Resume   全部暫停 / 恢復(正在跑的那輪會自己跑完)
-# 時間錯開是故意的(兩台巡場差 8 分鐘、掃除機在 :X3/:X8、拍賣在 :45);改巡場時間要一起改 auction_weight.py 的 patrol。
+# 時間錯開是故意的(兩台巡場差 8 分鐘、避開日報 / 週任務 / 每小時 :45 的拍賣);巡場的週期和時刻寫在 patrol_times.py,兩邊要一起改(selftest 會比對)。
 # 巡場不設「錯過就補跑」:剛開機時模擬器還沒好,補跑一定失敗,等下一輪就好。
 param([switch]$Apply, [switch]$Pause, [switch]$Resume)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $py = "$env:LOCALAPPDATA\Programs\Python312\pythonw.exe"
 function Every([datetime]$at, $min) { New-ScheduledTaskTrigger -Once -At $at -RepetitionInterval (New-TimeSpan -Minutes $min) }
 function Weekly([string]$mon, [string]$day) { (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At $mon), (New-ScheduledTaskTrigger -Daily -At $day) }
-$patrol = '每 45 分鐘巡場一次,不用 AI(hourly.py --auto):出貨、餵食、進貨、狩獵、配種;結果由每天的日報整理。40 分鐘強制結束'
+$patrol = '每 48 分鐘巡場一次,不用 AI(hourly.py --auto):出貨、餵食、進貨、狩獵、配種;結果由每天的日報整理。40 分鐘強制結束'
 $week = '每週一更新週任務並領獎;每天 21:00 再領一次當天完成的(weekly_missions.py)'
 $tasks = @(
-  @{ name = '養豬場 BLUE 自動巡場'; arg = 'hourly.py --auto'; limit = 40; catchup = $false; trig = @(Every '2026-12-22T13:57:00' 45); note = $patrol }
-  @{ name = '養豬場 賺錢號 自動巡場'; arg = 'hourly.py money --auto'; limit = 40; catchup = $false; trig = @(Every '2026-12-22T14:34:00' 45); note = $patrol }
+  @{ name = '養豬場 BLUE 自動巡場'; arg = 'hourly.py --auto'; limit = 40; catchup = $false; trig = @(Every '2026-12-29T00:38:00' 48); note = $patrol }
+  @{ name = '養豬場 賺錢號 自動巡場'; arg = 'hourly.py money --auto'; limit = 40; catchup = $false; trig = @(Every '2026-12-29T00:46:00' 48); note = $patrol }
   @{ name = '養豬場 BLUE 週任務'; arg = 'weekly_missions.py'; limit = 30; catchup = $true; trig = @(Weekly '08:00' '21:00'); note = $week }
   @{ name = '養豬場 賺錢號 週任務'; arg = 'weekly_missions.py money'; limit = 30; catchup = $true; trig = @(Weekly '08:10' '21:10'); note = $week }
   @{ name = '養豬場 拍賣體重'; arg = 'auction_weight.py --notify'; limit = 50; catchup = $true; trig = @(Every '2026-12-26T21:45:00' 60); note = '每小時找拍賣場快結束、小於 23kg 或大於 41kg 的小豬,有找到就用 Google 日曆提醒。只看不出價。' }

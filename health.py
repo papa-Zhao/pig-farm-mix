@@ -87,9 +87,9 @@ def patrols(now):
 
 
 def feeding(now, hours=24):
-    """餓了有沒有準時吃到(用歷史紀錄算)。晚超過 20 分鐘 = 錯過一整輪。2026-12-28 23:09 起自動巡場等到每輪第 14 分鐘;之前約 70%。"""
+    """餓了有沒有準時吃到(用歷史紀錄算)。晚超過 20 分鐘 = 錯過一整輪。2026-12-29 改成 48 分一輪以前約 70~85%。"""
     import mumu_pig_state as M
-    gap = {b["name"]: b["interval_min"] * M.WOOD_EAT for b in M.breeds().values() if b.get("interval_min")}      # 兩台一直鋪著木屑地板
+    gap = {b["name"]: M.hunger_min(b["interval_min"]) for b in M.breeds().values() if b.get("interval_min")}      # 兩台一直鋪著木屑地板
     since, info = now - datetime.timedelta(hours=hours), []
     for f, name in (("farm_history.md", "BLUE"), ("money_history.md", "賺錢號")):
         ate, kind = {}, {}

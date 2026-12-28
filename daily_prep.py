@@ -1,6 +1,6 @@
 """日報前置檢查(2026-12-14,取代日報步驟 1、2 的 hourly.py / hourly.py money)。
 
-日報不再自己巡場(進出貨、餵食、進貨每 45 分鐘由自動巡場做)。這支只做 hourly.py 原本替日報做、而自動巡場做不了的事:
+日報不再自己巡場(進出貨、餵食、進貨每 48 分鐘由自動巡場做)。這支只做 hourly.py 原本替日報做、而自動巡場做不了的事:
   python daily_prep.py            檢查兩個帳號:自動巡場是否正常、有沒有待 AI 處理的事,印出結論。
   python daily_prep.py codex [money] [pNo ...] [--dry-run]   (2026-12-15 起加 money = 賺錢號,用 busy_money.lock)
                                   BLUE 圖鑑:有待處理 pNo(或手動指定)才做。等自動巡場結束 → 建 busy.lock →

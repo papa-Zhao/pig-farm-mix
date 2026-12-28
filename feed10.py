@@ -10,11 +10,12 @@ r"""餵滿 10 次出貨多 1000pt(出貨公式反組譯得出,見 ship_price.py)
 """
 import datetime as dt, json, math, os
 
+from patrol_times import ROUND          # 巡場間隔(分)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "feed10_state.json")
 GOAL, BONUS = 10, 1000
 KG_BASE = 120                 # 記憶體 pig_data 的 weight + 120 = 成豬畫面上的公斤數(小豬畫面是 +22)
-ROUND = 45                    # 巡場間隔(分)
 MAX_COST = 600                # 多餵的飼料錢上限(賺 1000,至少淨賺 400)
 HOLD_FEEDS = 3                # 長成後最多再等幾次餵食
 HOLD_WAIT = 150               # 預計要再等超過這麼多分鐘就不等(一個欄位一小時約值 200pt)
@@ -34,7 +35,7 @@ def save(st):
 
 
 def cadence(b):
-    """實際幾分鐘能餵一次:餵食間距無條件進位到巡場間隔(43.5 → 45、90 → 90;45 整可等 3 分鐘,當 45)。"""
+    """實際幾分鐘能餵一次:餵食間距無條件進位到巡場間隔(47、45 → 48;90 → 96;差 3 分鐘內的巡場會等)。"""
     return max(1, math.ceil((b["interval_min"] - 3) / ROUND)) * ROUND
 
 

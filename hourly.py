@@ -1,11 +1,11 @@
-"""每 45 分巡場的開頭和收尾(2026-12-09 省 token):把固定步驟合成一支,AI 只要看輸出。
+"""每輪巡場(patrol_times.py:48 分鐘一輪)的開頭和收尾(2026-12-09 省 token):把固定步驟合成一支,AI 只要看輸出。
 
 開頭(AI 巡場):  python hourly.py [money]
   建 lock → routine.py(出貨、病豬自動出貨、餵食)→ 清便便狀態(過期自動重啟)
   → 更新狀態檔 → 存頂部截圖 captures\\top_ai.png / top_money.png(450x200)
   → 印出 自動巡場紀錄、摘要、「到期步驟」、報告頁 base_version 和建議的報告條目。
   最後一行 MODE=QUICK / FULL / STOP(routine 失敗,lock 保留)。
-自動(Windows 工作排程器每 45 分,不用 AI):  pythonw hourly.py [money] --auto
+自動(Windows 工作排程器每 48 分,不用 AI):  pythonw hourly.py [money] --auto
   同上,但不印到螢幕(寫 logs\\hourly_auto*.log),結束直接收尾刪 lock,
   把這次的結果存進 pending_*.json,下次 AI 巡場一起寫進報告。AI 巡場正在跑(lock 30 分鐘內)就跳過。
   另一個帳號的自動巡場超過 STALL_HOURS 小時沒紀錄(而自己一直有在跑)→ 叫醒 AI 查那一台。
@@ -23,9 +23,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PY = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Python312", "python.exe")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 T0 = time.time()                           # 這個程式開始的時間
-AUTO_WAIT = 300                            # 秒:別的自動程式(拍賣體重、週任務…)在用就等它,以前是整輪跳過(少巡 45 分鐘)
+AUTO_WAIT = 300                            # 秒:別的自動程式(拍賣體重、週任務…)在用就等它,以前是整輪跳過
 LATE_MIN = 25                              # 自動巡場跑超過幾分鐘就不再開始配種(工作排程器 40 分鐘會強制結束)
-STAY_MIN = 14                              # 自動巡場留在小屋等快餓的豬,等到這輪開始後第幾分鐘(routine.py --stay);加長時 auction_weight.py 的 SLACK 也要加
+STAY_MIN = 10                              # 自動巡場留在小屋等快餓的豬,等到這輪開始後第幾分鐘(routine.py --stay);加長時 auction_weight.py 的 SLACK 也要加。
+                                           # 48 分一輪時牠們大多一進小屋就餓了,只有剛進貨、上一輪被耽誤的要等;模擬:等到 10 分 99% 準時,14 分只多 1%、每天多佔遊戲 50 分鐘
 RERUN_MIN = 12                             # 自己恢復後,這輪開始不到幾分鐘才重跑一次
 HEAL_RE = r"回不到(?:豬豬)?小屋|不在乾淨的豬豬小屋|畫面不乾淨|^routine 失敗\(代碼 (?:2|逾時)\)"      # 叫醒 AI 的原因是「畫面被擋住」或小屋那一步太久被中斷(下一輪再做就好)
 HEAL_AI = 3                                # 連續幾輪都要自己恢復 → 還是叫醒 AI 查原因

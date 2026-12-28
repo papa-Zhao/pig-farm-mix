@@ -28,14 +28,25 @@ COLS = ("no date arrival shipment lastEat bType nType age weight food isExer sta
         "sex pos_x pos_y isOffer bleedno isPair isRental rentaldate isHint drugNo growthdate oType isSleep sleepIn aType").split()
 DATE_RE = re.compile(rb"&(20\d\d-\d\d-\d\d \d\d:\d\d:\d\d)\x00")
 FOOD = {"1": "雜糧", "2": "素食MIX", "3": "紅薯", "4": "玉米", "5": "草本飼料", "6": "橡子", "7": "高級MIX", "8": "松露"}
-# 地板倍率(pigfarmmix.net 每頁的 木屑/普通/稻草 欄,2026-12-09 查):成豬時間 ×0.8、餵食間距 ×0.75
+# 地板倍率:成豬時間 ×0.8(實際 ×0.81,見 GROW_FACTOR)、餵食間距 ×0.75
 WOOD_GROW, WOOD_EAT = 0.8, 0.75
+# 多久才會餓(2026-12-29 從遊戲程式 libcocos2dcpp.so 讀出:飽足度 < 0.7 才吃;實際進食時間也量到 47 分 2 秒):
+#   資料寫 n 小時的豬:n 小時 ×(2 − 地板倍率),木屑的倍率 1.25 → ×0.75
+#   資料寫 0 的豬(最多,約一半品種):經過的整數分鐘 × 1.25 取整 ≥ 58 → 47 分,不是攻略站寫的 58 × 0.75 = 43.5 分
+#   幾種活動豬遊戲程式另外寫死(SHORT,分鐘;攻略站寫「餵食間距變短」)
+WOOD_EAT_58 = 47
+SHORT = {632: 30, 660: 30, 661: 30, 662: 30, 1008: 30, 1009: 30, 1010: 30, 1025: 6}
 GROW_FACTOR = 1.013      # 2026-12-21 實測 14 頭(木屑地板)翻轉時間:網站的 1.01 仍早約 0.3%;普通地板未驗證
 FLOOR_DAYS = 7
 SICK = 901                     # 病豬的 pNo / 貼圖編號
 
 
 FLOOR_BUY_RE = re.compile(r"木屑地板 (20\d\d-\d\d-\d\d \d\d:\d\d)")     # equipment「其他」的購買紀錄(不含「母豬用地板」)
+
+
+def hunger_min(base, wood=True):
+    """基本餵食間距 base(分)的豬,在木屑 / 普通地板上吃完幾分鐘才會再餓。"""
+    return base if not wood else WOOD_EAT_58 if base == 58 else round(base * WOOD_EAT, 1)
 
 
 def floor_windows():
@@ -115,6 +126,9 @@ def breeds():
                                      interval_min=int(r["eatable_time"] * 60), codex="活動圖鑑")
     except Exception as e:                  # noqa: BLE001  活動豬資料壞了不能影響平常的豬
         print(f"活動豬資料讀不到:{e}")
+    for no, m in SHORT.items():
+        if no in out:
+            out[no]["interval_min"] = m
     return out
 
 
@@ -319,7 +333,7 @@ def state():
                 eaten = (r["food"] or "").split()
                 liked = set(b["eatable"])
                 ok_eats = sum(1 for f in eaten if not liked or f in liked)
-                iv = round(b["interval_min"] * (WOOD_EAT if wood_now else 1), 1)   # 目前地板下的餵食間距
+                iv = hunger_min(b["interval_min"], wood_now)          # 目前地板下的餵食間距
                 item["breed"] = {
                     "name": b["name"], "rare": b["rare"], "likes": b["foods"], "need": b["eat_times"],
                     "fed_ok": ok_eats, "interval_min": iv, "lifespan_h": b["lifespan"],
@@ -398,7 +412,7 @@ def main():
     if "--json" in a:
         print(json.dumps(pigs, ensure_ascii=False, indent=1))
         return
-    fl = f"木屑地板(到 {wood[1]:%m-%d %H:%M},間距×0.75、成豬×0.8)" if wood else "普通地板"
+    fl = f"木屑地板(到 {wood[1]:%m-%d %H:%M},間距 58 分的豬 47 分餓、其他×0.75,成豬×0.81)" if wood else "普通地板"
     print(f"{now:%H:%M:%S}  {len(pigs)} 頭  {fl}")
     for q in sorted(pigs, key=lambda q: q.get("no", 0)):
         st = "【病豬】" if q["sick"] else (f"已長成 pNo{q['pNo']}" if q["grown"] else f"小豬(圖{q['tex']})")
