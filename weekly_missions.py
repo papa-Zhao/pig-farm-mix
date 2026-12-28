@@ -43,6 +43,7 @@ else:
 import cv2                              # noqa: E402
 import numpy as np                      # noqa: E402
 import clean as C                       # noqa: E402
+import gamelock                         # noqa: E402
 
 HERE = C.HERE
 PY = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Python312", "python.exe")    # 排程用 pythonw 跑,子程序要 python.exe
@@ -50,6 +51,7 @@ NAME = "賺錢號" if MONEY else "BLUE"
 STATE = os.path.join(HERE, "weekly_money.json" if MONEY else "weekly_blue.json")
 HIST = os.path.join(HERE, "money_history.md" if MONEY else "farm_history.md")
 LOCK = os.path.join(HERE, "busy_money.lock" if MONEY else "busy.lock")
+LOCK_TEXT = "週任務(自動)"               # (自動):rank_info / daily_prep / hourly 會等它,不當成另一個 AI
 CAP = os.path.join(HERE, "captures")
 SHOT = os.path.join(CAP, "weekly_money.png" if MONEY else "weekly_ai.png")
 RW_DIR = os.path.join(C.TPL, "mission_reward")
@@ -442,9 +444,9 @@ def history(line):
 
 
 def wait_lock():
-    """別的巡場正在用遊戲 → 等它(最多 15 分鐘)。回傳 True = 可以用。"""
+    """別的巡場正在用遊戲 → 等它(最多 15 分鐘)。回傳 True = lock 已經是自己的。"""
     for _ in range(90):
-        if not (os.path.exists(LOCK) and time.time() - os.path.getmtime(LOCK) < 1800):
+        if gamelock.take(LOCK, LOCK_TEXT) is None:
             return True
         time.sleep(10)
     return False
@@ -480,7 +482,6 @@ def main():
         print("需要AI:遊戲一直被占用(lock 15 分鐘沒放),週任務這次沒做")
         wake("週任務:遊戲一直被占用,沒做成")
         return 1
-    open(LOCK, "w", encoding="utf-8").write("週任務(自動)")   # (自動):rank_info / daily_prep / hourly 會等它,不當成另一個 AI
     try:
         tpl_ok = C.imread(os.path.join(C.TPL, "btn_ok.png"))
         img = None
@@ -574,8 +575,7 @@ def main():
             print("提醒:" + (f"進度讀不出 {unread};" if unread else "") + (f"獎勵圖不認得 {unknown}(templates\\mission_reward\\)" if unknown else ""))
         return 0
     finally:
-        if os.path.exists(LOCK):
-            os.remove(LOCK)
+        gamelock.drop(LOCK, LOCK_TEXT)
 
 
 if __name__ == "__main__":
@@ -583,7 +583,6 @@ if __name__ == "__main__":
         sys.exit(main())
     except Exception as e:              # noqa: BLE001
         print(f"需要AI:週任務例外 {e}")
-        if os.path.exists(LOCK):
-            os.remove(LOCK)
+        gamelock.drop(LOCK, LOCK_TEXT)      # 只刪自己的(2026-12-28 以前連線逾時會把巡場的 lock 刪掉)
         wake(f"週任務腳本例外:{e}"[:200])
         sys.exit(1)

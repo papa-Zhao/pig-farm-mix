@@ -896,6 +896,7 @@ def buy_ticket(kind="NORMAL", check=False):
 
 def save_state(**kw):
     """hunt_state_<帳號>.json:最後讀到的券數、留下的豬(時間)。hunt_daily.py 用來決定要不要跑。"""
+    import hunt_daily
     path = os.path.join(HERE, f"hunt_state_{A.account}.json")
     try:
         st = json.load(open(path, encoding="utf-8"))
@@ -912,7 +913,7 @@ def save_state(**kw):
     if kw.get("kept"):
         st.setdefault("kept", []).append(dict(time=time.strftime("%Y-%m-%d %H:%M"), **kw["kept"]))
         st["kept"] = st["kept"][-50:]
-    json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    hunt_daily.save_json(path, st)
 
 
 def history(line):

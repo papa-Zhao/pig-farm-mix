@@ -141,11 +141,41 @@ def settle(min_w, max_w, tag=""):
 FEEDING_RANCH = False                   # 正在放牧場餵食:to_pen 不要切回小屋
 
 
+def close_left_open(img):
+    """關掉自動配種中途停掉時留下、蓋住分頁的視窗:「小豬誕生」→ 收進等待進貨;「雄豬管理」→ 按 X。有關 → True。
+    2026-12-28:以前只有 breed.py 自己會關,別支都切不回小屋,只能叫醒 AI(12-27 06:01、12-28 01:30)。"""
+    import breed
+    if breed.born(C, img):
+        name = "小豬誕生"
+        C.tap(*breed.BORN_WAIT)             # 右邊是競拍,不按
+        time.sleep(2.5)
+        C.tap(*breed.LIST_X)                # 選完會打開等待進貨清單
+    elif breed.on_screen(C, img, "boar_list.png", (280, 310, 620, 430)):
+        name = "雄豬管理"
+        C.tap(*breed.LIST_X)                # 上面還蓋著資料視窗時,第一下先關掉那一層
+    else:
+        return False
+    say(f"關掉留在畫面上的「{name}」")
+    time.sleep(1.5)
+    return True
+
+
+def keep_fail_shot():
+    """回不到小屋時留一份帶時間的截圖(SHOT 會被下一輪蓋掉),查原因用。"""
+    try:
+        import shutil
+        shutil.copy(SHOT, os.path.join(os.path.dirname(SHOT), time.strftime("fail_%m%d_%H%M%S.png")))
+    except OSError:
+        pass
+
+
 def to_pen(tries=3, ad_wait=90):
-    """回到乾淨的豬豬小屋畫面(只關 不好 對話框 / 豬面板;停在放牧場就點牌子回來)。成功回傳 True。
+    """回到乾淨的豬豬小屋畫面(只關 不好 對話框 / 豬面板 / 自動配種的視窗;停在放牧場就點牌子回來)。成功回傳 True。
     2026-12-16:出貨後遊戲會跳「卡車回來之前放一下廣告」插頁(廣告被 DNS 封鎖,載不出來,卡車回來才自己消失)。
     試完還不在小屋分頁 → 最多再等 ad_wait 秒讓插頁自己消失,不要馬上當失敗叫醒 AI。"""
-    for _ in range(tries):
+    closed = 0                          # 關留下的視窗不算在 tries 裡,最多 4 次
+    while tries > 0:
+        tries -= 1
         img = shot()
         if img is None:
             return False
@@ -157,6 +187,9 @@ def to_pen(tries=3, ad_wait=90):
             time.sleep(1)
             continue
         if not C.pen_tab(img):
+            if closed < 4 and close_left_open(img):
+                closed, tries = closed + 1, tries + 1
+                continue
             C.tap(335, 205)
             time.sleep(2.5)
             continue
@@ -186,8 +219,11 @@ def to_pen(tries=3, ad_wait=90):
             time.sleep(5)
             img = shot()
             if img is not None and C.pen_tab(img):
-                return to_pen(tries, 0)
-    return img is not None and C.on_pen(img, None) and C.popup(img) is None and (FEEDING_RANCH or not R.in_ranch(img))
+                return to_pen(3, 0)
+    ok = img is not None and C.on_pen(img, None) and C.popup(img) is None and (FEEDING_RANCH or not R.in_ranch(img))
+    if not ok:
+        keep_fail_shot()
+    return ok
 
 
 def feed_in_ranch(pen, pigs):
@@ -1110,11 +1146,6 @@ def main():
                 FEEDING_RANCH = False
                 if not to_pen():
                     say("結束前回不到小屋,畫面可能還在放牧場或有視窗")
-                    try:                           # 2026-12-18:留一份帶時間的失敗截圖(SHOT 會被下一輪蓋掉),用來做未知視窗的自動關閉
-                        import shutil
-                        shutil.copy(SHOT, os.path.join(os.path.dirname(SHOT), time.strftime("fail_%m%d_%H%M%S.png")))
-                    except Exception:              # noqa: BLE001
-                        pass
             except Exception:                  # noqa: BLE001
                 pass
 

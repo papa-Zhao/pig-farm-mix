@@ -35,6 +35,14 @@ def load(name, default):
         return default
 
 
+def save_json(path, obj):
+    """先寫暫存檔再換上去(2026-12-28)。寫到一半當掉會剩半個檔 → 讀成空的 → 「每週最多買 7 張稀有券」會重新計算。"""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
 def backfill(acc="blue", rows=None):
     """2026-12-22:狩獵留下的豬要過一陣子才出現在記憶體 pig_data(hunt_auto 等 40 秒幾乎都讀不到,46 次只成功 1 次)
     → 事後補:hunt_state kept 裡 bType 空的,用 pig_data 的 arrival(UTC)換成本地時間,
@@ -89,7 +97,7 @@ def backfill(acc="blue", rows=None):
                                     color=k.get("color"), rare=k.get("rare"), bType=bt, name=k["name"], backfill=True),
                                ensure_ascii=False) + "\n")
     if done:
-        json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        save_json(path, st)
     return done
 
 
@@ -154,7 +162,7 @@ def note_special_buy(acc="blue", ok=None):
     elif ok is False:
         r["fail"] = time.strftime("%Y-%m-%d")
     st["special_buys"] = r
-    json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    save_json(path, st)
 
 
 def event_option(acc="blue", done=()):
@@ -178,7 +186,7 @@ def event_result(acc="blue", ok=True):
     path = os.path.join(HERE, f"hunt_state_{acc}.json")
     st = load(f"hunt_state_{acc}.json", {})
     st["event_fail"] = 0 if ok else int(st.get("event_fail", 0)) + 1
-    json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    save_json(path, st)
     return st["event_fail"]
 
 
@@ -190,7 +198,7 @@ def count_run(acc="blue", btn="NORMAL"):
     r["n"] += 1
     r[btn] = r.get(btn, 0) + 1
     st["auto_runs"] = dict(date=time.strftime("%Y-%m-%d"), **r)
-    json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    save_json(path, st)
 
 
 def uncount_run(acc="blue", btn="SPECIAL"):
@@ -200,7 +208,7 @@ def uncount_run(acc="blue", btn="SPECIAL"):
     r = runs_today(acc)
     r["n"], r[btn] = max(0, r["n"] - 1), max(0, r.get(btn, 0) - 1)
     st["auto_runs"] = dict(date=time.strftime("%Y-%m-%d"), **r)
-    json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    save_json(path, st)
 
 
 def owned_now():

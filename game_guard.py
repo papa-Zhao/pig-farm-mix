@@ -9,6 +9,8 @@ r"""遊戲開太久會自己當掉 → 巡場開頭檢查,太久就先重開、�
     python game_guard.py --on / --off        自動重開 開 / 關(兩帳號一起)
 hourly.py 每輪在 routine.py 之前呼叫 ensure()(lock 已經是巡場自己的,所以不會撞到狩獵或週任務)。
 
+模擬器整個沒開(當機、被關掉)→ 用 MuMu 自己的命令列開起來再開遊戲(2026-12-28,boot())。
+
 設定 game_guard.json:auto = 有沒有啟用;max_hours = 開滿幾小時就在下一輪重開;
      hard_hours = 畫面不在小屋(可能使用者正在用)時先不重開,最晚到幾小時還是要重開。
 安全:只會 force-stop / 開啟這一個遊戲;只點標題「開始」、公告 ×、「不好」、內容是領獎/公告的 OK、
@@ -25,6 +27,8 @@ DEFAULT = {"auto": False, "max_hours": 48, "hard_hours": 66}
 MAX_PER_DAY = 3
 START_XY = (450, 1250)                    # 標題畫面「開始」(900x1600)
 ENTER_WAIT = 150                          # 秒:從啟動到回小屋最多等多久(實測約 20 秒)
+MUMU = r"C:\Program Files\Netease\MuMuPlayer\nx_main\MuMuManager.exe"
+BOOT_WAIT, BOOT_REST = 240, 15            # 秒:開模擬器最多等多久;Android 開好後再等一下才開遊戲
 BAD = ("登入", "驗證", "密碼", "更新", "維護", "儲值", "購買", "評價")      # 視窗有這些字就不點
 GOOD = ("獲得", "獎勵", "贈", "領取", "登入獎勵", "公告", "活動", "恭喜")    # 只有 OK 的視窗要有這些字才點
 
@@ -207,6 +211,35 @@ def note(who):
     json.dump(st, open(STATE, "w", encoding="utf-8"))
 
 
+def vm(who, *cmd):
+    """MuMu 命令列(編號 = (連接埠 − 16384) ÷ 32)。回傳它的 JSON;沒裝、讀不懂 → {}。"""
+    i = str((int(DEVICES[who].rsplit(":", 1)[1]) - 16384) // 32)
+    try:
+        r = subprocess.run([MUMU, cmd[0], "-v", i, *cmd[1:]], capture_output=True, timeout=60, stdin=subprocess.DEVNULL,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        d = json.loads(r.stdout.decode("utf-8", "replace"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def boot(who):
+    """模擬器沒開 → 開起來,等 Android 開好。本來就開著、或查不到 → None;有動手 → (成功?, 說明)。只開,不關也不重開模擬器。"""
+    if vm(who, "info").get("is_process_started") is not False:
+        return None
+    if recent(who) >= MAX_PER_DAY:
+        return False, f"模擬器沒開,24 小時內已經開過 {recent(who)} 次,不再自動開"
+    t0 = time.time()
+    vm(who, "control", "launch")
+    while time.time() - t0 < BOOT_WAIT:
+        time.sleep(5)
+        if vm(who, "info").get("is_android_started"):
+            time.sleep(BOOT_REST)
+            return True, f"模擬器沒開 → 開好了({time.time() - t0:.0f} 秒)"
+    note(who)                                     # 成功的由後面的 reopen 記
+    return False, f"模擬器沒開,自動開了 {BOOT_WAIT} 秒還沒好"
+
+
 def reopen(money, stop):
     """stop=True 先關掉再開。回傳 (成功?, 說明, 視窗文字[])。"""
     C = _c()
@@ -228,6 +261,9 @@ def ensure(money):
         if C.DEVICE != DEVICES[who]:              # 2026-12-22:賺錢號巡場曾連到 BLUE 的模擬器 → 帳號和裝置不合就什麼都不做
             return dict(msgs=[f"遊戲開多久的檢查略過:連到的是 {C.DEVICE},不是{'賺錢號' if money else ' BLUE '}的 {DEVICES[who]}"],
                         done=None, fail=None)
+        b = boot(who)
+        if b and not b[0]:
+            return dict(msgs=[], done=None, fail=b[1])
         up = uptime()
         img = C.screen() if up is not None else None
         clean_pen = img is not None and C.pen_tab(img) and C.popup(img) is None
@@ -241,8 +277,8 @@ def ensure(money):
         if act == "fail":
             return dict(msgs=[], done=None, fail=why)
         ok, how, seen = reopen(money, act == "restart")
-        msgs = [f"{why} → 重開遊戲:{how}"] + [f"開啟時的視窗:{t}" for t in seen]
-        return dict(msgs=msgs, done=f"重開遊戲({why})" if ok else None, fail=None if ok else f"{why},重開沒成功:{how}")
+        msgs = ([b[1]] if b else []) + [f"{why} → 重開遊戲:{how}"] + [f"開啟時的視窗:{t}" for t in seen]
+        return dict(msgs=msgs, done=f"重開遊戲({'模擬器沒開' if b else why})" if ok else None, fail=None if ok else f"{why},重開沒成功:{how}")
     except Exception as e:                        # noqa: BLE001  檢查失敗不能擋住巡場
         return dict(msgs=[f"遊戲開多久的檢查沒做成:{e}"], done=None, fail=None)
 

@@ -16,11 +16,18 @@
 import argparse, datetime, json, os, re, subprocess, sys, time
 
 import codex_missing
+import gamelock
 import strategy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Python312", "python.exe")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+T0 = time.time()                           # 這個程式開始的時間
+AUTO_WAIT = 300                            # 秒:別的自動程式(拍賣體重、週任務…)在用就等它,以前是整輪跳過(少巡 45 分鐘)
+LATE_MIN = 25                              # 自動巡場跑超過幾分鐘就不再開始配種(工作排程器 40 分鐘會強制結束)
+RERUN_MIN = 12                             # 自己恢復後,這輪開始不到幾分鐘才重跑一次
+HEAL_RE = r"回不到(?:豬豬)?小屋|不在乾淨的豬豬小屋|畫面不乾淨|^routine 失敗\(代碼 2\)"      # 叫醒 AI 的原因是「畫面被擋住」
+HEAL_AI = 3                                # 連續幾輪都要自己恢復 → 還是叫醒 AI 查原因
 
 # pythonw 沒有主控台,在這個程序裡直接叫 adb(game_guard 等)會每次閃一個黑視窗:讓所有子程序預設不開視窗(2026-12-22,同 sweeper.py)
 _popen_init = subprocess.Popen.__init__
@@ -627,7 +634,8 @@ def start(money, auto=False):
         time.sleep(10)
     if busy and not auto:                  # 2026-12-15:等了 10 分鐘還沒放 → 不搶,這次當 BUSY
         return dict(mode="BUSY", who=who)
-    open(c["lock"], "w", encoding="utf-8").write(c["lock_text"] + ("(自動)" if auto else ""))
+    if not auto:                           # 自動巡場的 lock 在 main_auto 拿好了
+        open(c["lock"], "w", encoding="utf-8").write(c["lock_text"])
     account = "money" if money else "blue"
     if c["dev"]:                            # game_guard 在這個程序裡直接連模擬器(clean.py 匯入時看 MUMU_DEV)→ 要先設成這個帳號的
         os.environ["MUMU_DEV"] = c["dev"]
@@ -737,8 +745,11 @@ def start(money, auto=False):
             more_ai += re.findall(r"^需要AI:(.*)$", o, re.M)
     except Exception as e:                  # noqa: BLE001  看板有問題不影響巡場
         print(f"活動看板失敗:{str(e)[:80]}")
+    late = auto and time.time() - T0 > LATE_MIN * 60
+    if late:
+        print(f"這輪已經跑了 {(time.time() - T0) / 60:.0f} 分鐘,配種留到下一輪")
     try:                                    # 2026-12-22:廣場裡自動配種、配完的爸媽從廣場出貨(breed.py,只有 BLUE)
-        if not money and load("breed_state.json", {}).get("pigs") and not any("回不到" in x for x in more_ai):
+        if not late and not money and load("breed_state.json", {}).get("pigs") and not any("回不到" in x for x in more_ai):
             pen = [[int(n), s, nm.strip(), int(b), t or "可出貨"] for n, s, nm, t, b in re.findall(
                 r"^  no(\d+) ([♂♀]) (.+?)★\d\s+(?:預計(\d\d-\d\d \d\d:\d\d)|【可出貨】).*? p(\d+) ", out, re.M)]
             code_, o = run_py(c, ["breed.py", "--in-lock", "--pen=" + json.dumps(pen, ensure_ascii=False)], timeout=600)
@@ -759,7 +770,7 @@ def start(money, auto=False):
         print(f"自動配種失敗:{str(e)[:80]}")
         more_ai += crash_note(st, "breed.py", type(e).__name__)
     try:                                    # 2026-12-23:借公豬配新圖鑑(BLUE)/ 配滿 25 次(賺錢號)(codex_breed.py,兩帳號)
-        if not any("回不到" in x for x in more_ai):
+        if not late and not any("回不到" in x for x in more_ai):
             code_, o = run_py(c, ["codex_breed.py"] + (["money"] if money else []) + ["--in-lock"], timeout=600)
             print(o.strip())
             more_ai += crash_note(st, "codex_breed.py", code_)
@@ -905,6 +916,50 @@ def trim_log(path, keep):
     open(path, "w", encoding="utf-8").write("".join(runs[-keep:] if keep else []))
 
 
+def note_run(money, mode, **kw):
+    """每輪留一行(logs\\patrol_runs.jsonl):幾分鐘、結果、有沒有自己恢復。health.py 用它看有沒有少巡、跑太久。"""
+    with open(os.path.join(HERE, "logs", "patrol_runs.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(dict(t=time.strftime("%Y-%m-%d %H:%M", time.localtime(T0)), acc="money" if money else "blue",
+                                min=round((time.time() - T0) / 60, 1), mode=mode, **kw), ensure_ascii=False) + "\n")
+
+
+def book(c, r):
+    """把一次巡場記進 pending(報告用)和歷史紀錄。"""
+    pend = load(c["pending"], [])
+    pend.append({k: r.get(k) for k in ("time", "shipped", "did", "need_ai", "log", "pt")})
+    json.dump(pend[-24:], open(c["pending"], "w", encoding="utf-8"), ensure_ascii=False)
+    with open(c["hist"], "a", encoding="utf-8") as f:
+        f.write(f"- {r['log']}\n")
+
+
+def heal(money, c, r):
+    """叫醒 AI 之前先自己試(2026-12-28):12-25~12-28 叫醒 AI 12 次,11 次是視窗擋住畫面,AI 做的也只是關掉視窗、重跑一次。
+    關得掉、回得到小屋 → 把那些原因從 r 拿掉,回傳 True;不是畫面問題或回不去 → False(照舊叫醒 AI)。"""
+    need = r.get("need_ai") or []
+    stuck = [x for x in need if re.search(HEAL_RE, x)]
+    if not stuck:
+        return False
+    print("畫面卡住,先自己處理:" + " / ".join(stuck)[:200])
+    import game_guard, soft_retry
+    g = game_guard.ensure(money)           # 停在標題畫面、遊戲當掉 → 點回小屋
+    for x in g["msgs"]:
+        print("遊戲:" + x)
+    code, o = run_py(c, ["routine.py", "--ensure-pen"], timeout=300)
+    print(o.strip()[-300:])
+    if g["fail"] or code != 0:
+        print("自己處理不了 → 交給 AI")
+        return False
+    n = soft_retry.bump("screen")
+    rest = [x for x in need if x not in stuck]
+    if n >= HEAL_AI:
+        rest.append(f"連續 {n} 輪畫面卡住(每次都自己恢復了,現在在小屋),請查原因:{stuck[0][:80]}(看 captures\\fail_*.png)")
+    why = "、".join(x.split(" → ")[0] for x in stuck)[:80]
+    r["log"] = r["log"].split(";需要AI:")[0] + f";畫面卡住,自己恢復({why})" + (";需要AI:" + " / ".join(rest) if rest else "")
+    r.update(need_ai=rest, wake=bool(rest), healed=why)
+    print("畫面已經回到小屋")
+    return True
+
+
 def main_auto(money):
     c = cfg(money)
     os.chdir(HERE)
@@ -913,23 +968,47 @@ def main_auto(money):
     sys.stdout = open(path, "a", encoding="utf-8")
     sys.stderr = sys.stdout
     print(f"===== {time.strftime('%Y-%m-%d %H:%M:%S')} 自動巡場")
-    lock = os.path.join(HERE, c["lock"])
-    if os.path.exists(lock) and time.time() - os.path.getmtime(lock) < 30 * 60:
-        print("lock 存在(AI 巡場中),跳過")
+    lock, text = os.path.join(HERE, c["lock"]), c["lock_text"] + "(自動)"
+    who = gamelock.take(lock, text, wait=AUTO_WAIT)
+    waited = round((time.time() - T0) / 60, 1)
+    if who:
+        print(f"lock 存在({who}),跳過")
+        note_run(money, "SKIP", why=who)
         return
+    if waited >= 0.5:
+        print(f"等別的程式用完遊戲,等了 {waited} 分鐘")
+    beat = gamelock.keep(lock, text)       # 跑超過 30 分鐘也不會被別支當成殘留檔
     mine_before = last_time(c["hist"])
-    try:
-        r = start(money, auto=True)
-    except Exception as e:                  # noqa: BLE001
-        r = dict(mode="STOP", time=time.strftime("%m/%d %H:%M"), shipped=[], fed=[],
-                 need_ai=[f"hourly 自動模式例外:{e}"], log=f"{time.strftime('%Y-%m-%d %H:%M')} (自動)例外 {e}")
-    pend = load(c["pending"], [])
-    pend.append({k: r.get(k) for k in ("time", "shipped", "did", "need_ai", "log", "pt")})
-    json.dump(pend[-24:], open(c["pending"], "w", encoding="utf-8"), ensure_ascii=False)
-    with open(c["hist"], "a", encoding="utf-8") as f:
-        f.write(f"- {r['log']}\n")
-    if os.path.exists(lock):
-        os.remove(lock)
+
+    def once():
+        try:
+            return start(money, auto=True)
+        except Exception as e:              # noqa: BLE001
+            return dict(mode="STOP", time=time.strftime("%m/%d %H:%M"), shipped=[], fed=[],
+                        need_ai=[f"hourly 自動模式例外:{e}"], log=f"{time.strftime('%Y-%m-%d %H:%M')} (自動)例外 {e}")
+
+    r, healed = once(), None
+    if r["mode"] == "STOP" or r.get("wake"):
+        try:
+            ok = heal(money, c, r)
+        except Exception as e:              # noqa: BLE001
+            ok = False
+            print(f"自己恢復時出錯:{str(e)[:120]}")
+        if ok:
+            healed = r["healed"]
+            if r["mode"] == "STOP" and not r["need_ai"] and time.time() - T0 < RERUN_MIN * 60:
+                book(c, r)                  # 這輪沒做完 → 記下來,馬上重跑一次
+                print("重跑一次")
+                r = once()
+            elif r["mode"] == "STOP" and not r["need_ai"]:
+                r["mode"] = "QUICK"         # 時間不夠重跑,下一輪再做
+    else:
+        import soft_retry
+        soft_retry.bump("screen", reset=True)
+    book(c, r)
+    beat.set()
+    gamelock.drop(lock, text)
+    note_run(money, r["mode"], need=len(r.get("need_ai") or []), **({"wait": waited} if waited >= 0.5 else {}), **({"healed": healed} if healed else {}))
     if r.get("rescan") and not r.get("wake"):       # 要叫醒 AI 時不搶畫面,下一輪再掃
         try:
             import codex_watch
@@ -942,7 +1021,7 @@ def main_auto(money):
             print(f"重掃圖鑑失敗:{str(e)[:80]}")
     print(f"MODE={r['mode']}(自動,已收尾)")
     if r["mode"] == "STOP" or r.get("wake"):   # 真的需要 AI 才叫醒(圖鑑等不急的留給下次 AI 巡場)
-        # 2026-12-15:到期步驟(圖鑑)CLI 做不了上傳,不放進叫醒原因,留給 08:17 日報
+        # 2026-12-15:到期步驟(圖鑑)CLI 做不了上傳,不放進叫醒原因,留給 08:15 日報
         why = " / ".join(r.get("need_ai") or [])[:300]
         subprocess.run([PY, "wake_ai.py"] + (["money"] if money else []) + ["--why", why],
                        cwd=HERE, creationflags=NO_WINDOW)

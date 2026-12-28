@@ -49,10 +49,10 @@ for row in about["pigs"]:
     table[(v, p, s)] = (row[0], row[iN])
 
 LOCK = os.path.join(HERE, "busy_money.lock" if ACCT == "money" else "busy.lock")
-if os.path.exists(LOCK) and time.time() - os.path.getmtime(LOCK) < 1800:
-    print("lock 存在(巡場中),略過:" + open(LOCK, encoding="utf-8").read()); sys.exit(1)
-open(LOCK, "w", encoding="utf-8").write("圖鑑掃描")
-import atexit; atexit.register(lambda: os.path.exists(LOCK) and os.remove(LOCK))
+import atexit, gamelock
+if who := gamelock.take(LOCK, "圖鑑掃描"):
+    print("lock 存在(巡場中),略過:" + who); sys.exit(1)
+atexit.register(gamelock.drop, LOCK, "圖鑑掃描")      # 只刪自己的
 subprocess.run([ADB, "connect", DEV], capture_output=True, timeout=20)
 _tab = cv2.imdecode(np.fromfile(os.path.join(HERE, "templates", "tab_pen.png"), np.uint8), cv2.IMREAD_COLOR)
 _img = shot()

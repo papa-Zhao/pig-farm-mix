@@ -16,6 +16,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 import cv2  # noqa: E402
 import clean as C  # noqa: E402
+import gamelock  # noqa: E402
 
 LOCK = os.path.join(C.HERE, "busy_money.lock" if MONEY else "busy.lock")
 SFX = "money" if MONEY else "ai"
@@ -23,16 +24,6 @@ SHOT = os.path.join(C.HERE, "captures", f"rank_{SFX}.png")
 BAD = os.path.join(C.HERE, "captures", f"rank_{SFX}_bad.png")
 AVATAR, CLOSE_X, PEN_TAB = (95, 80), (745, 367), (335, 205)
 TITLE_BOX = (200, 280, 700, 460)          # 標題「場主資訊」搜尋範圍 x0, y0, x1, y1
-
-
-def locked():
-    """回傳新鮮 lock 的內容;沒有 lock → None。"""
-    try:
-        if time.time() - os.path.getmtime(LOCK) < 30 * 60:
-            return open(LOCK, encoding="utf-8").read()
-    except OSError:
-        pass
-    return None
 
 
 FLIP = (240, 675)                         # 勳章面兩個勳章之間的空白:點了翻回證明面(點到勳章會開勳章說明)
@@ -139,14 +130,9 @@ def main():
 
 
 def attempt():
-    for _ in range(60):
-        if "(自動)" not in (locked() or ""):
-            break
-        time.sleep(10)
-    if locked() is not None:
+    if gamelock.take(LOCK, "場主資訊(自動)", wait=600):       # 自動程式在用就等它(最多 10 分鐘)
         print("巡場中(lock 存在),略過")
         return 1
-    open(LOCK, "w", encoding="utf-8").write("場主資訊(自動)")
     try:
         C.subprocess.run([C.ADB, "connect", C.DEVICE], capture_output=True, timeout=20)
         C.TPL_TAB = C.imread(os.path.join(C.TPL, "tab_pen.png"))
@@ -206,7 +192,7 @@ def attempt():
             if C.goto_tab("pen") is None:
                 print("需要AI:截圖後回不到豬豬小屋(有視窗關不掉),先處理畫面再做圖鑑")
     finally:
-        os.remove(LOCK)
+        gamelock.drop(LOCK, "場主資訊(自動)")
     # 遊戲操作結束、lock 已放,再跑 OCR(較慢,不占著遊戲)
     got, up = ocr_rank(SHOT)
     pz = ocr_plaza(plaza)

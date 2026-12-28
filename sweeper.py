@@ -24,6 +24,7 @@ if sys.stdout is not None:      # pythonw(排程用,不跳黑視窗)沒有 stdou
     sys.stdout.reconfigure(encoding="utf-8")
 os.chdir(HERE)
 LOCK = os.path.join(HERE, "busy_money.lock" if MONEY else "busy.lock")
+LOCK_TEXT = "掃除機檢查(自動)"
 LOG = os.path.join(HERE, "logs", "sweeper_money.log" if MONEY else "sweeper.log")
 PY = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Python312", "python.exe")
 KEEP = 500                      # 買完至少留的點數(跟巡場買空調一樣)
@@ -35,13 +36,6 @@ def log(msg):
     print(line)
     with open(LOG, "a", encoding="utf-8") as f:
         f.write(line + "\n")
-
-
-def busy():
-    try:
-        return time.time() - os.path.getmtime(LOCK) < 30 * 60
-    except OSError:
-        return False
 
 
 def main():
@@ -63,13 +57,10 @@ def main():
         except Exception:        # noqa: BLE001
             pass
         return 0
-    if busy():
+    import gamelock
+    if gamelock.take(LOCK, LOCK_TEXT):       # 巡場 / 狩獵看到這個 lock 會等
         log("掃除機不在,但遊戲使用中,下輪再處理")
         return 0
-    try:                         # 搶 lock;巡場/狩獵看到會讓出
-        open(LOCK, "w", encoding="utf-8").write("掃除機檢查(自動)")
-    except OSError:
-        pass
     try:
         args = [PY, "equip.py"] + (["money"] if MONEY else []) + ["--item", "掃除機", "--keep", str(KEEP)]
         r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, cwd=HERE,
@@ -78,10 +69,7 @@ def main():
         log("掃除機不在 → equip.py 結束代碼 %d:%s" % (r.returncode, " | ".join(out.splitlines()[-3:])))
         return r.returncode
     finally:
-        try:
-            os.remove(LOCK)
-        except OSError:
-            pass
+        gamelock.drop(LOCK, LOCK_TEXT)
 
 
 if __name__ == "__main__":
