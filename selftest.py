@@ -604,9 +604,29 @@ def t_hunger():
         assert [M.hunger_min(base), M.hunger_min(base, False)] == [game(h, 1.25), game(h, 1)], (base, M.hunger_min(base))
     bd = M.breeds()
     assert {b["interval_min"] for no, b in bd.items() if no not in M.SHORT} <= {58, 60, 120, 180} and bd[632]["interval_min"] == 30     # 新的間距要先想清楚怎麼算
-    assert event_pigs.unknown(9999)["interval_min"] == 60
+    assert event_pigs.unknown(9999)["interval_min"] == 58
     assert [feed10.cadence(dict(interval_min=M.hunger_min(x))) for x in (58, 60, 120, 180)] == [48, 48, 96, 144]
     return f"58 分的豬木屑地板 {M.hunger_min(58)} 分餓"
+
+
+def t_breeds():
+    """程式和圖鑑網站的品種資料要一樣(2026-12-29:24 種 ★5~6 活動豬的餵食間距程式用猜的,會只餵到一半的次數;#1016 的放牧也不同)。"""
+    import mumu_pig_state as M
+    html = open(os.path.join(HERE, "圖鑑網站", "index.html"), encoding="utf-8").read()
+    gap = json.loads(re.search(r"const XT=(\{.*?\});", html, re.S).group(1))
+    site = {p["no"]: p for p in map(json.loads, re.findall(r'\{"n":"[^"]*","s":\d+,[^{}]*?"no":\d+\}', html))}
+    odd, n = [], 0
+    for no, b in M.breeds().items():
+        p = site.get(no)
+        if not p:
+            continue
+        n += 1
+        mine = dict(食物=set(b["foods"]) - {"不挑食"}, 時數=float(b["lifespan"]), 星=b["rare"], 放牧=bool(b["isExer"]), 間距=b["interval_min"])
+        page = dict(食物=set(p["f"].split("+")) - {"不挑"}, 時數=float(p["t"]), 星=p["s"], 放牧=bool(p["g"]),
+                    間距=(round(gap[str(no)][0] * 60) or 58) if str(no) in gap else mine["間距"])
+        odd += [f"#{no} {b['name']} {k}:程式 {mine[k]}、網站 {page[k]}" for k in mine if mine[k] != page[k]]
+    assert n > 250 and not odd, (n, odd[:5])
+    return f"{n} 隻的食物、時數、星、放牧、間距都一樣"
 
 
 def t_times():
@@ -632,7 +652,7 @@ def t_times():
     return f"{P.ROUND} 分一輪、一天 {1440 // P.ROUND} 輪;24 次拍賣檢查有 {sum(free)} 次兩台都閒著"
 
 
-TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, pics=t_pics, hunger=t_hunger, times=t_times)
+TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, pics=t_pics, hunger=t_hunger, breeds=t_breeds, times=t_times)
 
 
 def main():

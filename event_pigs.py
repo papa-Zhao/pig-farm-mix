@@ -6,7 +6,7 @@ mumu_pig_state.breeds()(餵食、放牧、長成時間)和 hunt_plan(活動狩�
 
 編號 = 遊戲的 bType(圖鑑網站和遊戲同一套編號,例如 901 病豬、801~805 隱藏雜種)。
 eat_max:「= N」的豬剛好要餵 N 次,多餵會養成失敗 → routine.pick_food 餵到 N 次就停。
-餵食間隔網站沒有列:★5 以上當 2 小時、其他當 1 小時(估得比實際長只會少餵,不會浪費飼料)。
+餵食間隔:GAP_H 沒列的都是 58 分(2026-12-29 照攻略站資料;以前猜 ★5 以上 = 2 小時,24 種最貴的豬會只餵到一半的次數)。
 """
 import json, os, re, sys, time
 
@@ -18,6 +18,7 @@ PRICE = {"雜糧": 0, "素食MIX": 100, "紅薯": 100, "玉米": 300, "草本飼
 FIELD, TICKET, BTN = "活動狩獵", "一般", "EVENT"
 SLOT_PT = 200              # 一個欄位一小時大約值多少 pt(同 stock_plan.PT_PER_HOUR)
 KEEP_NET = 2500            # 淨利(售價 − 佔欄位 − 飼料)達這個數就留,不然放生重抓(最後一次一律留)
+GAP_H = {508: 2, 1003: 1, 1124: 1, 1204: 1}      # 幾小時餵一次;632、1008、1025 這類更短的在 mumu_pig_state.SHORT
 _cache = {}
 
 
@@ -38,7 +39,8 @@ def rows():
         rare = int(c[3])
         out.append(dict(pNo=int(c[0].lstrip("#")), name=c[1], rare=rare, eatable="".join(CODE[f] for f in foods),
                         eat_times=n, eat_max=n if c[5].startswith("=") else None,
-                        eatable_time=2 if rare >= 5 else 1, isExer=1 if c[6] == "必須放牧" else 0,
+                        eatable_time=GAP_H.get(int(c[0].lstrip("#")), 58 / 60),
+                        isExer=0 if c[6] in ("免放牧", "禁止放牧") else 1,      # #1016 寫「成豬時須在放牧場」
                         lifespan=float(c[7]), no_young="", list="0 0 0", price=int(c[9]), rank="", color=c[2],
                         special=0, event=True, foods_zh=foods))
     try:                                    # 2026-12-23:攻略站後來查到的、遊戲圖鑑讀到的新活動豬(event_new.py)
@@ -67,8 +69,8 @@ def unknown(pno):
     同時叫醒 AI 上攻略站查(event_new.py),查到存檔後下一輪就照攻略。
     飼料、放牧、長成時數都是猜的;長成(nType == bType)照記憶體判斷,出貨不受影響。"""
     return dict(pNo=int(pno), name=f"活動豬(沒資料 #{pno})", rare=3, eatable="", eat_times=UNKNOWN_MEALS, eat_max=None,
-                eatable_time=1, isExer=0, lifespan=10.0, price=0, color="", special=0, event=True, unknown=True,
-                foods=["不挑食"], interval_min=60, codex="活動圖鑑")
+                eatable_time=58 / 60, isExer=0, lifespan=10.0, price=0, color="", special=0, event=True, unknown=True,
+                foods=["不挑食"], interval_min=58, codex="活動圖鑑")
 
 
 def net(r):

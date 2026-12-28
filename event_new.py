@@ -359,7 +359,7 @@ def save_game_rows():
         if not g or e.get("site") or None in (g.get("name"), g.get("rare"), g.get("foods"), g.get("graze"), g.get("hours")):
             continue
         new.append(dict(pNo=int(n), name=g["name"], rare=g["rare"], eatable="".join(CODE[f] for f in g["foods"]),
-                        eat_times=event_pigs.UNKNOWN_MEALS, eat_max=None, eatable_time=1, isExer=int(g["graze"]), lifespan=g["hours"],
+                        eat_times=event_pigs.UNKNOWN_MEALS, eat_max=None, eatable_time=58 / 60, isExer=int(g["graze"]), lifespan=g["hours"],
                         no_young="", list="0 0 0", price=PRICE_GUESS.get(g["rare"], 3500), rank="", color=e.get("color") or "", special=0, event=True,
                         foods_zh=g["foods"], place=[], source="game"))
     if new:
