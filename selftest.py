@@ -922,6 +922,8 @@ def t_breed():
     try:
         B.collected, W.herd, W.sows, CB.load = lambda: got, lambda: [(1, "♀")], list, lambda: dict(mode="on")
         assert "野豬" in CB.direct(1, "♀") and CB.direct(1, "♂") is None is CB.direct(2, "♀")
+        pen = [[1, "♂", "精英豬", 143, "01-01 01:00"], [2, "♂", "佛豬", 43, "01-01 02:00"], [3, "♀", "雜種豬(肉色)", 1, "01-01 01:00"], [4, "♀", "雜種豬(白色)", 5, "01-01 03:00"]]
+        assert "no2 " in breed.pen_mate(pig(116, "♀"), pen) and "no4 " in breed.pen_mate(pig(2, "♂"), pen)      # 要去配新圖鑑的不寫成對象
         W.herd = lambda: [(1, "♀"), (1, "♀")]
         assert CB.direct(1, "♀") is None                                                     # 已經有一頭肉色 ♀ 在等
     finally:

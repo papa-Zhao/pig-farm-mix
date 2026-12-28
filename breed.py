@@ -192,9 +192,18 @@ def used(row):
     return row.get("bleedno") not in (None, "", "0")
 
 
+def promised(b, sex):
+    """這頭長成後會先拿去配新圖鑑(codex_breed.py),不會來配雜種豬:精英 ♂ 等精英 ♀、肉色雜種 ♀ 借野豬、有路線的 ♀。"""
+    if is_mix(b):
+        import codex_breed
+        return bool(codex_breed.direct(b, sex))
+    got = B.collected()
+    return bool(B.male_pair(b, got, [])[0] if sex == "♂" else B.routes_for(b, got))
+
+
 def pen_mate(pig, pen):
     """小屋裡長成後能跟 pig 配的豬,最快長成的一頭 → 說明;沒有 → None。pen = hourly.py 給的 [[no, 性別, 品種名, bType, 長成時間或「可出貨」]]。"""
-    c = [q for q in pen if q[1] != pig["sex"] and 1 <= q[3] < 800 and good(pig["bType"], q[3])]
+    c = [q for q in pen if q[1] != pig["sex"] and 1 <= q[3] < 800 and good(pig["bType"], q[3]) and not promised(q[3], q[1])]
     if not c:
         return None
     q = min(c, key=lambda q: (q[4] != "可出貨", q[4]))
