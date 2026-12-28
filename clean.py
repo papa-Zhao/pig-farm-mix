@@ -1,7 +1,7 @@
 r"""養豬場MIX 自動清便便(不用 AI,透過 ADB 截圖 + 樣板比對)
 
 用法:
-    清便便.bat                  # 手動啟動;平常兩台各由工作排程器 pig-clean-* 常駐(cleaner_status.py 負責重啟)
+    清便便.bat                  # 手動啟動;2026-12-14 起停用,便便改由掃除機處理(sweeper.py),舊排程 pig-clean-* 已刪
                                 # 每 60 秒檢查一次,看到便便就點掉
     python clean.py --once      # 只檢查一次就結束
     python clean.py --dry-run   # 只找便便、不點,把標出結果的圖存到 debug\clean_dry.png

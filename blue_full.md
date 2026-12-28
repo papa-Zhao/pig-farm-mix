@@ -4,7 +4,7 @@
 - `{adb}`: control the game only with `.\ai_adb.ps1 shot` (→ captures\ai_shot.png, view with Read) / `tap X Y` / `swipe X1 Y1 X2 Y2 [ms]` / `back`, 900x1600 coordinates. No other ADB commands except the read-only memory scripts; no other apps or devices, no computer-use tools. Stop if the game moves on its own.
 - `{mem}` = `& "$env:LOCALAPPDATA\Programs\Python312\python.exe" mumu_pig_state.py` (no MUMU_DEV).
 - `{routine}` = `Remove-Item Env:MUMU_DEV -EA 0; & "$env:LOCALAPPDATA\Programs\Python312\python.exe" routine.py` (screenshot: captures\routine_ai.png).
-- `{lock}` = busy.lock. BLUE's clean.py is retired (2026-12-14): the 便便掃除機 (1000pt) is checked every 5 min by task pig-sweeper-blue (sweeper.py → equip.py --item 掃除機, logs\sweeper.log); don't restart pig-clean-blue. Never touch the money cleaner.
+- `{lock}` = busy.lock. BLUE's clean.py is retired (2026-12-14): the 便便掃除機 (1000pt) is checked every 5 min by task pig-sweeper-blue (sweeper.py → equip.py --item 掃除機, logs\sweeper.log); don't start clean.py. Never touch the money cleaner.
 - Report page 「養豬場日報」 slug 110f5253-44c8-4664-8ac7-401a8286ae45 (read "owner", no shared_live). Report extras: new codex pigs (x/186), missions/rewards claimed.
 
 ## farm_state.json

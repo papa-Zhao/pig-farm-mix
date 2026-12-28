@@ -4,7 +4,7 @@
 - `{adb}`: `powershell -ExecutionPolicy Bypass -File .\money_adb.ps1 shot|tap X Y|swipe X1 Y1 X2 Y2 [ms]|back` (900x1600 coords; shot → captures\money_shot.png, view with Read). Never touch 127.0.0.1:16384, busy.lock, other apps, or computer-use tools.
 - `{mem}` = `$env:MUMU_DEV='127.0.0.1:16416'; & "$env:LOCALAPPDATA\Programs\Python312\python.exe" mumu_pig_state.py` — env var in the SAME command.
 - `{routine}` = `$env:MUMU_DEV='127.0.0.1:16416'; & "$env:LOCALAPPDATA\Programs\Python312\python.exe" routine.py` (screenshot: captures\routine_money.png).
-- `{lock}` = busy_money.lock. clean.py is retired (2026-12-14): the money account's 便便掃除機 is checked every 5 min by task pig-sweeper-money (logs\sweeper_money.log); don't restart pig-clean-money. Never touch BLUE's.
+- `{lock}` = busy_money.lock. clean.py is retired (2026-12-14): the money account's 便便掃除機 is checked every 5 min by task pig-sweeper-money (logs\sweeper_money.log); don't start clean.py. Never touch BLUE's.
 
 ## money_state.json
 Keys: pt, shipped_total, 已出貨品種 (auction only lets you buy those), equipment, pigs (picky pigs only: no, name, food, fed_by_food), last_log, report_version. hourly.py keeps most of it up to date. Coordinates: `money_ui.json`. Notes: append to `money_history.md`.
