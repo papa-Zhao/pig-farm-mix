@@ -72,6 +72,7 @@ def go(copy):
         sys.exit("做副本之後這些檔被別人改過,先把兩邊的修改合起來:" + "、".join(clash))
     if not todo:
         return print("副本和現在一樣,沒有要換的")
+    tested = {f: sha(os.path.join(copy, f)) for f, _ in todo}
     r = subprocess.run([sys.executable, "selftest.py"], cwd=copy)
     if r.returncode != 0:
         sys.exit("副本的 selftest.py 沒過,不換")
@@ -91,6 +92,8 @@ def go(copy):
         clash = [f for f, other in changed(copy) if other]      # 等的時候又被改了?
         if clash:
             sys.exit("等待時這些檔被別人改過,沒有換:" + "、".join(clash))
+        if tested != {f: sha(os.path.join(copy, f)) for f, _ in changed(copy)}:
+            sys.exit("等待時副本又被改過,那些還沒測,沒有換;再跑一次 go")
         for f, _ in todo:
             to = os.path.join(HERE, f)
             os.makedirs(os.path.dirname(to), exist_ok=True)
