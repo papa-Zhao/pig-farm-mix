@@ -22,6 +22,7 @@ import argparse, json, os, re, subprocess, sys, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import auction_weight as W
+import patrol_times
 
 IDS = os.path.join(HERE, "local_ids.json")          # 只留本機,不進 git:my_name、my_owner
 CODEX = {"blue": "codex_blue.json", "money": "codex_money.json"}
@@ -89,7 +90,7 @@ def look(todo, within, wait):
         acc = W.ACCOUNTS[who]
         path = os.path.join(HERE, acc["lock"])
         told = False
-        while W.to_patrol(acc) < W.MARGIN or not W.take_lock(path):
+        while not patrol_times.clear(who, W.MARGIN) or not W.take_lock(path):
             if time.time() > end:
                 print(f"{acc['name']} 一直在忙,這次沒看")
                 return
