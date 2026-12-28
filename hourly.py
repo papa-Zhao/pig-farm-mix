@@ -25,9 +25,9 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 T0 = time.time()                           # 這個程式開始的時間
 AUTO_WAIT = 300                            # 秒:別的自動程式(拍賣體重、週任務…)在用就等它,以前是整輪跳過(少巡 45 分鐘)
 LATE_MIN = 25                              # 自動巡場跑超過幾分鐘就不再開始配種(工作排程器 40 分鐘會強制結束)
-STAY_MIN = 14                              # 自動巡場留在小屋等快餓的豬,等到這輪開始後第幾分鐘(routine.py --stay)
+STAY_MIN = 14                              # 自動巡場留在小屋等快餓的豬,等到這輪開始後第幾分鐘(routine.py --stay);加長時 auction_weight.py 的 SLACK 也要加
 RERUN_MIN = 12                             # 自己恢復後,這輪開始不到幾分鐘才重跑一次
-HEAL_RE = r"回不到(?:豬豬)?小屋|不在乾淨的豬豬小屋|畫面不乾淨|^routine 失敗\(代碼 2\)"      # 叫醒 AI 的原因是「畫面被擋住」
+HEAL_RE = r"回不到(?:豬豬)?小屋|不在乾淨的豬豬小屋|畫面不乾淨|^routine 失敗\(代碼 (?:2|逾時)\)"      # 叫醒 AI 的原因是「畫面被擋住」或小屋那一步太久被中斷(下一輪再做就好)
 HEAL_AI = 3                                # 連續幾輪都要自己恢復 → 還是叫醒 AI 查原因
 
 # pythonw 沒有主控台,在這個程序裡直接叫 adb(game_guard 等)會每次閃一個黑視窗:讓所有子程序預設不開視窗(2026-12-22,同 sweeper.py)
@@ -76,6 +76,9 @@ def cfg(money):
                 pending="pending_ai.json", autolog="hourly_auto.log", wake="wake_report_ai.html")
 
 
+ROUTINE_MAX = 28                           # 小屋那一步(routine.py)最多跑到這輪開始後第幾分鐘,超過就中斷;要比 STAY_MIN + routine.FEED_TAIL 多一頭難餵的時間
+
+
 def stay_min(now=None):
     """這輪還要留在小屋等快餓的豬幾分鐘(0 = 不多等)。週一 08:00 週任務、每天 08:15 日報要用遊戲 → 那之前的一輪不多等。"""
     t = now or time.localtime()
@@ -92,7 +95,8 @@ def run_routine(c, stay=0):
     env["PYTHONIOENCODING"] = "utf-8"
     fix = lambda b: (b or b"").decode("utf-8", "ignore").replace("\r", "")
     try:
-        r = subprocess.run([PY, "routine.py"] + (["--stay", str(stay)] if stay > 0 else []), cwd=HERE, env=env, capture_output=True, timeout=1500,
+        r = subprocess.run([PY, "routine.py"] + (["--stay", str(stay)] if stay > 0 else []), cwd=HERE, env=env, capture_output=True,
+                           timeout=ROUTINE_MAX * 60 - (time.time() - T0) if stay > 0 else 1500,
                            creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired as e:
         try:                                   # routine 被殺掉時畫面可能卡在放牧場/視窗:請它回小屋
@@ -677,9 +681,11 @@ def start(money, auto=False):
         apply_shipped(money, st, shipped)
         st["pt_unsure"] = True              # 失敗那輪花了多少不知道,下次不對帳
         dump_state(c["state"], st)
+        fed = re.findall(r"^餵 (.+)$", out, re.M)      # 中斷前已經餵到的也要記(2026-12-29;以前漏記,餵食準時率會算錯)
         log = (f"{time.strftime('%Y-%m-%d %H:%M')} " + ("(自動)" if auto else "")
-               + ("出貨 " + "、".join(sold) + ";" if sold else "") + gain + f"routine 失敗(代碼 {code})")
-        return dict(mode="STOP", time=now, shipped=shipped, fed=[], need_ai=[f"routine 失敗(代碼 {code})"], log=log)
+               + ("出貨 " + "、".join(sold) + ";" if sold else "") + gain + ("餵 " + "、".join(fed) + ";" if fed else "") + f"routine 失敗(代碼 {code})")
+        return dict(mode="STOP", time=now, shipped=shipped, fed=fed, need_ai=[f"routine 失敗(代碼 {code})"], log=log)
+    user = bool(re.search(r"^使用者在用遊戲", out, re.M))       # 2026-12-28:等豬時使用者切到別頁 → 後面要碰畫面的都留到下一輪
     import cleaner_status
     cs, cwarn = cleaner_status.status(money, restart=True, clear_stuck=True)   # routine 成功 = 畫面是乾淨小屋
     print(cs)
@@ -696,7 +702,7 @@ def start(money, auto=False):
         # 2026-12-12:出貨後配種的小豬會自動進小屋 → 重新數實際頭數,有缺才進貨
         # 2026-12-22:記憶體偶爾少數(7 頭讀成 0 或 6)→ 只要覺得有空位,進貨前都先看畫面上的「飼養頭數 N/M」
         cap = int((st.get("equipment") or {}).get("小屋上限") or 0)
-        if left or pen_n < cap:
+        if (left or pen_n < cap) and not user:
             try:
                 code2, o2 = run_py(c, ["pen_count.py"] + ([] if left else ["0"]), timeout=300)
                 if m2 := re.search(r"^飼養頭數 (\d+)/\d+", o2, re.M):
@@ -743,21 +749,24 @@ def start(money, auto=False):
     # 2026-12-09 晚上:進貨 / 木屑地板 / 小屋擴張 都由腳本決定(auto_steps),不再是 AI 的到期步驟
     did, more_ai, pt = [g["done"]] if g["done"] else [], [], None
     try:
-        pt, pen_n = auto_steps(money, c, out, st, pen_n, did, more_ai, had | set(sold), auto=auto, fed=fed)     # 以前歷史寫的是進貨前的頭數
+        if user:
+            st["pt_unsure"] = True          # 點數沒讀,下一輪不對帳
+        else:
+            pt, pen_n = auto_steps(money, c, out, st, pen_n, did, more_ai, had | set(sold), auto=auto, fed=fed)     # 以前歷史寫的是進貨前的頭數
     except Exception as e:                  # noqa: BLE001  出貨和已買的東西照樣要記下來
         more_ai.append(f"自動進貨/設備中途出錯:{e}")
         st["pt_unsure"] = True
     try:                                    # 2026-12-22:小屋的活動看板,每天看一次、領獎期間自動領(event_board.py)
         import event_board
-        if not any("回不到" in x for x in more_ai) and event_board.due(event_board.load().get(account, {})):
+        if not user and not any("回不到" in x for x in more_ai) and event_board.due(event_board.load().get(account, {})):
             _, o = run_py(c, ["event_board.py"] + (["money"] if money else []) + ["--in-lock"], timeout=240)
             print(o.strip())
             did += re.findall(r"^自動:(.*)$", o, re.M)
             more_ai += re.findall(r"^需要AI:(.*)$", o, re.M)
     except Exception as e:                  # noqa: BLE001  看板有問題不影響巡場
         print(f"活動看板失敗:{str(e)[:80]}")
-    late = lambda: auto and time.time() - T0 > LATE_MIN * 60       # 兩支配種各自開始前都看一次(各最多 10 分鐘,工作排程器 40 分鐘強制結束)
-    if late():
+    late = lambda: user or auto and time.time() - T0 > LATE_MIN * 60       # 兩支配種各自開始前都看一次(各最多 10 分鐘,工作排程器 40 分鐘強制結束)
+    if late() and not user:
         print(f"這輪已經跑了 {(time.time() - T0) / 60:.0f} 分鐘,配種留到下一輪")
     try:                                    # 2026-12-22:廣場裡自動配種、配完的爸媽從廣場出貨(breed.py,只有 BLUE)
         if not late() and not money and load("breed_state.json", {}).get("pigs") and not any("回不到" in x for x in more_ai):
@@ -806,7 +815,7 @@ def start(money, auto=False):
         print(f"母豬用地板失敗:{str(e)[:80]}")
         st["pt_unsure"] = True
     lost = []
-    if not money:                           # 2026-12-25 使用者同意:未收錄的豬不是巡場出貨就不見了 → 收尾後重掃圖鑑
+    if not money and not user:              # 2026-12-25 使用者同意:未收錄的豬不是巡場出貨就不見了 → 收尾後重掃圖鑑
         try:
             import codex_watch
             lost = codex_watch.check({int(no): (name.strip(), int(bt)) for no, name, _, bt in status})
@@ -834,10 +843,11 @@ def start(money, auto=False):
            + ("餵 " + "、".join(fed) + ";" if fed else "")
            + ("".join(x + ";" for x in re.findall(r"^((?:放牧|拉回小屋|留著再餵|\S*延後) .+)$", out, re.M)))
            + ("".join(x + ";" for x in did))
+           + ("使用者在用遊戲,這輪提早收手;" if user else "")
            + f"小屋 {pen_n}" + (f";{pt}pt" if pt is not None else "")
            + (";需要AI:" + " / ".join(need_ai) if need_ai else ""))
     return dict(mode="FULL" if need_ai or due else "QUICK", time=now, shipped=shipped, fed=fed, did=did,
-                need_ai=need_ai, due=due, log=log, pt=pt, wake=bool(need_ai), rescan=lost)
+                need_ai=need_ai, due=due, log=log, pt=pt, wake=bool(need_ai), rescan=lost, user=user)
 
 
 def entries(runs, pt_now):
@@ -1019,7 +1029,8 @@ def main_auto(money):
     book(c, r)
     beat.set()
     gamelock.drop(lock, text)
-    note_run(money, r["mode"], need=len(r.get("need_ai") or []), **({"wait": waited} if waited >= 0.5 else {}), **({"healed": healed} if healed else {}))
+    note_run(money, r["mode"], need=len(r.get("need_ai") or []), **({"wait": waited} if waited >= 0.5 else {}), **({"healed": healed} if healed else {}),
+             **({"user": True} if r.get("user") else {}))
     if r.get("rescan") and not r.get("wake"):       # 要叫醒 AI 時不搶畫面,下一輪再掃
         try:
             import codex_watch

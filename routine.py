@@ -226,6 +226,19 @@ def to_pen(tries=3, ad_wait=90):
     return ok
 
 
+def user_here(img):
+    """停在小屋等豬時畫面變成別頁、或開著要點才會出現的視窗(要給嗎、豬的資料)= 有人在用(2026-12-28;使用者會用這兩台出價)。
+    自己會跳出來的不算:公告和通知視窗、廣告(遊戲不在最前面)、當掉後的標題畫面、小豬誕生。"""
+    if img is None:
+        return False
+    if (p := C.popup(img)) is not None:
+        return p[0] in ("no", "panel")
+    if C.pen_tab(img):
+        return False
+    import breed, game_guard
+    return game_guard.in_front() and not game_guard.on_title(img) and not breed.born(C, img)
+
+
 def feed_in_ranch(pen, pigs):
     """放牧場裡的豬照同樣的餵食規則餵(同圖分不出的、站在畫面邊緣的跳過,下次再餵)。
     2026-12-22:會搶吃的(guarded)先餵;牠沒吃到、還餓著 → 這輪不放牠不該吃的飼料。"""
@@ -852,6 +865,7 @@ def ship_or_keep(pen, q):
 # → 牠一餓就最先餵橡子,吃滿 10 次之後也繼續餵(順便長體重,長成時還要 ≥160kg,見 grow_weight.py);牠醒著又餓時不放別的飼料。
 GUARD = {7}
 HUNGRY_WAIT = 180                         # 秒:餵完後最多再等這麼久,等快餓的豬(整輪合計);自動巡場用 --stay 等更久
+FEED_TAIL = 360                           # 秒:--stay 等完之後最多再開始餵這麼久(= 這輪第 20 分鐘),還沒餵的留到下一輪;難餵的一頭要 4~6 分鐘,不設上限一天會有幾輪超過 hourly.py 的時限被中斷
 LONG_NAP = 60                             # 秒:要等得比這久 → 先叫醒已經餓的豬,等完先確認還在小屋
 GUARD_MARGIN = 3                         # 再幾分鐘就餓了 → 也先等牠餓、餵完牠再餵別頭
 
@@ -1164,6 +1178,8 @@ def _main():
     a = ap.parse_args()
     DRY = a.dry_run
     stay_until = time.time() + a.stay * 60
+    feed_until = stay_until + FEED_TAIL if a.stay else float("inf")
+    user = False                            # 等豬時使用者切到別頁在用 → True,這輪收手
     C.subprocess.run([C.ADB, "connect", C.DEVICE], capture_output=True, timeout=20)
     C.TPL_TAB = C.imread(os.path.join(C.TPL, "tab_pen.png"))
     C.TPL_NO = C.imread(os.path.join(C.TPL, "btn_no.png"))
@@ -1342,18 +1358,17 @@ def _main():
                 # 2026-12-28:自動巡場等到這輪第 14 分鐘(--stay)。12-22~12-28 約三成的餵食是「餓了卻錯過一整輪」:
                 #   出貨、等別的程式讓每輪開始餵的時間不一樣,上一輪晚餵的,這一輪都還差 4~11 分鐘才餓
                 nap = 0 if DRY else soon_hungry([q for q in known if q["no"] not in skipped and tries.get(q["no"], 0) < 2],
-                                                max(HUNGRY_WAIT - hungry_waited, stay_until - time.time()), held)
+                                                min(max(HUNGRY_WAIT - hungry_waited, stay_until - time.time()), feed_until - time.time()), held)
                 if nap and not (sleepers and nap > LONG_NAP and wakes < WAKE_MAX - 1):
                     hungry_waited += nap
                     time.sleep(nap)
-                    if nap > LONG_NAP:
-                        img = shot()
-                        if img is not None and not C.pen_tab(img):       # 有人切到別頁(使用者在用)→ 這輪不再等,免得一直把畫面拉回來
-                            stay_until, hungry_waited = 0, HUNGRY_WAIT
-                            say("等快餓的豬時畫面被切到別頁,這輪不再等")
-                        if not to_pen():                  # 也可能只是跳出通知
-                            ai(f"等快餓的豬之後回不到小屋 → 看 {SHOT}")
-                            return 2
+                    if user_here(shot()):
+                        user = True
+                        say("使用者在用遊戲(等快餓的豬時切到別頁或開了視窗),這輪收手,剩下的下一輪做")     # hourly.py 看這行,後面也不碰畫面
+                        break
+                    if nap > LONG_NAP and not to_pen():       # 可能跳出通知
+                        ai(f"等快餓的豬之後回不到小屋 → 看 {SHOT}")
+                        return 2
                     continue
                 if sleepers and wakes < WAKE_MAX and not DRY:
                     wakes += 1
@@ -1366,6 +1381,9 @@ def _main():
                     if tries.get(no, 0) >= 99:
                         continue
                     say(f"餵食延後 {q['breed']['name']} no{no}:睡覺中,切頁 {wakes} 次還在睡,沒買飼料(下次自動巡場再餵)")
+                break
+            if time.time() > feed_until:
+                say("餵食延後 " + "、".join(f"{t[3]['breed']['name']} no{t[2]}" for t in todo) + ":這輪餵太久了,留到下一輪")
                 break
             _, _, no, q, food = min(todo, key=lambda t: t[:3])
             if not auto_ok(q, "feed"):
@@ -1403,7 +1421,7 @@ def _main():
             say(f"等快餓的豬 {hungry_waited / 60:.0f} 分鐘")
     # 2026-12-10:有些豬在巡場途中才長成(nType 晚一點才換)→ 餵完後重讀一次,新變成【可出貨】的就地出貨。
     # tried = 第一輪已經處理過的(出貨失敗的留給下次巡場,不在同一輪重試)。
-    if not a.no_ship and not DRY:
+    if not a.no_ship and not DRY and not user:
         pigs, wood = pen.pigs()
         groups = {}
         for q in pigs:
@@ -1426,7 +1444,7 @@ def _main():
                 ai(f"出貨後回不到小屋 → 看 {SHOT}")
                 return 2
     # 收尾:最新狀態一覽(給 AI 寫報告用,不用再開面板)
-    if not DRY:
+    if not DRY and not user:
         n_seen = len(pigs)
         pigs, wood = pen.pigs()
         for _ in range(3):                # 2026-12-22 18:36 有一輪整個讀不到豬(清單空白)→ 確認在小屋後重讀
@@ -1458,7 +1476,9 @@ def _main():
             base = min((PRICE[f] for f in b["likes"] if f in PRICE), default=0) * max(0, b["need"] - b["fed_ok"])
             say(f"體重目標 {b['name']} no{q['no']}:{t['kg']:.1f}/{t['need']}kg,"
                 + (f"餵{t['food']},還要約 {max(0, t['cost'] - base)}pt" if t["food"] else f"不追了({t['why']})"))
-    if not DRY:
+    if user:
+        say("點數 讀不出(使用者在用)")
+    elif not DRY:
         try:
             import pt_ocr
             pt = pt_ocr.read_pt(shot())

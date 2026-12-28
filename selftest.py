@@ -1,7 +1,7 @@
 r"""不碰遊戲的自我檢查(約 20 秒):改完程式先跑,deploy.py go 也會跑。全部通過 → 回傳 0。
 
   python selftest.py          全部
-  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt auction feed buy pics)
+  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt auction feed user buy pics)
 連不到模擬器的假位址 + 暫存資料夾,所以在正式資料夾跑也不會動到紀錄和 lock。
 """
 import contextlib, io, json, os, re, sys, tempfile, threading, time, types
@@ -99,7 +99,7 @@ def t_hourly():
                 return dict(mode=mode, time="x", shipped=[], fed=[], need_ai=list(need), wake=mode != "STOP" and bool(need),
                             log=time.strftime("%Y-%m-%d %H:%M ") + "(自動)" + body + (";需要AI:" + " / ".join(need) if need else ""))
 
-            def case(name, runs, wakes=0, lines=1, mode=None, ensure=0, before=None):
+            def case(name, runs, wakes=0, lines=1, mode=None, ensure=0, before=None, after=None):
                 nonlocal cases
                 q, out = list(runs), (sys.stdout, sys.stderr)
                 woke.clear()
@@ -107,6 +107,8 @@ def t_hourly():
                     before()
                 H.T0, H.start, H.run_py = time.time(), (lambda m, auto=False: q.pop(0)), (lambda c, a, timeout=900: (ensure, ""))
                 n = len(open(hist, encoding="utf-8").readlines())
+                if after:
+                    after()
                 try:
                     H.main_auto(False)
                 finally:
@@ -127,6 +129,11 @@ def t_hourly():
             os.remove(lock)
             case("沒做完 → 恢復 → 重跑", [res("STOP", stop), res("QUICK")], lines=2, mode="QUICK")
             case("恢復不了 → 叫 AI", [res("STOP", stop)], wakes=1, ensure=2)
+            case("沒事一輪,連續次數歸零", [res("QUICK")])
+
+            def long_ago():
+                H.T0 = time.time() - 26 * 60
+            case("小屋那一步太久被中斷 → 不叫 AI、不重跑,下一輪再做", [res("STOP", "routine 失敗(代碼 逾時)")], mode="QUICK", after=long_ago)
             case("沒事一輪,連續次數歸零", [res("QUICK")])
             case("收尾時卡住 → 恢復,不叫 AI", [res("FULL", left)])
             case("還有別的原因 → 只報那個", [res("FULL", left, "新活動豬 #1")], wakes=1)
@@ -228,6 +235,8 @@ def t_auction():
     import numpy as np
     import auction_weight as W
     import clean as C
+    import hourly as H
+    assert W.SLACK >= H.STAY_MIN + 20, "巡場變長,拍賣提醒要跟著多看幾分鐘(SLACK),不然會漏報或太晚報"
 
     def page(box=None, tpl=None):
         img = np.full((1600, 900, 3), 120, np.uint8)
@@ -277,8 +286,8 @@ def t_feed():
     import routine as RT
     C, R = RT.C, RT.R
 
-    def run(pigs, *argv, home=True, wakeable=True, on_tab=True):
-        """pigs:{no: (幾分鐘後餓, 在睡?)} → 餵了誰(照順序)、第幾分鐘結束、切頁幾次、代碼、輸出。"""
+    def run(pigs, *argv, home=True, wakeable=True, user=False, slow=120):
+        """pigs:{no: (幾分鐘後餓, 在睡?)} → 餵了誰(照順序)、第幾分鐘結束、切頁幾次、代碼、輸出。user:等豬時使用者切到別頁。"""
         clk, iv = [1.8e9], 43.5
         last, asleep, fed, wakes = {n: clk[0] + (d - iv) * 60 for n, (d, _) in pigs.items()}, {n for n, (_, z) in pigs.items() if z}, [], []
 
@@ -291,7 +300,7 @@ def t_feed():
                                                                               grown_eta="12-29 09:00", price=1000, lifespan_h=10)) for n in m], True
 
         def feed(pen, q, food, group):
-            clk[0] += 120
+            clk[0] += slow
             last[q["no"]] = clk[0]
             fed.append(q["no"])
             return "ok"
@@ -302,11 +311,16 @@ def t_feed():
             if wakeable:
                 asleep.clear()
             return True
-        t0, at_home, buf = clk[0], iter([True] * 2), io.StringIO()         # 開頭確認兩次小屋;之後照 home
+
+        def to_pen(*a):
+            backs.append(1)
+            return len(backs) <= 2 or home                                  # 開頭確認兩次小屋;之後照 home
+        t0, buf = clk[0], io.StringIO()
+        backs.clear()
         fake = types.SimpleNamespace(time=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), strftime=time.strftime, localtime=time.localtime)
-        patch = [(RT, "Pen", Pen), (RT, "to_pen", lambda *a: next(at_home, home)), (RT, "feed", feed), (RT, "wake_pen", wake), (RT, "time", fake), (RT, "DRY", False),
+        patch = [(RT, "Pen", Pen), (RT, "to_pen", to_pen), (RT, "feed", feed), (RT, "wake_pen", wake), (RT, "time", fake), (RT, "DRY", False),
                  (RT, "load_state", dict), (RT, "IS_BLUE", False), (RT, "shot", lambda: np.zeros((1600, 900, 3), np.uint8)), (R, "owned", lambda: False),
-                 (R, "ranch_pigs", list), (C, "subprocess", types.SimpleNamespace(run=lambda *a, **k: None)), (C, "pen_tab", lambda img: on_tab), (sys, "argv", ["routine.py", *argv])]
+                 (R, "ranch_pigs", list), (C, "subprocess", types.SimpleNamespace(run=lambda *a, **k: None)), (RT, "user_here", lambda img: user), (sys, "argv", ["routine.py", *argv])]
         keep = [(o, k, getattr(o, k)) for o, k, _ in patch]
         try:
             for o, k, v in patch:
@@ -318,6 +332,7 @@ def t_feed():
                 setattr(o, k, v)
         return fed, (clk[0] - t0) / 60, len(wakes), code, buf.getvalue()
 
+    backs = []                                                                                    # 回小屋幾次(會動到畫面)
     real = {1: (4, 0), 2: (6, 0), 3: (6, 0), 4: (8, 0), 5: (9, 0), 6: (11, 0), 7: (47, 0)}        # BLUE 2026-12-28 22:57 那輪的實況
     assert run(real)[:2] == ([], 0) and run({1: (2, 0)})[0] == [1]                                # 手動/AI 跑:只等 3 分鐘內的
     fed, end, _, code, out = run(real, "--stay", "14")
@@ -329,8 +344,11 @@ def t_feed():
     assert run({1: (30, 0)}, "--stay", "14")[:2] == ([], 0)                                       # 沒有豬快餓:不等
     *_, code, out = run(real, "--stay", "14", home=False)
     assert code == 2 and "回不到小屋" in out, out                                                  # 等完畫面不對 → 交給 hourly 自己恢復
-    fed, _, _, code, out = run({1: (5, 0), 2: (13, 0)}, "--stay", "14", on_tab=False)
-    assert fed == [1] and code == 0 and "不再等" in out, (fed, out)                                # 使用者切到別頁:餵完已經餓的就好,不再等
+    fed, _, _, code, out = run({1: (5, 0), 2: (13, 0)}, "--stay", "14", user=True)
+    assert fed == [] and code == 0 and len(backs) == 2 and "\n使用者在用遊戲" in out and "點數 讀不出" in out, (fed, backs, out)      # 等到一半使用者在用:不碰畫面
+    fed, end, _, code, out = run({n: (9 + n / 2, 0) for n in range(1, 8)}, "--stay", "14", slow=330)
+    assert code == 0 and len(fed) == 2 and 20 < end < H.ROUTINE_MAX and out.count("這輪餵太久了") == 1, (fed, end, out)       # 每頭都難餵:到第 20 分鐘就停,不會被中斷
+    assert H.ROUTINE_MAX >= H.STAY_MIN + RT.FEED_TAIL / 60 + 6
     q = dict(no=9, shippable=True, can_eat=False, minSinceEat=40.0, breed=dict(interval_min=43.5, likes=["不挑食"], fed_ok=9, need=1), foods=["雜糧"] * 9, bType=1)
     assert RT.soon_hungry([q], 600) == 0 and RT.soon_hungry([q], 600, {9: "豬"}) == 215            # 留著餵滿 10 次的也等
     keep, got = (H.subprocess, H.T0), []
@@ -344,6 +362,47 @@ def t_feed():
     finally:
         H.subprocess, H.T0 = keep
     return "今晚那輪:以前餵 0 頭,現在 6 頭"
+
+
+def t_user():
+    """等豬時使用者切到別頁在用:認得出來(廣告、當掉、公告不算),後面進貨、配種都不碰畫面。"""
+    import contextlib, io
+    import breed, event_board, game_guard, hourly as H, routine as RT
+    C, seen = RT.C, []
+    keep = [(o, k, getattr(o, k)) for o, k in ((C, "pen_tab"), (C, "popup"), (breed, "born"), (game_guard, "in_front"), (game_guard, "on_title"), (game_guard, "ensure"),
+                                               (H, "HERE"), (H, "run_py"), (H, "run_routine"), (event_board, "due"))]
+    cwd, env = os.getcwd(), os.environ.get("MUMU_DEV")
+    try:
+        for want, tab, pop, born, front, title in ((True, 0, None, 0, 1, 0), (True, 1, ("panel",), 0, 1, 0), (True, 0, ("no",), 0, 1, 0),
+                                                   (False, 1, None, 0, 1, 0), (False, 1, ("ok",), 0, 1, 0), (False, 0, ("x",), 0, 1, 0), (False, 0, ("update",), 0, 1, 0),
+                                                   (False, 0, None, 1, 1, 0), (False, 0, None, 0, 0, 0), (False, 0, None, 0, 1, 1)):
+            C.pen_tab, C.popup, breed.born = lambda i: bool(tab), lambda i: pop, lambda c, i: bool(born)
+            game_guard.in_front, game_guard.on_title = lambda: bool(front), lambda i: bool(title)
+            assert RT.user_here("圖") is want, (tab, pop, born, front, title)
+        assert RT.user_here(None) is False
+        base = "小屋 5 頭(1 頭可出貨)\n餵 豬1 no1 雜糧\n%s現況:\n  no1 ♂ 豬1★1 p1 疫苗✗ (1,2) 不挑食 餵1/1 9分後可餵 預計12-29 01:00\n點數 %s\n結果:全部完成,沒有需要AI的事。\n"
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                H.HERE, game_guard.ensure, event_board.due = d, (lambda m: dict(msgs=[], done=None, fail=None)), lambda s: True
+                H.run_py = lambda c, a, timeout=900: seen.append(a[0]) or (0, "")
+                for money in (True, False):
+                    st = os.path.join(d, H.cfg(money)["state"])
+                    for user in (True, False):
+                        json.dump({"pt": 9000, "equipment": {"小屋上限": 7, "木屑地板到期": "2099-01-01 00:00"}}, open(st, "w", encoding="utf-8"))
+                        seen.clear()
+                        H.run_routine = lambda c, stay=0: (0, base % (("使用者在用遊戲(…)\n", "讀不出(使用者在用)") if user else ("", "9000")), "")
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            r = H.start(money, auto=True)
+                        after = json.load(open(st, encoding="utf-8"))
+                        assert r["user"] is user and not r["need_ai"] and ("提早收手" in r["log"]) is user and r["fed"] == ["豬1 no1 雜糧"], (money, user, r)
+                        assert (not seen and after["pt"] == 9000 and after.get("pt_unsure")) if user else "pen_count.py" in seen and "buy.py" in seen, (money, user, seen, after)
+            finally:
+                os.chdir(cwd)                  # 暫存資料夾要先離開才刪得掉
+    finally:
+        for o, k, v in keep:
+            setattr(o, k, v)
+        os.environ.pop("MUMU_DEV", None) if env is None else os.environ.__setitem__("MUMU_DEV", env)
+    return "認得出來、不碰畫面"
 
 
 def t_buy():
@@ -420,7 +479,7 @@ def t_pics():
     return "只列不同的、確認後不再列"
 
 
-TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, feed=t_feed, buy=t_buy, pics=t_pics)
+TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, feed=t_feed, user=t_user, buy=t_buy, pics=t_pics)
 
 
 def main():

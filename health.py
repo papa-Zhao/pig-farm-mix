@@ -78,7 +78,8 @@ def patrols(now):
         mins = sorted(r["min"] for r in done)
         info.append(f"{name} 24 小時 {len(done)} 輪" + (f",一輪中位數 {mins[len(mins) // 2]:.0f} 分、最久 {mins[-1]:.0f} 分" if mins else "")
                     + (f",跳過 {len(skip)} 輪({'、'.join(sorted({r.get('why', '?') for r in skip}))})" if skip else "")
-                    + (f",畫面卡住自己恢復 {len(healed)} 次({'、'.join(sorted({r['healed'][:40] for r in healed}))})" if healed else ""))
+                    + (f",畫面卡住自己恢復 {len(healed)} 次({'、'.join(sorted({r['healed'][:40] for r in healed}))})" if healed else "")
+                    + (f",使用者在用、提早收手 {n} 輪" if (n := sum(bool(r.get("user")) for r in done)) else ""))
     return [], warn, info
 
 
