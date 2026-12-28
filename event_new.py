@@ -9,8 +9,9 @@ r"""新活動豬(攻略資料沒有的編號)從抓到到登上圖鑑網站的�
   python event_new.py add 檔案.json       JS 的結果存檔後匯入;沒有列在結果裡的編號 = 攻略站還沒收錄,記「今天查過」
   python event_new.py game [money] [編號=第幾格]   開遊戲的 Event 圖鑑(自己等巡場、建/刪 lock)
   python event_new.py set 編號 name=… rare=3 foods=雜糧,紅薯 graze=0 hours=10 color=米色   看截圖更正文字辨識的結果
-  python event_new.py page                印 PAGE_EDITS(給 edit_version)和 PAGE_FILES(給 publish_files)
-  python event_new.py paged 編號 …        網站改好之後執行:本機 圖鑑網站\index.html 同步改、記完成
+  python event_new.py page                印 PAGE_EDITS(首頁 index.html)、V3_EDITS(v3.html)給 edit_version,PAGE_FILES 給 publish_files
+  python event_new.py paged 編號 …        網站兩頁都改好之後執行:本機 圖鑑網站\ 的兩頁同步改、記完成
+  python event_new.py sync 檔案 …         從網站抓下來的 index.html / v3.html 蓋掉本機的(改網站之前先做,以網站為準)
 攻略站對程式直接讀取回 403,只能用瀏覽器開;不要改標頭硬抓。
 """
 import atexit, difflib, json, os, re, subprocess, sys, time
@@ -20,6 +21,7 @@ SHIPPED = os.path.join(HERE, "event_shipped.json")      # 每帳號出貨過的�
 STATE = os.path.join(HERE, "event_new.json")
 WEB = os.path.join(HERE, "event_pigs_web.json")
 SITE_HTML = os.path.join(HERE, "圖鑑網站", "index.html")
+SITE_V3 = os.path.join(HERE, "圖鑑網站", "v3.html")       # 首頁可以切過去的另一頁,豬的資料自己存一份(2026-12-28 起兩頁一起登)
 FOODS = {"1": "雜糧", "2": "素食MIX", "3": "紅薯", "4": "玉米", "5": "草本飼料", "6": "橡子", "7": "高級MIX", "8": "松露"}
 CODE = {v: k for k, v in FOODS.items()}
 COLORS = {"肉色": "肉色", "灰色": "灰色", "米色": "米色", "粉紅": "粉紅色", "粉紅色": "粉紅色", "白色": "白色", "野豬": "野色", "野色": "野色", "特別": "特別"}
@@ -73,8 +75,8 @@ def mark_asked(why, acct):
     return nos
 
 
-def on_page(pno):
-    t = open(SITE_HTML, encoding="utf-8").read()
+def on_page(pno, path=SITE_HTML):
+    t = open(path, encoding="utf-8").read()
     return f'"no":{int(pno)}}}' in t or f"[{int(pno)},'" in t          # 後者 = 隱藏中間豬 800~805(網頁程式自己加的)
 
 
@@ -111,7 +113,9 @@ def todo():
     game = {a: [int(n) for n, e in st.items() if not e.get("game") and e.get("acct", {}).get(a, {}).get("shipped")] for a in ("blue", "money")}
     game["money"] = [n for n in game["money"] if n not in game["blue"]]
     # 第一次登上網站要有遊戲圖鑑的圖;之後攻略站才收錄的,再補一次最少餵食次數、售價
-    page = [int(n) for n, e in st.items() if e.get("game") and (not e.get("page") or (e["page"] == "game" and e.get("site")))]
+    # 首頁登了、v3 還沒有的也算
+    page = [int(n) for n, e in st.items() if e.get("game") and (not e.get("page") or (e["page"] == "game" and e.get("site"))
+                                                                or (os.path.exists(SITE_V3) and not on_page(n, SITE_V3)))]
     return site, game, page
 
 
@@ -400,8 +404,28 @@ def entry(n, e):
     return d, b
 
 
+ROW = r'\[%s,"[^"]*",\d+,\d+,\[[^\]]*\],\{[^}]*\},\[[^\]]*\]\]'      # v3 的 DATA 一列:[編號,"名稱",星數,活動?,[進貨 A,B,C],{地區:機率},[地區]]
+
+
+def v3_edits(html, n, d, b):
+    """v3 頁另外要改的兩處:來源清單 DATA(沒列在這裡就不會顯示)、有圖片的編號。"""
+    place = [p for p in (b or {}).get("place") or [] if p == 2 or 3 <= p <= 16 or 81 <= p <= 99] or [99]      # 99 = 特別活動狩獵(哪個月不知道)
+    row = json.dumps([n, d["n"], d["s"], 1, [0, 0, 0], {}, place], ensure_ascii=False, separators=(",", ":"))
+    old = re.findall(ROW % n, html)
+    last = re.findall("(" + ROW % r"\d+" + r")\];", html)
+    if not old and len(last) != 1:
+        raise ValueError("v3.html 的 DATA 找不到最後一列,插不進去")
+    out = [(old[0], row)] if old else [(last[0] + "];", last[0] + "," + row + "];")]
+    pics = re.search(r"const pictures=new Set\(\[([\d, ]+)\]\)", html)
+    if not pics:
+        raise ValueError("v3.html 找不到有圖片的編號清單")
+    if n not in [int(x) for x in pics.group(1).split(",")]:
+        out.append(("const pictures=new Set([", f"const pictures=new Set([{n}, "))
+    return out
+
+
 def edits_for(html, n, e):
-    """[(old, new)];每個 old 在頁面裡剛好出現一次。"""
+    """[(old, new)];每個 old 在頁面裡剛好出現一次。首頁和 v3 都用這個;已經一樣的不列。"""
     d, b = entry(n, e)
     line = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
     old = re.findall(r'\{"n":"[^"]+"[^{}]*?"no":%d\}' % n, html)
@@ -417,8 +441,11 @@ def edits_for(html, n, e):
         if b["price"] and f'const PR={{"{n}":' not in html and not re.search(r'const PR=\{[^}]*"%d":' % n, html):
             out.append(("const PR={", f'const PR={{"{n}":{b["price"]},'))
         place = [p for p in b.get("place") or [] if 81 <= p <= 99]
-        if place and f'"{n}":{{"h":' not in html:
+        if place and "const ACQ={" in html and f'"{n}":{{"h":' not in html:
             out.append(("const ACQ={", f'const ACQ={{"{n}":' + json.dumps({"h": {str(p): 0 for p in place}}, separators=(",", ":")) + ","))
+    if "const DATA=[[" in html:
+        out += v3_edits(html, n, d, b)
+    out = [(o, w) for o, w in out if o != w]
     for o, _ in out:
         if html.count(o) != 1:
             raise ValueError(f"#{n} 要改的地方在頁面裡不是剛好一處:{o[:60]}")
@@ -431,33 +458,60 @@ def apply(html, eds):
     return html
 
 
+def pages():
+    return [p for p in (SITE_HTML, SITE_V3) if os.path.exists(p)]
+
+
 def cmd_page():
-    html, st, eds, files, ok = open(SITE_HTML, encoding="utf-8").read(), state(), [], [], []
+    html, st, files, ok = {p: open(p, encoding="utf-8").read() for p in pages()}, state(), [], []
+    eds = {p: [] for p in (SITE_HTML, SITE_V3)}
     for n in todo()[2]:
         try:
-            new = edits_for(html, n, st[str(n)])
+            new = {p: edits_for(t, n, st[str(n)]) for p, t in html.items()}
         except ValueError as x:
             print(f"需要AI:{x}")
             continue
-        html = apply(html, new)                     # 兩隻都要插在同一處時,後一隻的 old 要看改過的內容
-        eds += new
+        for p, x in new.items():
+            html[p] = apply(html[p], x)             # 兩隻都要插在同一處時,後一隻的 old 要看改過的內容
+            eds[p] += x
         ok.append(n)
         if not st[str(n)].get("page"):
             files.append({"as": f"img/{n}.png", "path": os.path.join(HERE, "codex_img", f"{n}.png")})
     print("PAGE_NOS=" + json.dumps(ok))
-    print("PAGE_EDITS=" + json.dumps([{"old_text": o, "new_text": w} for o, w in eds], ensure_ascii=False))
+    for tag, p in (("PAGE_EDITS", SITE_HTML), ("V3_EDITS", SITE_V3)):
+        print(f"{tag}=" + json.dumps([{"old_text": o, "new_text": w} for o, w in eds[p]], ensure_ascii=False))
     print("PAGE_FILES=" + json.dumps(files, ensure_ascii=False))
+    return 0
+
+
+def cmd_sync(files):
+    """網站抓下來的頁面 → 本機。看起來不對的(不是這一頁、豬變少)不蓋。"""
+    count = lambda t: len(re.findall(r'\{"n":"[^"]+"[^{}]*?"no":\d+\}', t))
+    for f in files:
+        t = open(f, encoding="utf-8", newline="").read()
+        to = SITE_V3 if "const DATA=[[" in t else SITE_HTML
+        have = open(to, encoding="utf-8", newline="").read() if os.path.exists(to) else ""
+        if "const D={" not in t or not t.rstrip().endswith("</html>") or count(t) < count(have):
+            print(f"需要AI:{f} 看起來不是完整的 {os.path.basename(to)}(豬 {count(t)} 隻,本機 {count(have)} 隻),沒有蓋過去")
+            continue
+        if t != have:
+            with open(to, "w", encoding="utf-8", newline="") as o:
+                o.write(t)
+        print(f"{os.path.basename(to)}:{'本機已經和網站一樣' if t == have else '用網站的蓋過去'}({count(t)} 隻豬)")
     return 0
 
 
 def cmd_paged(nos):
     st = state()
     for n in nos:
-        html = open(SITE_HTML, encoding="utf-8", newline="").read()
         e = st[n]
-        html = apply(html, edits_for(html, int(n), e))
-        with open(SITE_HTML, "w", encoding="utf-8", newline="") as f:
-            f.write(html)
+        new = {}
+        for p in pages():
+            html = open(p, encoding="utf-8", newline="").read()
+            new[p] = apply(html, edits_for(html, int(n), e))
+        for p, html in new.items():
+            with open(p, "w", encoding="utf-8", newline="") as f:
+                f.write(html)
         e["page"] = "site" if e.get("site") else "game"
         e["page_name"] = entry(int(n), e)[0]["n"]
     _save(STATE, st)
@@ -481,7 +535,7 @@ def main():
     if a[0] == "js":
         print(js())
         return 0
-    return {"add": lambda: cmd_add(a[1]), "game": lambda: cmd_game(a[1:]), "set": lambda: cmd_set(a[1:]), "page": cmd_page,
+    return {"add": lambda: cmd_add(a[1]), "game": lambda: cmd_game(a[1:]), "set": lambda: cmd_set(a[1:]), "page": cmd_page, "sync": lambda: cmd_sync(a[1:]),
             "paged": lambda: cmd_paged(a[1:])}[a[0]]()
 
 
