@@ -26,6 +26,7 @@ SHOT = os.path.join(HERE, "captures", f"codex_breed{SFX}.png")
 RESERVE = 2000              # 借完至少留這些買飼料
 BUDGET = 240                # 秒:超過就不再開始新的配對 / 出貨
 FAIL_AI = 3
+RENT_WAIT_H = 48            # 能配新圖鑑的 ♀ 在廣場等公豬最多幾小時(2026-12-29;以前沒有上限,借不到會一直佔一格)
 RENT_BTN, RENT_OK, DETAIL_X, LIST_X = (450, 948), (450, 1118), (808, 369), (745, 367)
 ROW0, ROW_H = 660, 141      # 清單第一列中心 y、列距
 
@@ -57,20 +58,7 @@ def about():
     return {int(r[cols.index("pNo")]): dict(zip(cols, r)) for r in rows}
 
 
-def borrow(b):
-    """b 的配方裡可以借公豬的:[(結果, 公豬 pNo, 機率)]。"""
-    out = []
-    for res, p1, p2, prob in B.recipes()[0]:
-        if res in B.NO_BORROW:
-            continue
-        for me, other in ((p1, p2), (p2, p1)):
-            if me == [b] and len(other) == 1 and other[0] not in B.ANY_MIX and other[0] not in B.HIDDEN and (res, other[0], prob) not in out:
-                out.append((res, other[0], prob))
-    return out
-
-
-def pct(s):
-    return float(re.sub(r"[^\d.]", "", s) or 0)
+borrow = B.borrow
 
 
 def twin_sexes(t, pigs, rows):
@@ -91,8 +79,10 @@ def pill_sex(p, pigs, rows, got):
 
 
 def carrying(pigs, rows, got):
-    """已經懷著、不用再配的目標。中間豬要公母各一頭,湊齊(或正懷著缺的那頭)才算。"""
+    """已經懷著的、正在養的(2026-12-29 加)→ 不用再配的目標。中間豬要公母各一頭,湊齊(或正懷著缺的那頭)才算。"""
     out = {g for p in pigs for g in p.get("res", []) if p.get("p", 0) >= 100}
+    out |= {int(r["bType"]) for r in rows.values() if r.get("bType") and r.get("isAlive") in ("1", None) and int(r["bType"]) not in got
+            and not r.get("rentaldate")}          # 借來的公豬不算
     for t in B.twins(got):
         have = twin_sexes(t, pigs, rows)
         goal = B.twins(got)[t]
@@ -104,40 +94,43 @@ def carrying(pigs, rows, got):
 
 
 def plan(b, got, pending=()):
-    """BLUE:這頭 ♀ 要借哪種公豬 → dict(mate, res, prob, steps);沒有 → None。步數少的優先,再比機率。
-    同一種公豬能配出好幾種沒收集的 → 機率加起來。pending = 已經懷著的目標。"""
-    best = {}
-    for res, mate, prob in borrow(b):
-        if res in pending:
-            continue
-        if res not in got and res not in B.HIDDEN:
-            n = 1
-        elif res in B.twins(got):               # 2026-12-25:生出 #800,之後兩頭自己養的互配(公豬不用借)
-            n = 2
-        else:
-            r = B.routes_for(res, got, B.MAX_DEPTH - 1)
-            r = [x for x in r if not any("不能借" in s or "雜種" in s for s in x["steps"])]
-            if res == b or not r:
-                continue
-            n = 1 + len(r[0]["steps"])
-        k = best.setdefault((n, mate), dict(mate=mate, res=[], p=0, steps=n))
-        k["res"].append(res)
-        k["p"] += pct(prob)
-    return min(best.values(), key=lambda x: (x["steps"], -x["p"]), default=None)
+    """BLUE:這頭 ♀ 要借哪種公豬(breed_routes.plan);沒有 → None。pending = 已經懷著、正在養的目標。
+    雜種豬 ♀ 只有配一次就有新圖鑑的才借(肉色 × 野豬 → 野家混合豬),其他的留給 breed.py 兩頭雜種互配。"""
+    p = B.plan(b, got, pending)
+    return None if p and b in B.ANY_MIX and p["steps"] > 1 else p
+
+
+def direct(b, sex):
+    """長成的雜種豬 ♀ 借一次公豬就有新圖鑑 → 進廣場的說明;不是 → None(交給 breed.py)。routine.py 出貨前問。
+    2026-12-29:以前雜種豬全交給 breed.py 互配(精英、婚禮各 20%),肉色 ♀ 配野豬 100% 出野家混合豬這條沒人走。"""
+    b, got, st = int(b or 0), B.collected(), load()
+    if b not in B.ANY_MIX or sex != "♀" or st["mode"] != "on" or not got:
+        return None
+    import codex_watch
+    others = codex_watch.herd()
+    if (b, sex) in others:
+        others.remove((b, sex))                   # 牠自己不算
+    p = plan(b, got, B.covered(others, codex_watch.sows(), got))
+    names = B.recipes()[1]
+    return f"借公的{names.get(p['mate'])}配:{'、'.join(names.get(x, f'#{x}') for x in p['res'])}" if p else None
 
 
 def auto_ok(b, sex="♀"):
     """routine.py 用:這頭會由腳本配(借公豬,或跟自己養的配)→ 不用發行事曆叫使用者配。"""
     b, got = int(b or 0), B.collected()
-    own = b not in B.ANY_MIX and b != 143 and bool(B.male_goals(b, got))
+    own = b not in B.ANY_MIX and bool(B.male_goals(b, got))
     return load()["mode"] == "on" and (own or sex == "♀" and plan(b, got) is not None)
 
 
+PURE, PURE_P = 163, 30      # 精英豬 × 精英豬 → 純種豬 30%
+
+
 def own_boar(b, free, got, pending=()):
-    """廣場裡有沒有自己養的公豬,能跟 b 這頭 ♀ 配出借不到的未收集豬 → ((no, 資料列), 目標 pNo);沒有 → (None, None)。"""
+    """廣場裡有沒有自己養的公豬,能跟 b 這頭 ♀ 配出未收集的豬 → ((no, 資料列), 目標 pNo);沒有 → (None, None)。
+    借不到公豬的配方,和留著等精英 ♀ 的精英 ♂(2026-12-29;不用花約 4000pt 借)。"""
     for n, x in sorted(free.items()):
         if x.get("sex") == "0" and not x.get("rentaldate"):
-            g = B.own_goal(b, int(x["bType"]), got)
+            g = PURE if b == int(x["bType"]) == 143 and PURE not in got else B.own_goal(b, int(x["bType"]), got)
             if g and g not in pending:
                 return (n, x), g
     return None, None
@@ -190,11 +183,12 @@ def spent(rows, mine, own):
             and breed.used(r) and r.get("isPair") != "1" and n in own]
 
 
-def takeover(rows, cst, bst, own, got, names, ab, idle_too=True):
+def takeover(rows, cst, bst, own, got, names, ab, idle_too=True, pending=()):
     """廣場裡自己的豬、沒有腳本在管的 → 接手(2026-12-27 使用者:不管我做什麼事情都要接著處理,不要一直卡在那邊)。
     在配種區(使用者配的)→ 記進 cst(本檔):公豬配完出貨;母豬每輪去接小豬,接完出貨。
     還沒配、也配不出新圖鑑的 → 記進 bst(breed.py):配雜種豬,等 24 小時沒對象就出貨。
-    ♀ 有路線但借不到公豬(要使用者自己配)→ 進廣場滿 24 小時才接手。會改 cst、bst,回傳要印的行。"""
+    ♀ 有路線但借不到公豬(要使用者自己配)→ 進廣場滿 24 小時才接手;腳本會借、但一直沒有公豬 → 滿 RENT_WAIT_H 小時。
+    pending = 已經懷著、正在養的目標(只剩這些 → 不用等,馬上接手)。會改 cst、bst,回傳要印的行。"""
     out, mine = [], {p["no"] for p in cst["pigs"] + bst["pigs"]}
     for n, r in sorted(rows.items()):
         if n in mine or n not in own or r.get("place") != "2" or r.get("isAlive") not in ("1", None) or r.get("sex") not in ("0", "1"):
@@ -208,9 +202,10 @@ def takeover(rows, cst, bst, own, got, names, ab, idle_too=True):
             continue
         if not idle_too or not got or bst["mode"] != "on" or breed.used(r):      # 配過的由 spent() 出貨
             continue
-        if b not in B.ANY_MIX and (B.male_goals(b, got) or sex == "♀" and plan(b, got)):
+        if b not in B.ANY_MIX and B.male_goals(b, got) or sex == "♀" and plan(b, got, pending) and in_plaza_h(r) < RENT_WAIT_H:
             continue                              # 腳本會拿牠配新圖鑑
-        if b not in B.ANY_MIX and sex == "♀" and B.routes_for(b, got) and in_plaza_h(r) < breed.WAIT_H:
+        mine_only = sex == "♀" and not plan(b, got) and B.routes_for(b, got)
+        if b not in B.ANY_MIX and mine_only and in_plaza_h(r) < breed.WAIT_H:
             continue                              # 只有使用者自己能配的路線:先留一天
         sell = not 1 <= b < 800
         bst["pigs"].append(dict(pig, since=breed.stamp(), user=True, **({"sell": True} if sell else {})))
@@ -393,7 +388,7 @@ def tend(RT):
 
     # 0 使用者配的、放了沒配的 → 接手
     own_nos = own_nos_now()
-    adopt = lambda idle: takeover(rows, st, bst, own_nos, got, names, ab, idle)
+    adopt = lambda idle, busy=(): takeover(rows, st, bst, own_nos, got, names, ab, idle, busy)
     bst = dict(pigs=[], log=[], mode="off") if MONEY else breed.load()
     for x in adopt(False):
         say(x)
@@ -419,6 +414,10 @@ def tend(RT):
         if do == "ship" and time.time() - t0 > BUDGET:
             continue
         if do == "ship":
+            if p["sex"] == "♀" and not p.get("born") and not p.get("user"):       # 2026-12-29:出貨途中或開小屋時跳出來先收走的,以前沒記到
+                p["born"] = True
+                st["born"] += 1
+                say(f"{tag} 生了小豬,已排隊等進小屋(目標 {p['goal']})")
             v = pz.ship(p)
             if v is None:
                 failed(f"ship{p['no']}", f"{tag} 要從廣場出貨")
@@ -459,15 +458,18 @@ def tend(RT):
     skip = {p["no"] for p in blue_pigs() + st["pigs"]}
     free = {n: r for n, r in rows.items() if n not in skip and r.get("place") == "2" and r.get("isPair") != "1"
             and not breed.used(r) and r.get("isAlive") in ("1", None)}
+    for n, r in [] if MONEY else sorted(free.items()):      # 留著等 ♀ 的公豬(精英豬、#800)別先被別的玩家租走;租過就不能配了
+        if r.get("sex") == "0" and r.get("isRental") == "1" and int(r["bType"]) not in B.ANY_MIX and B.male_goals(r["bType"], got) and n in own_nos:
+            done = pz.no_rent(n)
+            say(f"{names.get(int(r['bType']), '公豬')} no{n} ♂ {'已取消接受租借' if done else '取消接受租借沒成功,下次再試'}")
     left = money_left() if MONEY else 99
     pending = carrying(st["pigs"], rows, got)
-    st["twins_ok"] = [t for t in B.twins(got) if t in pending]      # 湊齊了 → 進貨、狩獵不用再找牠的親代(hunt_plan.parents_wanted)
     for no, r in sorted(free.items()):
         if r.get("sex") != "1" or left <= 0 or time.time() - t0 > BUDGET:
             continue
         b = int(r["bType"])
         own, g = (None, None) if MONEY else own_boar(b, free, got, pending)
-        want = None if MONEY else dict(mate=int(own[1]["bType"]), res=[g], p=100, steps=1) if own else plan(b, got, pending)
+        want = None if MONEY else dict(mate=int(own[1]["bType"]), res=[g], p=PURE_P if g == PURE else 100, steps=1) if own else plan(b, got, pending)
         if not MONEY and not want:
             continue
         a = ab.get(b, {})
@@ -510,7 +512,7 @@ def tend(RT):
     medicine()
     if not MONEY:                                  # 配完新圖鑑才看剩下誰沒人配;下一輪 breed.py 開始幫牠配
         bst = breed.load()
-        new = adopt(True)
+        new = adopt(True, pending)
         for x in new:
             say(x)
         if new:

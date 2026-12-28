@@ -44,10 +44,11 @@ def unlisted(b, got=None):
 
 
 def save_plaza(rows):
-    """rows = {no: pig_data 列}(在廣場分頁讀的)→ 記下現在在廣場的豬。"""
-    pigs = {str(n): int(r["bType"]) for n, r in rows.items()
-            if r.get("place") == "2" and r.get("isAlive") in ("1", None) and r.get("bType")}
-    _save(PLAZA_NOW, dict(at=time.strftime("%Y-%m-%d %H:%M"), pigs=pigs))
+    """rows = {no: pig_data 列}(在廣場分頁讀的)→ 記下現在在廣場的豬;sex 只記還沒配過、能再配的。"""
+    here = {str(n): r for n, r in rows.items() if r.get("place") == "2" and r.get("isAlive") in ("1", None) and r.get("bType")}
+    _save(PLAZA_NOW, dict(at=time.strftime("%Y-%m-%d %H:%M"), pigs={n: int(r["bType"]) for n, r in here.items()},
+                          sex={n: {"0": "♂", "1": "♀"}.get(r.get("sex")) for n, r in here.items()
+                               if r.get("isPair") != "1" and r.get("bleedno") in (None, "", "0") and not r.get("rentaldate")}))
 
 
 def _plaza(max_min):
@@ -66,6 +67,18 @@ def plaza_species(account="blue"):
         return set()
     now, mine = _plaza(STALE_H * 60) or {}, own_pigs()
     return {b for n, b in now.items() if n in mine}
+
+
+def herd():
+    """BLUE 自己養著、之後還能配種的豬 [(bType, "♀" / "♂" / None)]:小屋(hourly.py 每輪記的 pen_herd)+ 廣場。"""
+    out = [(int(b), s) for b, s in _load("farm_state.json", {}).get("pen_herd", [])]
+    now, sex, mine = _plaza(STALE_H * 60) or {}, _load(PLAZA_NOW, {}).get("sex", {}), own_pigs()
+    return out + [(b, sex[str(n)]) for n, b in now.items() if n in mine and str(n) in sex]
+
+
+def sows():
+    """懷孕中、還沒接生的 ♀ 各自的目標 [[pNo…]](借公豬配新圖鑑的;雜種豬互配生什麼不一定,不算)。"""
+    return [p["res"] for p in _load("codex_breed_state.json", {}).get("pigs", []) if p.get("sex") == "♀" and p.get("res") and not p.get("born")]
 
 
 def own_pigs():

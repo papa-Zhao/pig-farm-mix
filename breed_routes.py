@@ -128,6 +128,86 @@ def twin_parent(t):
     return next((r[1][0] for r in recipes()[0] if r[0] == t and r[1] == r[2] and len(r[1]) == 1), None)
 
 
+def borrow(b):
+    """♀ b 的配方裡,另一半是借得到的公豬:[(結果, 公豬 pNo, 機率 0~1)]。雜種豬、圖鑑外中間豬、NO_BORROW 的借不到。"""
+    out = []
+    for res, p1, p2, prob in recipes()[0]:
+        for me, other in ((p1, p2), (p2, p1)):
+            if me != [b] or len(other) != 1 or res in NO_BORROW or other[0] in ANY_MIX or other[0] in HIDDEN:
+                continue
+            x = (res, other[0], float(re.sub(r"[^\d.]", "", prob) or 0) / 100)
+            if x not in out:
+                out.append(x)
+    return out
+
+
+def plan(b, got, pending=(), depth=MAX_DEPTH):
+    """♀ b 要借哪種公豬 → dict(mate 公豬, res 這一胎要的, p 這一胎的機率 %, steps 總共配幾次, q 一路成功的機率 0~1, goal 最後的目標);沒有 → None。
+    次數少的優先,再比機率;同一種公豬能配出好幾種 → 機率加起來。中間生出來的餵母藥生 ♀,養大再借下一頭。
+    pending = 已經懷著、正在養的,不用再配。
+    2026-12-29:以前看路線文字有沒有「雜種」兩字判斷借不借得到,自己生的「特別的雜種豬」也被擋掉 → #6 蘭德萊斯、#15 大約克夏的 ♀ 都沒拿去配坎伯蘭豬。"""
+    best = {}
+    for res, mate, p in borrow(b):
+        if res == b or res in pending:
+            continue
+        if res not in got and res not in HIDDEN:
+            n, q, goal = 1, p, [res]
+        elif res in twins(got):                  # 公母各一頭互配才有目標 → 這一胎只算一半;之後兩頭都是自己的,不用借
+            if twins(got)[res] in pending:
+                continue
+            n, q, goal = 2, p / 2, [twins(got)[res]]
+        else:
+            sub = plan(res, got, pending, depth - 1) if depth > 1 else None
+            if not sub:
+                continue
+            n, q, goal = 1 + sub["steps"], p * sub["q"], sub["goal"]
+        k = best.setdefault((n, mate), dict(mate=mate, res=[], p=0, steps=n, q=0, goal=[]))
+        k["res"].append(res)
+        k["p"] += p * 100
+        k["q"] += q
+        k["goal"] += [g for g in goal if g not in k["goal"]]
+    return min(best.values(), key=lambda x: (x["steps"], -x["q"]), default=None)
+
+
+def covered(herd, sows, got):
+    """不用再找親代的目標:正在養的、手上的 ♀ 等著要配的、已經懷著的。
+    herd = 自己養著、還能配的豬 [(pNo, "♀" / "♂" / None)];sows = 懷孕中的 [[目標 pNo…]]。"""
+    out = {b for b, _ in herd if b not in got and b not in HIDDEN} | {g for s in sows for g in s}
+    out |= {b for b, sex in herd if sex == "♀" and b in HIDDEN and b not in twins(got)}
+    for b, sex in herd:
+        p = plan(b, got) if sex == "♀" else None
+        if p:
+            out |= set(p["res"]) - set(twins(got)) | set(p["goal"])
+    for g, a, b in own_recipes(got):
+        if (a, "♀") in herd and (b, "♂") in herd or (b, "♀") in herd and (a, "♂") in herd:
+            out |= {g} | {a} & set(twins(got))         # 中間豬(#800)公母都有了 → 也不用再生
+    return out
+
+
+STEP = 0.6                               # 每多配一次價值打 6 折:多佔一格養小豬、付租金,還可能借不到或養失敗
+
+
+def parent_worth(got, herd=(), sows=(), weight=lambda n: 1.0):
+    """2026-12-29:已經收集、養大後還能配出新圖鑑的品種 → {pNo: (♀ 的價值, ♂ 的價值)},新圖鑑本身 = weight(1/√管道數)。
+    ♀ 借公豬就能配(plan);兩頭都要自己養的(中國雜種豬)先找 ♀,手上有 ♀ 了才找另一種的 ♂(反過來也行)。
+    只有黑豬是 2026-12-25 使用者同意補的 → 這裡把別的配種目標也照同樣想法算進來。"""
+    done, out = covered(herd, sows, got), {}
+    for b in {x[0] for r in recipes()[0] for x in r[1:3] if len(x) == 1 and 1 <= x[0] < 800}:
+        p = plan(b, got, done)
+        if p:
+            out[b] = (max(weight(g) for g in p["goal"]) * p["q"] * STEP ** p["steps"], 0.0)
+    pairs = [(g, a, b) for g, a, b in own_recipes(got) if a != b and g not in done]
+    has = {sex: {b for b, s in herd if s == sex} for sex in "♀♂"}
+    for g, a, b in pairs:
+        for me, other in ((a, b), (b, a)):
+            ready = {s: any(g2 == g and x in has[s] for g2, *ab in pairs for x in ab) for s in "♀♂"}
+            f = STEP if other in has["♂"] else 0.0 if ready["♀"] else STEP ** 2
+            m = STEP if other in has["♀"] else 0.0
+            old = out.get(me, (0.0, 0.0))
+            out[me] = (max(old[0], f * weight(g)), max(old[1], m * weight(g)))
+    return {b: v for b, v in out.items() if max(v) > 0}
+
+
 def male_goals(pno, got):
     """這頭公豬留下來能配出哪些未收集的豬 [pNo]。只看「另一半自己養、公豬租不到」的配方。"""
     if pno is None:

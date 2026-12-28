@@ -3,7 +3,7 @@ r"""生產藥:懷孕中的母豬餵藥,指定小豬性別(2026-12-23 使用者�
   拖到懷孕中的母豬身上 → 「生產藥 母 要給嗎?」→ 好。懷孕途中就能餵,記憶體 drugNo 從 0 變成非 0(母藥 = 1)。
 選性別:
   賺錢號、借公豬配新圖鑑 → 母(母豬之後還能借公豬繼續配);黑豬的親代 #800 → 補公母還缺的那一邊(codex_breed.pill_sex)
-  雜種豬(breed.py)    → 補等對象的雜種豬比較缺的那一邊,一樣多就公母輪流
+  雜種豬(breed.py)    → mix_gender():兩頭雜種互配 → 母(精英 ♀ 才能再配純種豬);其他補雜種豬比較缺的那一邊,一樣多就公母輪流
 沒庫存就自己買一個(買完至少留 RESERVE)。
 """
 import os, time
@@ -21,9 +21,21 @@ TILE = {"f": (280, 715), "m": (618, 715)}       # 道具設備 → 豬豬廣場�
 TAB, BUY, OK, DLG_X, PANEL_X = (340, 470), (590, 1188), (450, 1005), (740, 575), (745, 340)
 
 
-def mix_gender(st):
-    """雜種豬計畫的下一胎要公還是母:看在等對象的雜種豬缺哪邊;一樣多就跟上次相反(第一次給母)。"""
-    m, f = (len(breed.waiting(st, s, True)) for s in ("♂", "♀"))
+def mix_gender(st, p, pen=(), got=None):
+    """雜種豬計畫裡 p 這頭 ♀ 的這一胎要公還是母(2026-12-29 改;pen = 小屋裡的豬,見 breed.pen_mate)。
+    兩頭雜種互配 → 純種豬收集到以前都生母的:20% 是精英豬,精英 ♀ 才能再配純種豬,不是精英的也能接著配。
+    肉色 ♀ 生的雜種也是肉色 → 還缺野家混合豬就生母的(之後借公的野豬,100%)。
+    其他看雜種豬缺哪邊(等對象的、小屋在養的、別頭懷著的都算);一樣多就跟上次相反(第一次給母)。"""
+    got = breed.B.collected() if got is None else got
+    if breed.is_mix(p["bType"]):
+        if got and 163 not in got:
+            return "f"
+    elif got and breed.SKIN not in got and breed.skin(p["bType"]) and not any(q[1] == "♀" and q[3] == 1 for q in pen):
+        return "f"
+    carry = [x.get("pill") for x in st["pigs"] if x is not p and x.get("paired") and x.get("pill_for") == x["paired"]
+             and not x.get("born") and not breed.is_mix(x["bType"])]
+    m, f = (len(breed.waiting(st, s, True)) + sum(q[1] == s and breed.is_mix(q[3]) for q in pen) + carry.count(g)
+            for s, g in (("♂", "m"), ("♀", "f")))
     if m != f:
         return "m" if m < f else "f"
     return "m" if st.get("last_pill") == "f" else "f"

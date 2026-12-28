@@ -251,7 +251,7 @@ def pair_lines(now):
             continue
         if m and m.group(2).endswith("♂"):          # 2026-12-22:留給使用者配的公雜種豬 / 公精英豬
             kind = next(iter(by_name.get(m.group(2)[:-1], [])), None)
-            goals = B.male_goals(kind, got) if kind in B.ANY_MIX or kind == 143 else []       # 中國品種的 ♂ 巡場自己會配,不用列
+            goals = B.male_goals(kind, got) if kind in B.ANY_MIX or kind == 143 and not auto_on else []       # 中國品種、精英豬的 ♂ 巡場自己會配,不用列
             if goals and m.group(1) >= (now - datetime.timedelta(days=7)).strftime(T):
                 nm = B.recipes()[1]
                 out.append(f"  廣場 {m.group(2)} no{m.group(3)}({m.group(1)[5:]} 放入):配廣場裡的{'雜種' if '雜種' in m.group(2) else '同品種'}♀ → "

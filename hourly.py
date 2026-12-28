@@ -224,6 +224,13 @@ def pen_pigs(out):
     return {int(no): name for no, name in re.findall(r"^  no(\d+) \S+ (.+?)★\d p\d+ ", out, re.M)}
 
 
+def pen_now(out):
+    """routine 現況行 → [[no, "♂"/"♀", 品種名, bType, 長成時間或「可出貨」]](配種程式要知道小屋裡有哪些公母)。
+    2026-12-29:以前照整理過的 log 的欄位順序寫,跟 routine 真正印的不同,從 12-24 起每次都是空的。"""
+    return [[int(n), s, nm.strip(), int(b), t or "可出貨"] for n, s, nm, b, t in re.findall(
+        r"^  no(\d+) ([♂♀]) (.+?)★\d p(\d+) .*?(?:預計(\d\d-\d\d \d\d:\d\d)|【可出貨】)", out, re.M)]
+
+
 def apply_shipped(money, st, shipped):
     """出貨寫進狀態檔(routine 失敗時,已經出掉的也要寫)。"""
     if not shipped:
@@ -301,7 +308,7 @@ def stock_order_lines(opts):
 def hunt_plan_lines(pick):
     """狩獵選項的說明與規則,分段排版給人看(格式只用在 log;hunt_plan.describe 給 hunt_auto 用,不動)。"""
     tag, _, why = pick["why"].partition(":")
-    lines = [f"──── 狩獵:{tag}(排序分數 {pick['p']:.0%})────"]
+    lines = [f"──── 狩獵:{tag}" + (f"(分數 {pick['p']:.3f})" if pick["p"] else "") + "────"]
     lines += ["  ・" + s for s in re.split("[,;]", why) if s]
     try:
         import hunt_plan
@@ -310,15 +317,9 @@ def hunt_plan_lines(pick):
         lines.append("  瞄準順序:")
         lines += [f"    {i}. {pad(o['color'])}  新圖鑑 {o['new']}/{o['n']}"
                   + (f"(地區唯一:{'、'.join(o['uniq_names'])})" if o.get("uniq") else "") for i, o in enumerate(plan["colors"], 1)]
-        lines.append("  每繩:剩 >2.3 秒只瞄第 1 順位 → >1.3 秒放寬到有新圖鑑的顏色 → 最後任何顏色")
-        lines.append(f"  留/放生(該組新圖鑑機率 ≥ {plan['keep_min']:.0%} 或可能是地區唯一圖鑑才留;"
-                     + ("最後一次抓到的一律留):" if plan["last_keep"] else "最後一次不合也放生):"))
-        for t in hunt_plan.keep_table(plan):
-            if not t["keep"] and not t["drop"]:
-                continue
-            k, d = ("、".join(f"{l}({p:.0%})" for l, p, _ in t[x]) or "無" for x in ("keep", "drop"))
-            lines.append(f"    {pad(t['color'])}  留  :{k}")
-            lines.append(f"    　　　  放生:{d}")
+        lines.append("  " + hunt_plan.AIM_RULE)
+        lines.append("  留的條件(這一組的價值比放生、繼續抓的平均高;括號 = 新圖鑑機率):")
+        lines += ["    " + x for x in hunt_plan.keep_lines(plan)]
     except Exception as e:              # noqa: BLE001
         lines.append(f"  (規則摘要失敗:{e})")
     return lines
@@ -378,6 +379,8 @@ def run_hunt(c, pick, did, need):
         args += ["--buy-special" if pick["btn"] == "SPECIAL" else "--buy-normal"]
     if pick.get("mushroom"):
         args += ["--mushroom", pick["mushroom"]["color"]]
+    if pick.get("apple"):
+        args += ["--apple", pick["apple"]]
     try:
         code, o = run_py(c, args, timeout=HD.MAX_MIN * 60 + 300)
     except subprocess.TimeoutExpired:
@@ -560,7 +563,7 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
             if not fb:
                 print("狩獵沒留下豬,也沒有買得起的進貨等級")
                 break
-            print(f"狩獵沒留下豬 → 改買 {fb['grade']}級 1 頭({fb['p']:.0%})")
+            print(f"狩獵沒留下豬 → 改買 {fb['grade']}級 1 頭")
             if buy(fb["grade"], 1) < 1:
                 break
     if legacy:                                  # 賺錢號 / 非 --auto / 排序失敗:舊規則(strategy buy_grade 為上限,A→B→C)
@@ -755,6 +758,7 @@ def start(money, auto=False):
         btype = {int(no): int(bt) for no, _, _, bt in status}
         if status:
             st["pen_nos"] = sorted(btype)      # 2026-12-22:現在真的在小屋/放牧場的(pigs 會留著舊的,見 hunt_daily.owned_now)
+            st["pen_herd"] = [[q[3], q[1]] for q in pen_now(out)]      # 手上有哪些公母(配種目標還缺哪一半,codex_watch.herd)
         for p in st.get("pigs", []):
             if p.get("bType") is None and p.get("no") in btype:
                 p["bType"] = btype[p["no"]]
@@ -797,9 +801,7 @@ def start(money, auto=False):
         print(f"這輪已經跑了 {(time.time() - T0) / 60:.0f} 分鐘,配種留到下一輪")
     try:                                    # 2026-12-22:廣場裡自動配種、配完的爸媽從廣場出貨(breed.py,只有 BLUE)
         if not late() and not money and load("breed_state.json", {}).get("pigs") and not any("回不到" in x for x in more_ai):
-            pen = [[int(n), s, nm.strip(), int(b), t or "可出貨"] for n, s, nm, t, b in re.findall(
-                r"^  no(\d+) ([♂♀]) (.+?)★\d\s+(?:預計(\d\d-\d\d \d\d:\d\d)|【可出貨】).*? p(\d+) ", out, re.M)]
-            code_, o = run_py(c, ["breed.py", "--in-lock", "--pen=" + json.dumps(pen, ensure_ascii=False)], timeout=600)
+            code_, o = run_py(c, ["breed.py", "--in-lock", "--pen=" + json.dumps(pen_now(out), ensure_ascii=False)], timeout=600)
             print(o.strip())
             more_ai += crash_note(st, "breed.py", code_)
             more_ai += re.findall(r"^需要AI:(.*)$", o, re.M)

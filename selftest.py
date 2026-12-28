@@ -1,7 +1,7 @@
 r"""不碰遊戲的自我檢查(約 20 秒):改完程式先跑,deploy.py go 也會跑。全部通過 → 回傳 0。
 
   python selftest.py          全部
-  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt auction feed user buy pics)
+  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt auction feed user buy pics breed …)
 連不到模擬器的假位址 + 暫存資料夾,所以在正式資料夾跑也不會動到紀錄和 lock。
 """
 import contextlib, io, json, os, re, sys, tempfile, threading, time, types
@@ -24,6 +24,50 @@ def t_compile():
             compile(open(os.path.join(HERE, f), "rb").read(), f, "exec")
             n += 1
     return f"{n} 支"
+
+
+def t_names():
+    """別支程式的名字(模組.名字)都還在。12-28 刪了 auction_weight.to_patrol,auction_mine.py 一用就壞,只看語法查不出來。"""
+    import ast
+    fn = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+    trees = {f[:-3]: ast.parse(open(os.path.join(HERE, f), encoding="utf-8-sig").read()) for f in os.listdir(HERE) if f.endswith(".py")}
+    has, bad, n = {}, [], 0
+    for m, t in trees.items():
+        s = has[m] = {"__file__", "__name__", "__doc__"}
+        for x in ast.walk(t):
+            if isinstance(x, (ast.FunctionDef, ast.ClassDef)):
+                s.add(x.name)
+            elif isinstance(x, (ast.Import, ast.ImportFrom)):
+                s |= {(a.asname or a.name).split(".")[0] for a in x.names}
+            elif isinstance(x, (ast.Name, ast.Attribute)) and isinstance(x.ctx, ast.Store):
+                s.add(x.id if isinstance(x, ast.Name) else x.attr)
+
+    def visit(m, node, al):
+        """al = 這裡看得到的模組縮寫;同一個縮寫在別的函式可能是別的模組,所以一層一層看。"""
+        nonlocal n
+        here, todo = [], list(ast.iter_child_nodes(node))
+        while todo:
+            here.append(todo.pop())
+            if not isinstance(here[-1], fn):
+                todo += ast.iter_child_nodes(here[-1])
+        hide = {x.id for x in here if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)} | {x.arg for x in here if isinstance(x, ast.arg)}
+        al = {k: v for k, v in al.items() if k not in hide}
+        for x in here:
+            if isinstance(x, ast.Import):
+                al.update({a.asname or a.name: a.name for a in x.names})
+            elif isinstance(x, ast.ImportFrom) and x.module in has:
+                bad.extend(f"{m}.py:{x.lineno} {x.module}.{a.name}" for a in x.names if a.name not in has[x.module])
+        for x in here:
+            if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and al.get(x.value.id) in has:
+                n += 1
+                if x.attr not in has[al[x.value.id]]:
+                    bad.append(f"{m}.py:{x.lineno} {al[x.value.id]}.{x.attr}")
+            elif isinstance(x, fn):
+                visit(m, x, al)
+    for m, t in trees.items():
+        visit(m, t, {})
+    assert not bad, "沒有這個名字:" + "、".join(bad)
+    return f"{n} 處都對得上"
 
 
 def t_adb():
@@ -222,12 +266,138 @@ def t_guard():
 
 
 def t_hunt():
+    """狩獵:瞄哪個顏色、留不留(剩下的繩子平均還能抓到多少)、整場流程(假的畫面,跑真正的 hunt_auto.hunt)。"""
+    import numpy as np
+    import clean as C
     import hunt_daily as HD
+    import hunt_plan as P
+    import mumu_hunt as MH
+    argv, sys.argv = sys.argv, ["hunt_auto.py", "blue", "日本", "普通", "--buy-normal"]      # 它開頭會讀參數
+    try:
+        import hunt_auto as H
+    finally:
+        sys.argv = argv
+        os.environ["MUMU_DEV"] = "127.0.0.1:1"
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "a.json")
         HD.save_json(p, {"豬": 1})
         assert json.load(open(p, encoding="utf-8")) == {"豬": 1} and os.listdir(d) == ["a.json"]
-    return "狩獵紀錄寫檔"
+
+    pig = lambda n, color, rare, value=0, **k: dict(pNo=n, name=f"豬{n}", color=color, rare=rare, picky="不挑食", exer=False, value=value, uniq=False, parent=None, life=10, **k)
+    plan = lambda *c, **k: dict(candidates=list(c), last_keep=True, ticket_btn="NORMAL", colors=[], **k)
+    near = lambda a, b: abs(a - b) < 1e-6
+    keep, P.weight = P.weight, lambda n: 1.0
+    try:
+        # 肉色一半是新的(★2),白色都沒用
+        a = plan(pig(1, "肉色", 2, 2), pig(2, "肉色", 3), pig(3, "白色", 1), pig(4, "白色", 1))
+        o = P.Odds(a)
+        assert near(o.best(("肉色",) * 5, 3)[2], 1 - (1 - .95 / 2) ** 3) and o.best(("白色",) * 5, 3)[0] == 0
+        assert near(o.best(("白色", "肉色"), 1)[2], .95 / 2) and [c for c, _ in o.order(["白色", "肉色", "白色"], 2)] == ["肉色", "白色"]
+        says = lambda pl, rare, rest, left, sex="♀", color="肉色": P.judge(pl, color, rare, "不挑食", False, sex, rest, left)[0]
+        assert says(a, 2, ["肉色"], 2) and not says(a, 3, ["肉色"], 1) and says(a, 3, ["肉色"], 0)
+        assert says(a, 3, ["白色"], 2)                                            # 場上剩的都沒用 → 不用再丟
+        b = plan(*[pig(n, "肉色", 2, 2 * (n == 1)) for n in range(1, 6)], *[pig(n, "米色", 3, 2 * (n < 8)) for n in range(6, 9)])
+        assert not says(b, 2, ["米色"] * 2, 2) and says(b, 2, ["肉色"], 1)          # 20% 的那組:還有 67% 的米色就放生,只剩肉色就留
+        mom = plan(pig(1, "肉色", 2) | dict(parent=(.6, 0.)), pig(2, "肉色", 3))
+        assert says(mom, 2, ["肉色"], 1, "♀") and not says(mom, 2, ["肉色"], 1, "♂")   # 能配出新圖鑑的只要 ♀
+        assert P.apple_pick(mom, {"紅蘋果": 1, "青蘋果": 1})[0] == "紅蘋果" and P.apple_pick(mom, {"青蘋果": 1}) is None is P.apple_pick(a, {"紅蘋果": 9})
+        both = plan(*[pig(n, "肉色", 2) | dict(parent=(.6, 0.)) for n in range(1, 5)], *[pig(n, "白色", 2, 2 * (n == 5)) for n in range(5, 9)])
+        full = P.odds(both).typical(), P.odds(dict(both, sex="♀")).typical()
+        assert full[1][1] > full[0][1] + .1 and full[1][2] < full[0][2] - .01 and P.apple_pick(both, {"紅蘋果": 9}) is None      # 價值高很多,但新圖鑑變少 → 不用
+
+        # 瞄準:想要的顏色現在丟不到 → 等下一個時機;沒有下一個時機才丟第二順位
+        A, t = H.ColorAim.__new__(H.ColorAim), 100.0
+        A.MH, A.orig, A.colors, A.gain, tree = MH, (MH.choose, MH.LEVELS), ["肉色", "白色"], {"肉色": 1.0, "白色": .2}, types.SimpleNamespace(mask=None)
+        st = lambda x, v=20.0: dict(b=t - .3, src="own", v=np.array([v, 0.]), cx=np.array([v, x - v * t]), cy=np.array([0., 250.]), resid=.1)
+        try:
+            who = lambda rem, *s: (lambda r: r and r[0])(A.choose(list(s), t, tree, rem))
+            assert who(4.8, st(150), st(200)) == 0 and who(4.8, st(5), st(200)) is None and who(2.0, st(5), st(200)) == 1
+            assert who(4.8, st(150, 160.), st(200)) == 0 and who(4.8, st(150, 200.), st(200)) is None and who(2.0, st(100, 200.), st(200)) == 0   # 走太快的最後才丟
+            tree.mask = np.zeros((750, 900), bool)
+            tree.mask[300:420, 380:500] = True                                     # 想要的在樹旁邊:有別種可丟就丟別種,差很多才硬丟
+            A.gain["白色"] = .5
+            assert who(2.0, st(150), st(250)) == 1
+            A.gain["白色"] = .1
+            assert who(2.0, st(150), st(250)) == 0
+        finally:
+            MH.LEVELS = A.orig[1]
+
+        # 整場:pens 小屋 → 選券 → 道具 → 場地 → 成功畫面
+        def game(pl, catches, tickets=1, known=1, apple="", field=("肉色",) * 5):
+            """catches = 每一繩抓到的 (顏色, 星, 性別);None = 沒套到。→ (代碼, 紀錄那行, 做了哪些事, 存了什麼)"""
+            g, did, saved, clk = dict(page="pen", rope=0, n=tickets), [], {}, [1e6]
+
+            class Aim:
+                vis, stream, colors, gain = types.SimpleNamespace(in_game=lambda i: i == "field"), True, list(field), {}
+                refresh = close = __init__ = lambda self, *a: None
+
+                def throw(self, img, t_img, ropes):
+                    assert ropes == 3 - g["rope"], (ropes, g)
+                    c = catches[g["rope"]]
+                    g["rope"] += 1
+                    g["page"] = "won" if c else "field" if g["rope"] < 3 else "map"
+                    return dict(pig=0, color=c[0] if c else "肉色")
+
+            def tap(x, y):
+                did.append((g["page"], x))
+                if g["page"] == "dialog":
+                    g["page"] = "items"
+                elif g["page"] == "items" and x == 1:
+                    g["page"] = "field"
+                elif g["page"] == "won":
+                    g["page"] = "pen" if x == 2 or g["rope"] == 3 else "field"
+
+            def dialog(b):
+                did.append("選券")
+                g["page"] = "dialog"
+                return dict(NORMAL=g["n"]), "dialog"
+            text = dict(pen="飼養頭數 6/7 放牧場", items="使用道具", won="狩獵成功 體重 筆記", map="小豬狩獵 NORMAL SPECIAL", dialog="一次會消費", field="")
+            got = lambda: catches[g["rope"] - 1]
+            fake = dict(screen=lambda: g["page"], ocr=lambda i, *a: text[i], text_of=lambda t: t, find_text=lambda *a: None, touch_lock=lambda: None, shot=lambda *a: "圖",
+                        btn=lambda i, *n, **k: (1, 1) if i == "items" and "btn_start" in n else (2, 2) if i == "won" and "btn_yes" in n else (3, 3) if i == "won" and "btn_no" in n else None,
+                        pen_count=lambda i: (6, 7), log=lambda x: None, pig_nos=lambda: {1}, newest_pig=lambda b: (did.append("讀品種:" + g["page"]), (9, 1, "豬1"))[1],
+                        open_ticket_dialog=dialog, back_pen=lambda: g.update(page="pen"), buy_ticket=lambda k: (did.append("買券"), g.update(n=g["n"] + 1))[0] is None,
+                        hunt_state=lambda: dict(tickets=dict(NORMAL=known), items={}), save_state=lambda **k: saved.update(k), ColorAim=Aim,
+                        chances_left=lambda i: 3 - g["rope"], pig_color=lambda i: got()[0], read_items=lambda i: {"紅蘋果": 2},
+                        use_item=lambda i, n: (did.append("用" + n), True)[1],
+                        read_result=lambda i, b: dict(rare=got()[1], picky="不挑食", exer=False, sex=got()[2], chances_left=3 - g["rope"]),
+                        time=types.SimpleNamespace(time=lambda: clk.__setitem__(0, clk[0] + .1) or clk[0], sleep=lambda s: None, strftime=time.strftime))
+            real = {k: getattr(H, k) for k in fake} | dict(tap=C.tap, obs=H.OBS, collected=P.collected)
+            try:
+                for k, v in fake.items():
+                    setattr(H, k, v)
+                C.tap, H.OBS, P.collected, H.A.apple = tap, os.devnull, lambda a: (set(), ""), apple
+                code, line, _ = H.hunt(pl)
+            finally:
+                C.tap, H.OBS, P.collected = (real.pop(k) for k in ("tap", "obs", "collected"))
+                for k, v in real.items():
+                    setattr(H, k, v)
+            return code, line, did, saved
+        code, line, did, saved = game(a, [("肉色", 3, "♂"), ("肉色", 2, "♀")])
+        assert code == 0 and line == "日本普通券:留 #1 豬1★2(新圖鑑);放生 肉色★3不挑食;丟 2 繩;剩 NORMAL 0 張" and "讀品種:pen" in did, (line, did)
+        assert saved["tickets"] == {"NORMAL": 0} and saved["kept"]["bType"] == 1
+        _, line, did, _ = game(a, [None, ("肉色", 3, "♂"), ("肉色", 3, "♂")])
+        assert "放生 肉色★3不挑食;丟 3 繩" in line and "留 #1" in line, line                      # 最後一繩一律留
+        c = plan(*[pig(n, "肉色", 2, 2 * (n == 1)) for n in range(1, 4)], pig(4, "肉色", 4, 2), pig(6, "白色", 1))
+        assert "放生" not in game(c, [("肉色", 2, "♀")], field=["肉色"] + ["白色"] * 4)[1]               # 肉色只有這一頭,放生就沒有了
+        assert "放生" in game(c, [("肉色", 2, "♀")] * 3)[1]
+        _, line, did, _ = game(a, [None, None, None], tickets=0, known=0)
+        assert did[:2] == ["買券", "選券"] and did.count("選券") == 1 and "買 NORMAL 券 ×1(-500pt);沒抓到" in line, (did, line)
+        _, line, did, _ = game(a, [None, None, None], tickets=0, known=1)
+        assert did[:3] == ["選券", "買券", "選券"], did                                     # 記錄說有、其實沒有
+        _, line, did, saved = game(mom, [("肉色", 2, "♀")], apple="紅蘋果")
+        assert "用紅蘋果;留" in line and saved["items"]["紅蘋果"] == 1 and mom.pop("sex") == "♀", (line, saved)
+        _, line, did, saved = game(mom, [("肉色", 2, "♂"), ("肉色", 2, "♀")], apple="紅蘋果")
+        assert saved["apple_fail"] == 1 and mom["sex"] is None and "放生 肉色★2不挑食" in line, (line, saved)
+    finally:
+        P.weight = keep
+        P._ODDS.clear()
+    img = np.zeros((1600, 900, 3), np.uint8)
+    img[460:520, 150:230] = (180, 100, 0)
+    assert H.pig_sex(img) == "♂"
+    img[460:520, 150:230] = (60, 40, 230)
+    assert H.pig_sex(img) == "♀" and H.pig_sex(img * 0) is None
+    return "瞄準、留不留、整場流程 8 種"
 
 
 def t_auction():
@@ -706,7 +876,58 @@ def t_times():
     return f"{P.ROUND} 分一輪、一天 {1440 // P.ROUND} 輪;24 次拍賣檢查有 {sum(free)} 次兩台都閒著"
 
 
-TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, breeds=t_breeds, times=t_times)
+def t_breed():
+    """配種:借哪種公豬、手上有的不重複配、親代值多少、小豬要公要母、沒人配的什麼時候接手(2026-12-29)。"""
+    import breed
+    import breed_routes as B
+    import codex_breed as CB
+    import codex_watch as W
+    import hourly as H
+    import pill
+    miss = {7, 13, 44, 77, 80, 131, 141, 163, 164, 207}
+    got = set(range(1, 300)) - miss
+    go = lambda b, pend=(), g=got: (lambda p: p and (p["mate"], p["res"], p["steps"], p["goal"]))(B.plan(b, g, pend))
+    assert go(1)[1:] == ([44], 1, [44]) and go(2) is None                                   # 肉色 ♀ × 野豬
+    assert go(6)[1:] == ([802], 2, [131]) == go(15)[1:] and go(802)[1:] == ([131], 1, [131])        # 中間種是圖鑑外的也要走
+    assert go(12)[1:] == ([80], 1, [80]) and go(12, {80})[1:] == ([800], 2, [13]) and go(12, {80, 800}) is None
+    assert CB.plan(1, got) and CB.plan(1, got | {44}) is None
+    assert B.covered([(800, "♀"), (800, "♂")], [], got) == {800, 13} and B.covered([(12, "♀"), (64, "♀"), (20, "♂")], [[164]], got) == {80, 141, 164}
+    w = B.parent_worth(got)
+    assert w[51] == w[161] == (0.6, 0.0) and 0 < w[6][0] < w[8][0] and 12 not in B.parent_worth(got, [(12, "♀"), (12, "♀")], [[13]])
+    assert w[64][0] > 0 == w[64][1] and B.parent_worth(got, [(64, "♀")])[20] == (0.0, 0.6)                # 中國雜種豬:先找 ♀,有了才要另一種的 ♂
+
+    at = lambda h: time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - h * 3600))
+    row = lambda b, sex, h=1, **k: dict(bType=str(b), sex=sex, place="2", isAlive="1", placeIn=at(h), **k)
+    rows = {1: row(12, "1"), 2: row(12, "1", 49), 3: row(143, "0", 60), 4: row(30, "1"), 5: row(51, "1", 3), 6: row(207, "0", rentaldate="x")}
+    names, ab = B.recipes()[1], {}
+    new = lambda pend=(): sorted(p["no"] for p in (lambda b: (CB.takeover(rows, dict(pigs=[]), b, set(rows), got, names, ab, True, pend), b)[1])(dict(pigs=[], log=[], mode="on"))["pigs"])
+    assert new() == [2, 4, 6] and new({80, 800, 207}) == [1, 2, 4, 5, 6], (new(), new({80, 800, 207}))         # 借得到的等 48 小時;目標都在養了就不用等
+    assert CB.carrying([], rows, got) == set() and 207 in CB.carrying([], {7: row(207, "0")}, got)      # 借來的公豬不算在養
+    assert CB.own_boar(143, rows, got)[1] == 163 and CB.own_boar(143, rows, got | {163})[1] is None
+
+    q = lambda b, sex: dict(no=1, bType=b, sex=sex, breed={})
+    st = lambda *pigs: dict(pigs=list(pigs), mode="on", done=[])
+    pig = lambda b, sex, **k: dict(no=9, bType=b, sex=sex, name="x", **k)
+    mom, mix = pig(18, "♀", paired="a"), pig(2, "♀", paired="a")
+    assert pill.mix_gender(st(mix), mix, got=got) == "f"                                      # 兩頭雜種互配 → 要精英 ♀
+    done = got | {163, 44}
+    assert pill.mix_gender(st(mom, pig(2, "♀")), mom, got=done) == "m" and pill.mix_gender(st(mom, pig(2, "♂")), mom, got=done) == "f"
+    assert pill.mix_gender(st(mom), mom, [[5, "♀", "雜種豬", 3, "可出貨"]], done) == "m"           # 小屋裡在養的也算
+    assert breed.active(st(), got) and not breed.active(st(), got | {163, 164, 44}) and not breed.active(st(), set())
+    keep = B.collected, W.herd, W.sows, CB.load
+    try:
+        B.collected, W.herd, W.sows, CB.load = lambda: got, lambda: [(1, "♀")], list, lambda: dict(mode="on")
+        assert "野豬" in CB.direct(1, "♀") and CB.direct(1, "♂") is None is CB.direct(2, "♀")
+        W.herd = lambda: [(1, "♀"), (1, "♀")]
+        assert CB.direct(1, "♀") is None                                                     # 已經有一頭肉色 ♀ 在等
+    finally:
+        B.collected, W.herd, W.sows, CB.load = keep
+    out = "  no341 ♀ 婚禮豬★4 p164 疫苗✗ (1,2) 不挑食 餵14/6 38分後可餵 預計12-29 06:09\n  no345 ♂ 大 黑豬★5 p50 疫苗✓ (1,2) 只吃玉米 餵9/6 【可出貨】\n"
+    assert H.pen_now(out) == [[341, "♀", "婚禮豬", 164, "12-29 06:09"], [345, "♂", "大 黑豬", 50, "可出貨"]], H.pen_now(out)
+    return "路線、接手、公母、手上有的不重複"
+
+
+TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, breeds=t_breeds, times=t_times, breed=t_breed)
 
 
 def main():

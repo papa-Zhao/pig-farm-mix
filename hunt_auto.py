@@ -5,7 +5,7 @@ r"""小豬狩獵自動化(真實狩獵場,用券):依 hunt_plan.py 的計畫選�
     python hunt_auto.py money 山林 稀有           # 賺錢號(自動設 MUMU_DEV=127.0.0.1:16416)
     python hunt_auto.py blue 草原 普通 --dry      # 只走到選券畫面前、讀券數和小屋頭數,不用券
     python hunt_auto.py blue 歐洲 稀有            # 全球狩獵(場主 4 級):歐洲/亞洲/大洋洲/日本/美洲和西印度群島
-選項:--keep-min 0.3(新圖鑑機率門檻)、--no-last-keep(最後一次抓到不合也放生)、--wait-lock 10(分鐘)
+選項:--no-last-keep(最後一次抓到不合也放生)、--wait-lock 10(分鐘)
 結束代碼:0 完成  1 遊戲被占用(別人的 lock)  2 畫面認不得/中途出錯(已存截圖,lock 已刪)
           3 小屋已滿(遊戲不讓狩獵,不扣券)  4 沒有該券(不自動買券)
 規則:
@@ -23,7 +23,6 @@ ap = argparse.ArgumentParser()
 ap.add_argument("account", choices=("blue", "money"))
 ap.add_argument("field")
 ap.add_argument("ticket")
-ap.add_argument("--keep-min", type=float, default=0.3)
 ap.add_argument("--no-last-keep", action="store_true")
 ap.add_argument("--wait-lock", type=float, default=10, help="別人的 lock 最多等幾分鐘")
 ap.add_argument("--dry", action="store_true")
@@ -39,6 +38,7 @@ ap.add_argument("--buy-special", action="store_true",
                 help="2026-12-25 使用者同意:SPECIAL 券是 0 時用 10000pt 買 1 張(只有 BLUE;每週上限在 hunt_daily.SPECIAL_WEEKLY_BUY)")
 ap.add_argument("--mushroom", default="", choices=["", "肉色", "灰色", "米色", "粉紅色", "白色"],
                 help="2026-12-25 使用者同意:在「使用道具」畫面用這個顏色的彩色蘑菇(hunt_plan.mushroom_picks 選的)")
+ap.add_argument("--apple", default="", choices=["", "紅蘋果", "青蘋果"], help="在「使用道具」畫面用蘋果:這一場只出現母豬 / 公豬(hunt_plan.apple_pick 選的)")
 ap.add_argument("--buy-check", choices=["NORMAL", "SPECIAL"], default="",
                 help="測試用:走到購買視窗、核對內容後關掉,不按購買")
 A = ap.parse_args()
@@ -295,8 +295,14 @@ def go_pen():
 
 # ---------- 狩獵中(瞄準)----------
 class ColorAim:
-    """mumu_hunt 的記憶體瞄準,加上「只瞄計畫裡優先的顏色」:剩餘時間多時只瞄第一順位顏色,
-    之後逐步放寬到 p_new>0 的顏色,最後任何顏色(計時器到 0 遊戲會自己丟,浪費機會)。"""
+    """mumu_hunt 的記憶體瞄準,加上「瞄哪個顏色」(2026-12-29 改)。
+    豬每 1.4 秒換一次方向,每段只有約 0.3 秒能丟 → 一繩大約有 3 個時機(計時器剩 4.8、3.4、2.0 秒)。
+    只等價值最高的顏色(hunt_plan.Odds:場上剩的顏色 × 剩幾繩);時間內沒有下一個時機了,才照價值往下挑。
+    以前只丟走得慢的豬、第三個時機就隨便丟 → 場上有想要的顏色時,211 繩有 31 繩丟到沒用的、54 繩丟到第二順位。"""
+    # 丟的條件:橫、直最快幾 px/秒、離樹葉多遠(橫、直 px)、大約多容易套到。走得快的沒有比較難套(12-15~12-29:23/24)
+    # 後兩種只在最後一個時機用:繩圈碰到樹葉就套不到,所以樹旁邊的打折
+    TRY = ((500, 260, 150, 70, 1), (9999, 9999, 100, 45, 0.8), (9999, 9999, 0, 0, 0.3))
+    LAST = 1.2                                # 剩不到這麼久才開始的時機不等(計時器到 0 遊戲會自己丟掉)
 
     def __init__(self, plan):
         import mumu_hunt as MH
@@ -308,11 +314,8 @@ class ColorAim:
         self.finder = PigFinder(self.p)
         self.vis = MH.hunt.Vision()
         self.nodes, self.stream, self.trees = [], None, None
-        self.colors = []
-        rank = {c: i for i, c in enumerate(plan["color_order"])}
-        self.rank = lambda c: rank.get(c, 99)
-        self.good = {o["color"] for o in plan["colors"] if o["p_new"] > 0}
-        self.orig_choose = MH.choose
+        self.colors, self.gain = [], {}
+        self.orig = MH.choose, MH.LEVELS
         MH.choose = self.choose
 
     def node_color(self, n):
@@ -342,63 +345,60 @@ class ColorAim:
 
     low = False                               # --force release:反過來瞄最不需要的顏色
 
-    def allowed(self, rem):
-        """依剩餘秒數決定這一刻可以瞄哪些顏色。"""
-        present = [c for c in self.colors if c]
-        if not present:
-            return None                       # 讀不到顏色 → 不限制
-        if self.low:
-            worst = max(self.rank(c) for c in present)
-            return {c for c in present if self.rank(c) == worst} if rem > 1.3 else set(present)
-        best = min(self.rank(c) for c in present)
-        # 練習場實測:每一繩的計時器從約 4.7 秒開始,記憶體串流暖機後第一次能判斷時約剩 4.5 秒
-        if rem > 2.3:
-            return {c for c in present if self.rank(c) == best}
-        if rem > 1.3:
-            ok = {c for c in present if c in self.good}
-            return ok or set(present)
-        return set(present)
+    def weigh(self, ropes):
+        """還有 ropes 繩(含這一繩)時,套到場上每個顏色比落空多值多少。"""
+        o = hunt_plan.odds(self.plan)
+        miss = o.best(o.known(self.colors), ropes - 1)[0]
+        self.gain = {c: (v - miss) * (-1 if self.low else 1) for c, v in o.order(self.colors, ropes)}
+
+    def pick(self, states, color, now, trees, vx, vy, rx, ry, p):
+        """這一刻能丟的、這個顏色的豬(mumu_hunt.choose 挑最好瞄的);沒有 → None。"""
+        self.MH.LEVELS = [(-99, vx, vy, rx, ry)]
+        return self.orig[0]([s if j < len(self.colors) and self.colors[j] == color else None for j, s in enumerate(states)],
+                            now, trees if rx else None)
 
     def choose(self, states, now, trees, rem=10.0):
-        ok = self.allowed(rem)
-        if os.environ.get('HUNT_DEBUG') and time.time() - getattr(self, '_dbg', 0) > 1:
-            self._dbg = time.time(); log(f'choose rem={rem:.1f} ok={ok} colors={self.colors}')
-        allst = states
-        if ok is not None:
-            states = [s if (j < len(self.colors) and self.colors[j] in ok) else None for j, s in enumerate(states)]
-        pick = self.orig_choose(states, now, trees, rem)
-        # 2026-12-15 賺錢號山林實測:樹多(7 棵)時 mumu_hunt 的避樹/速度條件一直不成立,
-        # 第 3 繩等到計時器歸零沒丟(遊戲自動丟 = 浪費)。快沒時間時逐步放寬:任何顏色 → 不避樹、速度放寬。
-        if pick is None and rem < 2.0:
-            pick = self.orig_choose(allst, now, trees, rem)
-        if pick is None and rem < 1.5:
-            MH = self.MH
-            old = MH.LEVELS
-            MH.LEVELS = [(-99, 400, 200, 0, 0)]
-            try:
-                pick = self.orig_choose(allst, now, None, rem)
-            finally:
-                MH.LEVELS = old
-            if pick:
-                log(f"快沒時間,放寬條件丟(剩 {rem:.1f}s)")
-        return pick
+        """rem = 計時器還有幾秒(照截圖算;真正放開約再晚 0.3 秒)。"""
+        SEG = self.MH.SEG
+        nxt = {}                              # 每個顏色最快的下一個時機:這一段的 0.25 秒起,過了就等下一段
+        for j, s in enumerate(states):
+            if s and j < len(self.colors):
+                t = s["b"] + 0.25 + (SEG if now >= s["b"] + 0.25 else 0)
+                nxt[self.colors[j]] = min(t, nxt.get(self.colors[j], t))
+        best = None
+        for c in sorted(nxt, key=lambda c: -self.gain.get(c, 0)):
+            g = max(self.gain.get(c, 0), 0) + 1e-6
+            if best and best[0] >= g:
+                break
+            for i, how in enumerate(self.TRY):
+                p = self.pick(states, c, now, trees, *how)
+                if p:
+                    if best is None or g * how[-1] > best[0]:
+                        best = g * how[-1], p
+                    break
+                if i == 0 and nxt[c] < now + rem - self.LAST:
+                    return None               # 還等得到
+        return best and best[1]
 
-    def throw(self, img, t_img):
+    def throw(self, img, t_img, ropes):
         MH = self.MH
         h = MH.Hunter.__new__(MH.Hunter)       # 借用 Hunter.throw(只用到下面這些欄位)
         h.stream, h.nodes, h.trees, h.touch = self.stream, self.nodes, MH.tree_mask(img), self.touch
         self._trees = h.trees
+        self.weigh(ropes)
         timer = self.vis.timer(img)
-        # 提早 1 秒把控制交回來:mumu_hunt 條件太嚴時(山林樹多)會一直等到歸零 → 遊戲自動丟 = 浪費
-        rec = MH.Hunter.throw(h, None, (timer - 1.0) if timer else None, t_img)
-        if rec is None and timer and time.time() < t_img + timer - 0.6:
+        end = t_img + (4.0 if timer is None else timer)
+        # 迴圈到剩 0.8 秒為止(+0.3 抵掉 Hunter.throw 自己留的);到時候還沒丟就直接丟,計時器到 0 = 浪費一繩
+        rec = MH.Hunter.throw(h, None, end - t_img + 0.3, t_img)
+        self.stream = h.stream                 # 沒資料時 Hunter.throw 會關掉 → 下一圈 refresh 重開
+        if rec is None and 0.4 < end - time.time() < 1.2:
             rec = self.force_throw()
         if rec is not None:
             rec["color"] = self.colors[rec["pig"]] if 0 <= rec["pig"] < len(self.colors) else None
         return rec
 
     def force_throw(self):
-        """快沒時間仍沒有安全時機:直接瞄「預測點瞄得到、最慢」的豬(優先計畫允許的顏色)。"""
+        """快沒時間仍沒有安全時機:直接瞄「預測點瞄得到」的豬(顏色照價值,同色挑慢的)。"""
         MH = self.MH
         if not self.stream:
             return None
@@ -407,7 +407,6 @@ class ColorAim:
             return None
         k = max(0, len(T) - 10)
         dt = max(1e-3, T[-1] - T[k])
-        ok = self.allowed(1.0) or set(self.colors)
         best = None
         for j in range(P.shape[1]):
             a, b = P[-1, j], P[k, j]
@@ -419,7 +418,7 @@ class ColorAim:
             sp = float(np.hypot(*v))
             m = getattr(getattr(self, "_trees", None), "mask", None)
             tree = 1 if (m is not None and MH.hunt.leaf_near(aim, m, 100, 45)) else 0
-            pref = 0 if (j < len(self.colors) and self.colors[j] in ok) else 1
+            pref = -self.gain.get(self.colors[j] if j < len(self.colors) else None, 0)
             key = (tree, pref, sp - aim[1] / 10)       # 不靠樹 > 顏色 > 慢、靠近畫面下方(前景,較少被擋)
             if best is None or key < best[0]:
                 best = (key, j, aim)
@@ -460,7 +459,7 @@ class ColorAim:
         return None
 
     def close(self):
-        self.MH.choose = self.orig_choose
+        self.MH.choose, self.MH.LEVELS = self.orig
         if self.stream:
             self.stream.close()
         self.touch.close()
@@ -499,6 +498,13 @@ def count_stars(img, box=STAR_BOX):
     return k or None
 
 
+def pig_sex(img):
+    """成功畫面左邊的圓圈:藍「雄」/ 紅「雌」;認不得 → None。2026-12-29:字太小 OCR 一直讀不到,改數顏色(180 張都分得出來)。"""
+    b, g, r = (img[440:560, 130:260, i].astype(int) for i in range(3))
+    m, f = int(((b > 170) & (r < 60)).sum()), int(((r > 200) & (b < 140) & (g < 110)).sum())
+    return "♂" if m > 1000 > f else "♀" if f > 1000 > m else None
+
+
 def read_result(img, boxes):
     """狩獵成功畫面 → dict(rare, picky, exer, sex, chances_left, text)。
     版面(練習場實測):★ 在標題下、放牧格「不用放牧」、筆記格「不挑食」、性別徽章「雄/雌」、右下「還有 N 次」。"""
@@ -510,8 +516,7 @@ def read_result(img, boxes):
         exer = True
     else:
         exer = None
-    sex = "♂" if ("雄" in t or "♂" in t) else ("♀" if ("雌" in t or "♀" in t) else None)
-    return dict(rare=count_stars(img), picky=picky, exer=exer, sex=sex, chances_left=chances_left(img), text=t[:300])
+    return dict(rare=count_stars(img), picky=picky, exer=exer, sex=pig_sex(img), chances_left=chances_left(img), text=t[:300])
 
 
 _VIS = None
@@ -528,7 +533,7 @@ def digits(region):
 
 
 def chances_left(img):
-    """右下「還有 N 次」(練習場實測 2、0 都讀對)。"""
+    """右下「還有 N 次」(成功畫面 = 還能再丟幾繩;狩獵中 = 含這一繩。2026-12-29:172 張都讀對)。"""
     return digits(img[1320:1395, 720:800])
 
 
@@ -542,6 +547,7 @@ def badge_count(img, cx):
 # 「使用道具」畫面(2026-12-25 BLUE 實看):上排 蝸牛/紅蘋果/青蘋果、下排 5 個彩色蘑菇,左上角咖啡色徽章 = 個數
 ITEM_BADGE = {"蝸牛": (242, 805), "紅蘋果": (411, 805), "青蘋果": (579, 805),
               "肉色": (197, 980), "灰色": (310, 980), "米色": (422, 980), "粉紅色": (534, 980), "白色": (647, 980)}
+APPLE_POS = {"紅蘋果": (450, 870), "青蘋果": (614, 870)}
 MUSHROOM_POS = {"肉色": (225, 1040), "灰色": (337, 1040), "米色": (450, 1040), "粉紅色": (562, 1040), "白色": (674, 1040)}
 
 
@@ -601,14 +607,13 @@ def item_digits(g):
     return int(s) if s else None
 
 
-def use_mushroom(img, color):
-    """點一下蘑菇;個數少 1(選取)而且「開始」還在 → True。前後各留一張圖。
+def use_item(img, name):
+    """點一下蘑菇(顏色)或蘋果;個數少 1(選取)而且「開始」還在 → True。前後各留一張圖。
     2026-12-26:原本看整個道具區的變化 > 300 點,實際只變 206 點(1 → 0)→ 蘑菇有用到卻判成沒選取,改看個數。"""
-    x, y = MUSHROOM_POS[color]
-    C.tap(x, y); time.sleep(1.0)
+    C.tap(*{**MUSHROOM_POS, **APPLE_POS}[name]); time.sleep(1.0)
     img2 = screen(); shot(img2, "mushroom")
-    ok = item_taken(img, img2, color) and btn(img2, "btn_start") is not None
-    log(f"點{color}蘑菇:個數 {item_count(img, color)} → {item_count(img2, color)},{'已選取' if ok else '沒看到選取'}")
+    ok = item_taken(img, img2, name) and btn(img2, "btn_start") is not None
+    log(f"點{name}{'' if name in APPLE_POS else '蘑菇'}:個數 {item_count(img, name)} → {item_count(img2, name)},{'已選取' if ok else '沒看到選取'}")
     return ok
 
 
@@ -678,17 +683,11 @@ def pick_lasso():
     return 0
 
 
-def mushroom_kept(before, selected, now, color):
-    """點了別的道具後,蘑菇還在選取狀態?(圖示比較像選取後還是選取前)"""
-    x, y = MUSHROOM_POS[color]
-    d = lambda a: int(cv2.absdiff(a, now)[y - 85:y + 55, x - 58:x + 58].sum())
-    return d(selected) <= d(before)
-
-
 def add_aids(before, color, want, items):
-    """蘑菇選好後加上輔助道具;蘑菇被取消就重點蘑菇、那個道具停用。回傳 (真的用到的, 要停用的)。"""
+    """蘑菇選好後加上輔助道具;蘑菇被取消就重點蘑菇、那個道具停用。回傳 (真的用到的, 要停用的)。
+    蘑菇還選著嗎 = 徽章的個數還是比原本少 1。2026-12-29:以前比圖示,圖示會上下晃 → 12-27、12-29 沒取消也判成取消,
+    又點一次反而真的取消,那兩場蘑菇白白沒用到。"""
     used, bad = [], []
-    selected = screen()
     for a in want:
         img = screen()
         if a == "蝸牛":
@@ -699,11 +698,11 @@ def add_aids(before, color, want, items):
             n = pick_lasso()
             now, ok = screen(), n > 0
             items[a] = max(0, n)
-        kept = mushroom_kept(before, selected, now, color)
+        kept = item_taken(before, now, color)
         log(f"加{a}:{'已選取' if ok else '沒選到'};蘑菇{'還在' if kept else '被取消'}")
         if not kept:
             bad.append(a)
-            use_mushroom(now, color)
+            use_item(now, color)
         elif ok:
             used.append(a); items[a] = items.get(a, 1) - 1
     shot(screen(), "aids")
@@ -722,8 +721,8 @@ def pig_nos():
         return None
 
 
-def newest_pig(before, wait=40):
-    """進貨後:等 pig_data 出現狩獵前沒有的 no → (no, bType, 品種名)。
+def newest_pig(before, wait=10):
+    """回到小屋後:等 pig_data 出現狩獵前沒有的 no → (no, bType, 品種名)。讀不到 → None,之後 hunt_daily.backfill 會補。
     2026-12-15:剛按「好」馬上讀會讀到舊的最大 no(把本小時買的愛迪生豬當成狩獵的),所以要比對狩獵前的集合。"""
     import mumu_pig_state as PS
     from mumu_poop import ensure_root, heap_regions
@@ -908,6 +907,8 @@ def save_state(**kw):
         st["items"], st["items_at"] = kw["items"], time.strftime("%Y-%m-%d %H:%M")
     if "mushroom_fail" in kw:                 # 連續沒生效次數;2 次就不再用(hunt_daily.options),修好後改回 0
         st["mushroom_fail"] = 0 if kw["mushroom_fail"] == 0 else st.get("mushroom_fail", 0) + 1
+    if "apple_fail" in kw:                    # 用了蘋果卻抓到另一個性別;2 次就不再用(hunt_daily.options)
+        st["apple_fail"] = st.get("apple_fail", 0) + 1
     if "aids" in kw:                          # 蝸牛/大套索的試用結果 {名稱: ok/bad};bad 要重試就刪掉
         st["aids"] = kw["aids"]
     if kw.get("kept"):
@@ -933,6 +934,11 @@ def hunt(plan):
     log(f"小屋 {pc}")
     if pc and pc[0] >= pc[1] and not A.dry:
         return 3, f"{A.field}{A.ticket}券:小屋 {pc[0]}/{pc[1]} 已滿,沒狩獵", None
+    may_buy = {"NORMAL": A.buy_normal, "SPECIAL": A.buy_special}.get(tbtn)
+    bought = False
+    if may_buy and not A.dry and (hunt_state().get("tickets") or {}).get(tbtn) == 0:
+        bought = buy_ticket(tbtn)                       # 2026-12-29:上次就用完了 → 先買,不用走到選券才發現(少走一趟,約 20 秒)
+        back_pen()
     tickets, img = open_ticket_dialog(tbtn)
     log(f"券:{tickets}")
     if not A.dry:
@@ -940,7 +946,6 @@ def hunt(plan):
     if A.dry:
         back_pen()
         return 0, None, f"dry:小屋 {pc} 券 {tickets}"
-    bought = False
     while True:
         n_t = tickets.get(tbtn)
         need_buy = n_t == 0
@@ -960,7 +965,7 @@ def hunt(plan):
         back_pen()
         # 2026-12-15:普通券用完 → 到「道具設備」用 pt 買 1 張(只有 --buy-normal、只買一次)
         # 2026-12-25:稀有券同樣做法(--buy-special);活動券不能買
-        if bought or not {"NORMAL": A.buy_normal, "SPECIAL": A.buy_special}.get(tbtn):
+        if bought or not may_buy:
             save_state(tickets=dict(tickets, **{tbtn: 0}))      # 徽章讀不到但遊戲說沒券 → 記 0,下一格才不會再選
             return 4, f"{A.field}{A.ticket}券:沒有 {tbtn} 券,沒狩獵" + ("(買了但還是沒券)" if bought else ""), None
         if not buy_ticket(tbtn):
@@ -983,11 +988,10 @@ def hunt(plan):
     caught, released, throws, misses = [], [], 0, 0
     kept = None
     items, mush, mush_checked, aids_used = None, False, False, []
-    mush_tapped = False
+    mush_tapped, apple = False, None
     result_note = None
     t_end = time.time() + A.max_min * 60
     unknown = 0
-    chances = 3
     rec = {}
     try:
         while time.time() < t_end:
@@ -1012,12 +1016,13 @@ def hunt(plan):
                             save_state(items=dict(hunt_state().get("items") or {}, **items))
                 cmd = force[throws] if throws < len(force) else "auto"
                 aim.low = cmd == "release"
-                rec = aim.throw_miss(img, t_img) if cmd == "miss" else aim.throw(img, t_img)
+                rec = aim.throw_miss(img, t_img) if cmd == "miss" else aim.throw(img, t_img, chances_left(img) or max(1, hunt_plan.ROPES - throws))
                 if rec is None:
                     continue
                 rec["cmd"] = cmd
                 throws += 1
-                log(f"第 {throws} 繩:瞄 {rec.get('color')}(場上 {aim.colors})")
+                log(f"第 {throws} 繩:瞄 {rec.get('color')}(場上 {aim.colors});" + " > ".join(
+                    f"{c} {v:.2f}" for c, v in sorted(aim.gain.items(), key=lambda x: -x[1])))
                 time.sleep(1.5)
                 continue
             boxes = ocr(img)
@@ -1034,11 +1039,17 @@ def hunt(plan):
                 color = caught_color = pig_color(img) or aimed
                 if aimed and color != aimed:
                     log(f"瞄 {aimed},套到的是 {color}")
-                last = res["chances_left"] == 0 if res["chances_left"] is not None else chances - len(caught) - misses <= 1
-                keep, p_new, m = hunt_plan.judge(plan, color, res["rare"], res["picky"], res["exer"])
-                why = f"{color} ★{res['rare']} {res['picky']} 放牧{res['exer']} → 新圖鑑機率 {p_new:.0%}(候選 {'、'.join('#%d%s' % (c['pNo'], c['name']) for c in m[:6])})"
-                if not keep and last and plan["last_keep"]:
-                    keep = True; why += ";最後一次,留"
+                left = res["chances_left"] if res["chances_left"] is not None else max(0, hunt_plan.ROPES - throws)
+                if apple and res["sex"] not in (apple, None):
+                    log(f"{A.apple}沒生效:抓到 {res['sex']}")
+                    save_state(apple_fail=1)
+                    plan["sex"] = apple = None
+                last, rest = left == 0, list(aim.colors)
+                if color in rest:
+                    rest.remove(color)
+                keep, p_new, m, w, again = hunt_plan.judge(plan, color, res["rare"], res["picky"], res["exer"], res["sex"], rest, left)
+                why = f"{color} ★{res['rare']} {res['picky']} 放牧{res['exer']} {res['sex']} → 新圖鑑機率 {p_new:.0%}(候選 {'、'.join('#%d%s' % (c['pNo'], c['name']) for c in m[:6])})"
+                why += f";值 {w:.2f}," + ("最後一次" if last else f"放生再抓平均 {again:.2f}(還有 {left} 繩)")
                 if forced_release and not last:
                     if p_new == 0:
                         keep = False; why += ";測試:放生(確定不是新圖鑑)"
@@ -1064,14 +1075,6 @@ def hunt(plan):
                         if p and "飼養頭數" not in t2:
                             C.tap(*p); time.sleep(1.5); continue
                         break
-                    np_ = newest_pig(before_nos)
-                    if np_:
-                        kept["no"], kept["bType"], kept["name"] = np_
-                        with open(OBS, "a", encoding="utf-8") as f:
-                            f.write(json.dumps(dict(time=time.strftime("%Y-%m-%d %H:%M"), account=A.account,
-                                                    field=A.field, ticket=A.ticket, color=caught_color, rare=res["rare"],
-                                                    picky=res["picky"], exer=res["exer"], bType=np_[1], name=np_[2]),
-                                               ensure_ascii=False) + "\n")
                     break
                 else:
                     released.append(caught[-1])
@@ -1109,7 +1112,7 @@ def hunt(plan):
                     log(f"道具:{items or '讀不到'}")
                     want = A.mushroom and any(o["color"] == A.mushroom and o.get("uniq") for o in plan["colors"])
                     if want and items.get(A.mushroom, 1) > 0:
-                        mush, mush_tapped = use_mushroom(img, A.mushroom), True
+                        mush, mush_tapped = use_item(img, A.mushroom), True
                         if mush and items:
                             items[A.mushroom] -= 1
                         if mush:
@@ -1121,8 +1124,11 @@ def hunt(plan):
                                 items = have
                                 if bad:
                                     save_state(aids=dict(st0.get("aids") or {}, **{a: "bad" for a in bad}))
+                    if A.apple and items.get(A.apple, 0) > 0 and use_item(img, A.apple):
+                        items[A.apple] -= 1
+                        plan["sex"] = apple = hunt_plan.APPLES[A.apple]
                     save_state(items=dict(hunt_state().get("items") or {}, **items))
-                    if want:
+                    if want or A.apple:
                         continue                            # 點過道具 → 重新看畫面再按「開始」
             p = btn(img, "btn_start", "btn_yes", "btn_ok") or find_text(boxes, "開始", "OK")
             if p:
@@ -1143,6 +1149,12 @@ def hunt(plan):
     finally:
         aim.close()
     back_pen()
+    np_ = newest_pig(before_nos) if kept else None      # 2026-12-29:以前在狩獵畫面就讀,106 次有 104 次等滿 40 秒還是沒有
+    if np_:
+        kept["no"], kept["bType"], kept["name"] = np_
+        with open(OBS, "a", encoding="utf-8") as f:
+            f.write(json.dumps(dict(time=time.strftime("%Y-%m-%d %H:%M"), account=A.account, field=A.field, ticket=A.ticket, color=kept["color"],
+                                    rare=kept["rare"], picky=kept["picky"], exer=kept["exer"], sex=kept["sex"], bType=np_[1], name=np_[2]), ensure_ascii=False) + "\n")
     if aids_used:
         new_aids = judge_aids(aids_used, hunt_state().get("aids"), throws, len(caught))
         log(f"輔助道具 {'、'.join(aids_used)}:丟 {throws} 繩抓到 {len(caught)} → {new_aids}")
@@ -1150,7 +1162,7 @@ def hunt(plan):
     parts = []
     if kept:
         save_state(kept=dict(field=A.field, ticket=A.ticket, bType=kept.get("bType"), name=kept.get("name"),
-                             color=kept.get("color"), rare=kept.get("rare")))
+                             color=kept.get("color"), rare=kept.get("rare"), **({"no": kept["no"]} if kept.get("no") else {})))
         nm = f"#{kept.get('bType')} {kept.get('name')}" if kept.get("bType") else f"{kept['color']}豬"
         new = kept.get("bType") and not plan.get("event") and kept["bType"] not in hunt_plan.collected(A.account)[0]
         parts.append(f"留 {nm}★{kept['rare']}" + ("(新圖鑑)" if new else ""))
@@ -1160,7 +1172,7 @@ def hunt(plan):
         parts.append("沒抓到")
     left = (n_t - 1) if isinstance(n_t, int) else "?"
     line = (f"{A.field}{A.ticket}券:" + (f"買 {tbtn} 券 ×1(-{PRICE[tbtn]}pt);" if bought else "")
-            + ("用" + "+".join([f"{A.mushroom}蘑菇", *aids_used]) + ";" if mush else "") + ";".join(parts)
+            + ("用" + "+".join([f"{A.mushroom}蘑菇"] * mush + aids_used + [A.apple] * bool(apple)) + ";" if mush or apple else "") + ";".join(parts)
             + f";丟 {throws} 繩;剩 {tbtn} {left} 張")
     return 0, line, None
 
@@ -1217,7 +1229,7 @@ def _main():
             import event_pigs
             plan = event_pigs.plan(A.account)
         else:
-            plan = hunt_plan.build(A.account, A.field, A.ticket, owned, A.keep_min, not A.no_last_keep)
+            plan = hunt_plan.build(A.account, A.field, A.ticket, owned, not A.no_last_keep)
         json.dump(plan, open(os.path.join(HERE, f"hunt_plan_{A.account}.json"), "w", encoding="utf-8"),
                   ensure_ascii=False, indent=1)
         log(f"{NAME} {A.field}{A.ticket}券 開始;顏色順序 " + " > ".join(

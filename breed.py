@@ -33,8 +33,9 @@ LIST_LIT = 172              # 雄豬管理標題板的亮度:在最上層 207、
 BORN_SHOT = os.path.join(HERE, "captures", "breed_born.png")      # 小豬誕生 / 等待進貨清單
 ASK_YES = (629, 1147)       # 配種視窗的「好」(右上 X 在 808,369);2026-12-22 實測
 GRABS = [(15, 20), (0, 30), (35, 25), (0, 55), (-20, 25)]         # 抓豬的位置,一次沒抓到就換下一個
-GOALS = {143: "精英豬", 164: "婚禮豬", 142: "精英豬(養成社畜豬)", 165: "婚禮豬(養成新娘豬)"}
-BASE = {142: 143, 165: 164}  # 社畜豬、新娘豬是精英豬、婚禮豬故意養失敗變的(grow_weight.FAIL_WANT),還要再生一頭
+GOALS = {143: "精英豬", 164: "婚禮豬", 142: "精英豬(養成社畜豬)", 165: "婚禮豬(養成新娘豬)", 163: "精英豬 ♀(配純種豬)"}      # 兩頭雜種互配求的
+BASE = {142: 143, 165: 164, 163: 143}      # 社畜豬、新娘豬是精英豬、婚禮豬故意養失敗變的(grow_weight.FAIL_WANT),還要再生一頭;純種豬 = 精英 × 精英
+SKIN = 44                   # 野家混合豬:肉色雜種豬 ♀ 借公的野豬 100%(codex_breed.direct);只剩牠時只要肉色媽媽生的雜種豬
 PAIR_S = 110                # 秒:同一輪配對重試超過這麼久就留到下一輪
 FREE = 2                    # 廣場至少留幾格給使用者配種
 WAIT_H = 24                 # 一般豬最多等幾小時對象
@@ -84,9 +85,26 @@ def goal_text(got=None):
 
 
 def active(st=None, got=None):
-    """還要不要自動配種:開著,而且精英豬、婚禮豬、社畜豬、新娘豬還沒都收集到。"""
+    """還要不要自動配種:開著,而且要靠雜種豬才配得出來的(GOALS、野家混合豬)還沒都收集到。"""
     got = B.collected() if got is None else got
-    return (st or load())["mode"] == "on" and bool(got) and any(g not in got for g in GOALS)
+    return (st or load())["mode"] == "on" and bool(got) and any(g not in got for g in (*GOALS, SKIN))
+
+
+def needed(b, sex, got=None):
+    """這種豬對雜種豬計畫還有用嗎。只剩野家混合豬沒收集時,雜種豬不用再互配、媽媽只要肉色的(小豬顏色跟媽媽)。"""
+    got = B.collected() if got is None else got
+    return any(g not in got for g in GOALS) or not is_mix(b) and (sex == "♂" or skin(b))
+
+
+_SKIN = set()
+
+
+def skin(b):
+    """肉色的品種嗎。"""
+    if not _SKIN:
+        d = json.load(open(os.path.join(HERE, "pig_about.json"), encoding="utf-8-sig"))
+        _SKIN.update(r[d["cols"].index("pNo")] for r in d["pigs"] if r[d["cols"].index("color")] == "肉色")
+    return int(b) in _SKIN
 
 
 def outcome(a, b):
@@ -113,7 +131,7 @@ def want(q, st=None, got=None):
     if not active(st, got) or q.get("sick") or (q.get("breed") or {}).get("event") or q.get("no") in st["done"]:
         return None
     b, sex = int(q.get("bType") or 0), q.get("sex")
-    if sex not in ("♂", "♀") or not 1 <= b < 800:
+    if sex not in ("♂", "♀") or not 1 <= b < 800 or not needed(b, sex, got):
         return None
     mix = is_mix(b)
     if len(waiting(st, sex, mix)) >= (2 if mix and sex == "♀" else 1):
@@ -222,8 +240,8 @@ def decide(pig, row, count, st, now=None, pen=()):
         if row.get("isPair") == "1":              # 還在上面那一排 = 小豬還沒接出來
             return "wait", "生了,等著把小豬接出來"
         return "ship", "生完了"
-    if not active(st):
-        return "ship", "雜種豬能配出的(精英、婚禮、社畜、新娘豬)都收集到了(或已關閉),不用再配"
+    if not active(st) or not pig.get("sell") and not needed(pig["bType"], pig["sex"]):
+        return "ship", "雜種豬能配出的都收集到了(或已關閉),不用再配"
     if is_mix(pig["bType"]) and not pig.get("sell"):
         return "wait", wait_text(pig, pen, now, st)
     h = minutes(pig["since"], now) / 60
@@ -730,7 +748,7 @@ def tend(RT, act=True, pen=()):
                 if p["rent_fail"] % FAIL_AI == 0:
                     out.append(f"需要AI:{x},看 {RENT_SHOT}(breed.py)")
         import pill
-        medicine = lambda: out.extend(pill.medicate(RT, pz, st, rows, lambda p: pill.mix_gender(st), late))
+        medicine = lambda: out.extend(pill.medicate(RT, pz, st, rows, lambda p: pill.mix_gender(st, p, pen), late))
         medicine()                                # 2026-12-23:懷孕中的先餵生產藥,再接生
         for p in [p for p in st["pigs"] if p.get("paired") and p["sex"] == "♀" and minutes(p["paired"]) > early_min(p)
                   and (rows.get(p["no"]) or {}).get("isPair") == "1"]:
@@ -784,6 +802,11 @@ def tend(RT, act=True, pen=()):
             pig["seen"] = seen(row)
             st["log"].append(f"{stamp()} {tag} place|isPair|bleedno|isRental|growthdate = {pig['seen']}")
         do, why = decide(pig, row, count, st, pen=pen)
+        if do == "ship" and act and pig["sex"] == "♀" and pig.get("paired") and not pig.get("born"):      # 2026-12-29:小豬在出貨途中、開小屋時就先收走了,以前沒記到
+            pig["born"] = True
+            st["born"] += 1
+            out.append(f"自動配種:{tag} 生了小豬,已排隊等進小屋")
+            st["log"].append(f"{stamp()} {tag} 生了小豬(別的步驟先收走的)")
         if do == "ship" and act and late():
             out.append(f"自動配種:{tag} {why},這輪時間不夠,下輪再出貨")
             continue

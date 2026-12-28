@@ -8,7 +8,7 @@ hourly.py 在 BLUE 進貨前呼叫 choose(acc, pen_n, cap, free_pt, done_this_ru
   - 稀有券(SPECIAL):手上有券、今天自動用 < SPECIAL_DAILY、草原/山林稀有券池還有新圖鑑 → 用分數高的那個。
     沒券時每週最多用 pt 買 SPECIAL_WEEKLY_BUY 張(一張 10000pt;使用者 2026-12-25 同意,取代 12-15 的「不買」)。
   - 普通券(NORMAL):每天不限次數。草原/山林普通券池還有新圖鑑 → 用分數高的那個
-    (分數 = 該池最好顏色的加權新圖鑑比例(權重 1/√可用管道數,hunt_plan.weight)× 命中率,見 hunt_plan.pools)。
+    (分數 = 一張券照最好的做法平均抓到多少,見 hunt_plan.pools)。
     沒有新圖鑑但週任務狩獵還沒達標 → 草原普通券。
     沒有 NORMAL 券時,自由點數(hourly 算的 pt − 挑食飼料 − reserve_pt)≥ NORMAL_PRICE 才跑,並讓 hunt_auto 用 pt 買 1 張。
 次數記在 hunt_state_<帳號>.json 的 auto_runs(開跑就算;手動跑 hunt_auto 不算)。
@@ -176,7 +176,7 @@ def event_option(acc="blue", done=()):
     plan = event_pigs.plan(acc)
     best = plan["colors"][0]
     return dict(kind="hunt", field=event_pigs.FIELD, ticket=event_pigs.TICKET, btn=event_pigs.BTN, buy=False, plan=plan,
-                p=best["p_new"], new=best["new"], hunt_new=0, life=None,
+                p=0, new=best["new"], hunt_new=0, life=None,
                 why=f"活動狩獵(免費券,賺點數;每天最多 {EVENT_DAILY} 張):EVENT 券 {n} 張,最好顏色 {best['color']}"
                     f" 平均淨利約 {best['avg_price']}pt;規則裡的「新圖鑑」= 值得留的活動豬")
 
@@ -235,7 +235,7 @@ def kept_since(acc, t0, tries=4, wait=10):
 def options(acc, free_pt=None, done=(), owned=None):
     """2026-12-16:能用的狩獵選項(給 stock_plan 跟 A/B/C 進貨一起排)。
     回傳 ([dict(kind="hunt", field, ticket, btn, buy, p, plan, why)], 不能狩獵的原因清單)。
-    p = 用一張券拿到未收集圖鑑的估計機率(hunt_plan.pools 的 score)。"""
+    p = 一張券平均抓到多少(hunt_plan.pools 的 score)。"""
     if acc != "blue":
         return [], ["只有 BLUE 自動狩獵"]
     if len(done) >= PER_RUN:
@@ -269,17 +269,20 @@ def options(acc, free_pt=None, done=(), owned=None):
                 why.append(f"{tag}:沒有 NORMAL 券,自由點數 {free_pt} 不夠買")
                 continue
         mush = picks.get((p["field"], p["ticket"]))
-        out.append(dict(kind="hunt", field=p["field"], ticket=p["ticket"], btn=p["btn"], buy=buy, p=p["score"],
-                        mushroom=mush,
-                        p_uniq=p["p_uniq"], uniq=p["uniq_score"], uniq_names=p["uniq_names"],
+        apple = hunt_plan.apple_pick(p["plan"], hs.get("items")) if not mush and hs.get("apple_fail", 0) < 2 else None
+        if apple:
+            p["plan"] = dict(p["plan"], sex=hunt_plan.APPLES[apple[0]])
+            hunt_plan.rank(p["plan"])
+        out.append(dict(kind="hunt", field=p["field"], ticket=p["ticket"], btn=p["btn"], buy=buy, p=apple[1] if apple else p["score"],
+                        mushroom=mush, apple=apple and apple[0], uniq=p["p_uniq"], uniq_names=p["uniq_names"],
                         plan=p["plan"], new=p["new"], hunt_new=p["hunt_new"], life=p["life"],
                         why=f"{tag}:新圖鑑 {p['new']} 種(只能狩獵 {p['hunt_new']}、地區唯一 {len(p['uniq_names'])}),"
-                            f"第一順位顏色 地區唯一 {p['p_uniq']:.0%}、新圖鑑 {p['p_raw']:.0%}"
-                            f"、加權 {p['best']:.3f}(權重 1/√可用管道數)× 命中 "
-                            f"{hunt_plan.HIT[p['field']]};{p['btn']} {n if n is not None else '?'} 張"
+                            f"一張券抓到新圖鑑 {p['p_new']:.0%}、地區唯一 {p['p_uniq']:.0%},價值 {p['score']:.3f}"
+                            f";{p['btn']} {n if n is not None else '?'} 張"
                             + (",沒券時用 pt 買" if buy and p["btn"] == "NORMAL" else
                                f",用 {SPECIAL_PRICE}pt 買 1 張(這週第 {special_bought(acc) + 1}/{SPECIAL_WEEKLY_BUY} 張)" if buy else "")
-                            + (f";用{mush['color']}蘑菇瞄 {'、'.join(mush['names'])}({mush['plain']:.0%} → {mush['mush']:.0%})" if mush else "")))
+                            + (f";用{mush['color']}蘑菇瞄 {'、'.join(mush['names'])}({mush['plain']:.0%} → {mush['mush']:.0%})" if mush else "")
+                            + (f";用{apple[0]}(只出{hunt_plan.APPLES[apple[0]]})價值 → {apple[1]:.3f}" if apple else "")))
     return out, why
 
 

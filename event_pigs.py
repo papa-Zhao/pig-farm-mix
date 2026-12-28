@@ -17,7 +17,7 @@ CODE = {"雜糧": "1", "素食MIX": "2", "紅薯": "3", "玉米": "4", "草本�
 PRICE = {"雜糧": 0, "素食MIX": 100, "紅薯": 100, "玉米": 300, "草本飼料": 400, "橡子": 400, "高級MIX": 800, "松露": 1000}
 FIELD, TICKET, BTN = "活動狩獵", "一般", "EVENT"
 SLOT_PT = 200              # 一個欄位一小時大約值多少 pt(同 stock_plan.PT_PER_HOUR)
-KEEP_NET = 2500            # 淨利(售價 − 佔欄位 − 飼料)達這個數就留,不然放生重抓(最後一次一律留)
+KEEP_NET = 2500            # 淨利(售價 − 佔欄位 − 飼料)達這個數,清單上才標「值得留」;真正留不留看剩下的繩子還能抓到多少(hunt_plan.judge)
 GAP_H = {508: 2, 1003: 1, 1124: 1, 1204: 1}      # 幾小時餵一次;632、1008、1025 這類更短的在 mumu_pig_state.SHORT
 _cache = {}
 
@@ -99,8 +99,8 @@ def pool(month=None):
     return out
 
 
-def plan(account, month=None, keep_min=0.5):
-    """跟 hunt_plan.build 同格式的計畫(hunt_auto 直接用)。value 2 = 值得留、0 = 放生重抓。"""
+def plan(account, month=None):
+    """跟 hunt_plan.build 同格式的計畫(hunt_auto 直接用)。瞄哪個顏色、留不留看淨利(hunt_plan.Odds);value 2 = 淨利高的(只給人看)。"""
     picky = {0: "不挑食", 1: "挑食"}
     cand = lambda r, p: dict(
         pNo=r["pNo"], name=r["name"], color=r["color"], rare=r["rare"], picky=picky.get(len(r["foods_zh"]), "有點挑食"),
@@ -116,15 +116,14 @@ def plan(account, month=None, keep_min=0.5):
         colors.setdefault(c["color"], []).append(c)
     order = []
     for col, cs in colors.items():
-        w = sum(c["prob"] for c in cs)
         good = [c for c in cs if c["value"] == 2]
-        avg = sum(c["net"] * c["prob"] for c in cs) / w
-        order.append(dict(color=col, n=len(cs), new=len(good), p_new=round(sum(c["prob"] for c in good) / w, 3), hunt_new=0,
-                          p_hunt=0, score=round(avg / 1000, 3), p_any=1.0, avg_price=round(avg),
-                          new_names=[f"#{c['pNo']}{c['name']}" for c in good]))
-    order.sort(key=lambda o: -o["score"])
-    return dict(account=account, field=FIELD, ticket=TICKET, ticket_btn=BTN, event=True, codex_read_at=None, owned_now=[],
-                keep_min=keep_min, last_keep=True, color_order=[o["color"] for o in order], colors=order, candidates=cands, others=others)
+        order.append(dict(color=col, n=len(cs), new=len(good), hunt_new=0, new_names=[f"#{c['pNo']}{c['name']}" for c in good],
+                          avg_price=round(sum(c["net"] * c["prob"] for c in cs) / sum(c["prob"] for c in cs))))
+    p = dict(account=account, field=FIELD, ticket=TICKET, ticket_btn=BTN, event=True, codex_read_at=None, owned_now=[],
+             last_keep=True, colors=order, candidates=cands, others=others)
+    import hunt_plan
+    hunt_plan.rank(p)
+    return p
 
 
 if __name__ == "__main__":
