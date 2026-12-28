@@ -544,6 +544,52 @@ def t_buy():
     return "買 3 頭 → 頭數 7、點數、餵食都對"
 
 
+def t_first():
+    """新豬當輪就吃第一餐(2026-12-29):狩獵抓的、配種生的補餵一次;用點數買的 buy.py 會餵,不重複;使用者來了就不再碰畫面。"""
+    import hourly as H
+    import hunt_daily
+    import stock_plan
+    calls, here = [], [False]
+    keep = {(o, k): getattr(o, k) for o, k in (
+        (H, "run_py"), (H, "record"), (H, "run_hunt"), (H, "test_pick"), (H, "hunt_plan_lines"), (H, "stock_order_lines"), (H.strategy, "get"),
+        (stock_plan, "rank"), (hunt_daily, "event_option"), (hunt_daily, "backfill"), (hunt_daily, "kept_since"))}
+
+    def run_py(c, args, timeout=900):
+        calls.append(args[0])
+        n = int(args[args.index("--n") + 1]) if "--n" in args else 0
+        if args[0] == "routine.py":
+            assert "--no-ship" in args, args
+            return 0, "餵 新豬 no9 玉米(-300pt)\n" + ("使用者在用遊戲(…),這輪收手\n" if here[0] else "現況:\n點數 8700\n")
+        return 0, "".join(f"進貨 A級 第 {i + 1} 頭 OK(小屋 7 頭)\n" for i in range(n)) + "餵 豬8 no8 雜糧\n現況:\n點數 8000\n" if args[0] == "buy.py" else ""
+
+    def go(money, pen_n, fresh, wood="2099-01-01 00:00"):
+        calls.clear()
+        did, need, fed = [], [], []
+        st = {"equipment": {"小屋上限": 7, "木屑地板到期": wood, "放牧場": True, "廣場上限": 6}}
+        with contextlib.redirect_stdout(io.StringIO()):
+            got = H.auto_steps(money, H.cfg(money), "現況:\n點數 9000\n", st, pen_n, did, need, auto=True, fed=fed, fresh=fresh)
+        assert not need, need
+        return got, fed, [x for x in calls if x != "equip.py"], st.get("user_here", False), calls.count("equip.py")
+    try:
+        H.run_py, H.record, H.strategy.get = run_py, lambda *a, **k: None, lambda a: dict(buy_grade="A", reserve_pt=0)
+        H.test_pick = lambda *a: None
+        H.hunt_plan_lines = H.stock_order_lines = lambda x: []
+        hunt_daily.event_option, hunt_daily.backfill, hunt_daily.kept_since = lambda *a: None, lambda a: [], lambda *a: set()
+        stock_plan.rank = lambda acc, pt, hunted, own: ([dict(kind="hunt", btn="SPECIAL", rc="0")], None)
+        H.run_hunt = lambda c, opt, did, need: (True, 0, True)
+        new = ["新豬 no9 玉米(-300pt)"]
+        assert go(True, 7, 1) == ((8700, 7), new, ["routine.py"], False, 1), go(True, 7, 1)                    # 配種生的自己進小屋
+        assert go(True, 7, 0) == ((9000, 7), [], [], False, 1), go(True, 7, 0)                                # 沒有新豬 → 不多跑
+        assert go(True, 6, 1) == ((8000, 7), ["豬8 no8 雜糧"], ["buy.py"], False, 1), go(True, 6, 1)             # 有買 → buy.py 一起餵了
+        assert go(False, 5, 0) == ((8700, 7), new, ["routine.py"], False, 1), go(False, 5, 0)                  # 狩獵 2 頭 → 最後餵一次
+        here[0] = True
+        assert go(True, 7, 1, wood=None) == ((9000, 7), new, ["routine.py"], True, 1), go(True, 7, 1, wood=None)     # 使用者來了 → 地板到期也先不買
+    finally:
+        for (o, k), v in keep.items():
+            setattr(o, k, v)
+    return "狩獵抓的、配種生的都當輪餵;買的不重複餵"
+
+
 def t_pics():
     """圖鑑網站的豬圖:和網站不同的才列;確認後不再列,中途又重裁的下次再列;v3 的兩份名單跟著改。"""
     import contextlib, io, shutil, tempfile
@@ -652,7 +698,7 @@ def t_times():
     return f"{P.ROUND} 分一輪、一天 {1440 // P.ROUND} 輪;24 次拍賣檢查有 {sum(free)} 次兩台都閒著"
 
 
-TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, pics=t_pics, hunger=t_hunger, breeds=t_breeds, times=t_times)
+TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, breeds=t_breeds, times=t_times)
 
 
 def main():

@@ -28,6 +28,7 @@ LATE_MIN = 25                              # 自動巡場跑超過幾分鐘就�
 STAY_MIN = 10                              # 自動巡場留在小屋等快餓的豬,等到這輪開始後第幾分鐘(routine.py --stay);加長時 auction_weight.py 的 SLACK 也要加。
                                            # 48 分一輪時牠們大多一進小屋就餓了,只有剛進貨、上一輪被耽誤的要等;模擬:等到 10 分 99% 準時,14 分只多 1%、每天多佔遊戲 50 分鐘
 RERUN_MIN = 12                             # 自己恢復後,這輪開始不到幾分鐘才重跑一次
+USER_RE = re.compile(r"^使用者在用遊戲", re.M)                # routine.py 等豬時發現使用者在用 → 後面不碰畫面
 HEAL_RE = r"回不到(?:豬豬)?小屋|不在乾淨的豬豬小屋|畫面不乾淨|^routine 失敗\(代碼 (?:2|逾時)\)"      # 叫醒 AI 的原因是「畫面被擋住」或小屋那一步太久被中斷(下一輪再做就好)
 HEAL_AI = 3                                # 連續幾輪都要自己恢復 → 還是叫醒 AI 查原因
 
@@ -411,9 +412,10 @@ def run_hunt(c, pick, did, need):
     return "留 " in res[-1][1], spent, True
 
 
-def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False, fed=None):
+def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False, fed=None, fresh=0):
     """2026-12-09 晚上起不用 AI 的固定決定:進貨、木屑地板、小屋擴張(任務 2026-12-14 起改由 weekly_missions.py)。
-    做了的事加進 did、需要AI 加進 need、進貨後順便餵的加進 fed(2026-12-28 以前沒記進歷史),回傳 (新點數, 進貨後的頭數)。規則同 blue_full.md / money_full.md。"""
+    做了的事加進 did、需要AI 加進 need、進貨後順便餵的加進 fed(2026-12-28 以前沒記進歷史),回傳 (新點數, 進貨後的頭數)。
+    fresh = 還沒吃第一餐的新豬數(配種生的自己進了小屋);狩獵抓到的在這裡加上去。規則同 blue_full.md / money_full.md。"""
     pt = last_pt(out)
     if pt is None:
         need.append("點數讀不出,這次沒自動進貨/買設備")
@@ -449,7 +451,7 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
 
     def buy(grade, n):
         """buy.py 買 n 頭 grade 級。回傳買到幾頭(同時更新 pt / pen_n / out / did / need)。"""
-        nonlocal pt, pen_n, out
+        nonlocal pt, pen_n, out, fresh
         price = strategy.GRADE_PRICE[grade]
         code, o = run_py(c, ["buy.py"] + (["money"] if money else []) + ["--grade", grade, "--n", str(n)])
         need.extend(re.findall(r"^需要AI:(.*)$", o, re.M))
@@ -460,6 +462,7 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
         if k:
             did.append(f"進貨 {grade}級 ×{k}(-{price * k}pt)")
             pen_n += k
+            fresh = 0                       # buy.py 買完會餵所有餓的豬
             before, after = pen_pigs(out), pen_pigs(o)
             names = [after[no] for no in sorted(set(after) - set(before))][-k:]
             record(account, "buy", names + [None] * (k - len(names)), have, grade=grade)
@@ -469,6 +472,8 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
         pt = last_pt(o) if last_pt(o) is not None else pt - price * k
         if "現況:" in o:
             out = o                         # 含新豬的現況(挑食飼料錢要算進去)
+        if USER_RE.search(o):
+            st["user_here"] = True          # 等快餓的豬時使用者來了 → 後面不再碰畫面
         return k
 
     slots = lambda: max(0, cap - pen_n) if cap and pen_n is not None else 0
@@ -489,7 +494,7 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
         # 2026-12-22:在養的品種看這一輪的現況(買到新豬會更新),不用狀態檔裡早就離開的豬
         # 2026-12-26:現況不含這一輪狩獵剛留下的豬 → 另外加(hunt_kept),同一輪第二次狩獵才不會再瞄同一種
         owned = lambda: {int(x) for x in re.findall(r"^  no\d+ \S+ .+?★\d p(\d+) ", out, re.M)} | hunt_kept
-        while slots() > 0:
+        while slots() > 0 and not st.get("user_here"):
             # 2026-12-22 使用者:用活動狩獵券(每天最多 2 張,一輪最多 1 張)。沒留下豬 → 下一圈照平常的排序補那一格
             ev = None
             try:
@@ -505,7 +510,7 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
                     did.append("活動狩獵連續失敗 2 次,先停用(hunt_state_blue.json event_fail)")
                 can_hunt = can_hunt or ev.get("rc") in ("2", "4")      # 活動場出問題不影響平常的狩獵
                 if kept:
-                    pen_n += 1
+                    pen_n, fresh = pen_n + 1, fresh + 1
                 if need:
                     break                       # 回不到小屋
                 continue
@@ -537,7 +542,7 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
                 pt -= spent                     # 用 pt 買了普通券
                 did.append(f"買 {top_opt['btn']} 狩獵券(-{spent}pt)")
             if kept:
-                pen_n += 1
+                pen_n, fresh = pen_n + 1, fresh + 1
                 try:
                     hunt_kept |= hunt_daily.kept_since("blue", t0) if slots() > 0 else set()
                 except Exception as e:          # noqa: BLE001
@@ -563,8 +568,21 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
             n = min(slots(), max(0, free() // price)) if price <= top else 0
             if n <= 0:
                 continue
-            if buy(grade, n) < n:
+            if buy(grade, n) < n or st.get("user_here"):
                 break                           # 買到一半失敗 → 不再換等級按
+
+    # 2026-12-29:狩獵抓到的、配種生的新豬當輪就吃第一餐(用點數買的 buy.py 已經餵了);以前要等 48 分鐘後的下一輪
+    if fresh and not st.get("user_here") and not any("回不到" in x for x in need):
+        code, o = run_py(c, ["routine.py", "--no-ship", "--stay", "0.1"])      # 0.1:只等 3 分鐘內會餓的,6 分鐘後不再開始餵
+        need.extend(re.findall(r"^需要AI:(.*)$", o, re.M))
+        if fed is not None:
+            fed.extend(re.findall(r"^餵 (.+)$", o, re.M))
+        pt = last_pt(o) if last_pt(o) is not None else pt
+        out = o if "現況:" in o else out
+        if USER_RE.search(o):
+            st["user_here"] = True
+    if st.get("user_here"):
+        return pt, pen_n
 
     # 設備:一次最多一樣
     wood = eq.get("木屑地板到期")
@@ -687,7 +705,7 @@ def start(money, auto=False):
                + ("出貨 " + "、".join(sold) + ";" if sold else "") + gain + ("餵 " + "、".join(fed) + ";" if fed else "") + f"routine 失敗(代碼 {code})")
         return dict(mode="STOP", time=now, shipped=shipped, fed=fed, need_ai=[f"routine 失敗(代碼 {code})"], log=log)
     slow = "掃記憶體退回慢的讀法" in out
-    user = bool(re.search(r"^使用者在用遊戲", out, re.M))       # 2026-12-28:等豬時使用者切到別頁 → 後面要碰畫面的都留到下一輪
+    user = bool(USER_RE.search(out))       # 2026-12-28:等豬時使用者切到別頁 → 後面要碰畫面的都留到下一輪
     import cleaner_status
     cs, cwarn = cleaner_status.status(money, restart=True, clear_stuck=True)   # routine 成功 = 畫面是乾淨小屋
     print(cs)
@@ -695,6 +713,7 @@ def start(money, auto=False):
     st = load(c["state"], {})
     status = re.findall(r"^  no(\d+) \S+ (\S+?)★(\d) p(\d+) ", out, re.M)
     pen_n = int(m.group(1)) if (m := re.search(r"小屋 (\d+) 頭", out)) else None
+    joined = 0                             # 出貨後自己進小屋的小豬(配種生的)
     if pen_n is not None:
         moved = len(re.findall(r"^留種:.+? 放進豬豬廣場", out, re.M))   # 放進廣場的豬也離開小屋了
         left = len(shipped) + moved
@@ -710,6 +729,7 @@ def start(money, auto=False):
                 if m2 := re.search(r"^飼養頭數 (\d+)/\d+", o2, re.M):
                     if int(m2.group(1)) != pen_n:
                         print(f"出貨後實際小屋 {m2.group(1)} 頭(畫面上的飼養頭數;原本算成 {pen_n})")
+                    joined = max(0, int(m2.group(1)) - pen_n)
                     pen_n = int(m2.group(1))
                 elif m2 := re.search(r"^小屋 (\d+) 頭", o2, re.M):
                     rm = re.search(r"^放牧場 (\d+) 頭", o2, re.M) or re.search(r"^放牧場 (\d+) 頭", out, re.M)
@@ -754,10 +774,11 @@ def start(money, auto=False):
         if user:
             st["pt_unsure"] = True          # 點數沒讀,下一輪不對帳
         else:
-            pt, pen_n = auto_steps(money, c, out, st, pen_n, did, more_ai, had | set(sold), auto=auto, fed=fed)     # 以前歷史寫的是進貨前的頭數
+            pt, pen_n = auto_steps(money, c, out, st, pen_n, did, more_ai, had | set(sold), auto=auto, fed=fed, fresh=joined)     # 以前歷史寫的是進貨前的頭數
     except Exception as e:                  # noqa: BLE001  出貨和已買的東西照樣要記下來
         more_ai.append(f"自動進貨/設備中途出錯:{e}")
         st["pt_unsure"] = True
+    user = st.pop("user_here", False) or user
     try:                                    # 2026-12-22:小屋的活動看板,每天看一次、領獎期間自動領(event_board.py)
         import event_board
         if not user and not any("回不到" in x for x in more_ai) and event_board.due(event_board.load().get(account, {})):
