@@ -408,11 +408,11 @@ def run_hunt(c, pick, did, need):
 
 def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False, fed=None):
     """2026-12-09 晚上起不用 AI 的固定決定:進貨、木屑地板、小屋擴張(任務 2026-12-14 起改由 weekly_missions.py)。
-    做了的事加進 did、需要AI 加進 need、進貨後順便餵的加進 fed(2026-12-28 以前沒記進歷史),回傳新點數。規則同 blue_full.md / money_full.md。"""
+    做了的事加進 did、需要AI 加進 need、進貨後順便餵的加進 fed(2026-12-28 以前沒記進歷史),回傳 (新點數, 進貨後的頭數)。規則同 blue_full.md / money_full.md。"""
     pt = last_pt(out)
     if pt is None:
         need.append("點數讀不出,這次沒自動進貨/買設備")
-        return None
+        return None, pen_n
     eq = st.get("equipment") or {}
     cap = int(eq.get("小屋上限") or 0)
     account = "money" if money else "blue"
@@ -584,7 +584,7 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
             need.append("木屑地板遊戲裡仍有效,但狀態檔的到期日已過 → 看設備頁剩幾天,改 equipment.木屑地板到期")
 
     # 任務:2026-12-14 起不在巡場處理 → weekly_missions.py(每週一 08:00 更新、每天 21:00 領獎,工作排程器)
-    return pt
+    return pt, pen_n
 
 
 def buy_sow_floor(c, money, st, pt, did, more_ai):
@@ -743,7 +743,7 @@ def start(money, auto=False):
     # 2026-12-09 晚上:進貨 / 木屑地板 / 小屋擴張 都由腳本決定(auto_steps),不再是 AI 的到期步驟
     did, more_ai, pt = [g["done"]] if g["done"] else [], [], None
     try:
-        pt = auto_steps(money, c, out, st, pen_n, did, more_ai, had | set(sold), auto=auto, fed=fed)
+        pt, pen_n = auto_steps(money, c, out, st, pen_n, did, more_ai, had | set(sold), auto=auto, fed=fed)     # 以前歷史寫的是進貨前的頭數
     except Exception as e:                  # noqa: BLE001  出貨和已買的東西照樣要記下來
         more_ai.append(f"自動進貨/設備中途出錯:{e}")
         st["pt_unsure"] = True

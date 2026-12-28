@@ -1,7 +1,7 @@
 r"""不碰遊戲的自我檢查(約 20 秒):改完程式先跑,deploy.py go 也會跑。全部通過 → 回傳 0。
 
   python selftest.py          全部
-  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt auction feed)
+  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt auction feed buy)
 連不到模擬器的假位址 + 暫存資料夾,所以在正式資料夾跑也不會動到紀錄和 lock。
 """
 import contextlib, io, json, os, re, sys, tempfile, threading, time, types
@@ -346,7 +346,36 @@ def t_feed():
     return "今晚那輪:以前餵 0 頭,現在 6 頭"
 
 
-TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, feed=t_feed)
+def t_buy():
+    """進貨(賺錢號的規則):點數、頭數、順便餵的都要算到;買不起、小屋滿就不買。"""
+    import hourly as H
+    pig = lambda no, eat: f"  no{no} ♂ 豬{no}★1 p{no} 疫苗✗ (1,2) 不挑食 餵1/1 {eat}分後可餵 預計12-29 01:00\n"
+    calls, keep = [], (H.run_py, H.record, H.strategy.get)
+
+    def run_py(c, args, timeout=900):
+        calls.append(args[0])
+        n = int(args[args.index("--n") + 1]) if "--n" in args else 0
+        return 0, "".join(f"進貨 A級 第 {i + 1} 頭 OK(小屋 7 頭)\n" for i in range(n)) + "餵 豬8 no8 雜糧\n現況:\n" + pig(1, 9) + "".join(
+            pig(8 + i, 40) for i in range(n)) + f"點數 {9000 - 1000 * n}\n" if args[0] == "buy.py" else ""
+
+    def go(pen_n, pt=9000):
+        calls.clear()
+        did, need, fed = [], [], ["豬1 no1 雜糧"]
+        st = {"equipment": {"小屋上限": 7, "木屑地板到期": "2099-01-01 00:00", "放牧場": True}}
+        got = H.auto_steps(True, H.cfg(True), "現況:\n" + pig(1, 9) + f"點數 {pt}\n", st, pen_n, did, need, fed=fed)
+        return got, did, need, len(fed), calls.count("buy.py")
+    try:
+        H.run_py, H.record = run_py, lambda *a, **k: None
+        H.strategy.get = lambda a: dict(buy_grade="A", reserve_pt=0)
+        assert go(4) == ((6000, 7), ["進貨 A級 ×3(-3000pt)"], [], 2, 1), go(4)            # 2026-12-28 以前歷史寫「小屋 4」、漏記餵食
+        assert go(7) == ((9000, 7), [], [], 1, 0), go(7)
+        assert go(6, 50) == ((50, 6), [], [], 1, 0), go(6, 50)
+    finally:
+        H.run_py, H.record, H.strategy.get = keep
+    return "買 3 頭 → 頭數 7、點數、餵食都對"
+
+
+TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, feed=t_feed, buy=t_buy)
 
 
 def main():
