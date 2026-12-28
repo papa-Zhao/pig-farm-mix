@@ -18,6 +18,7 @@ import argparse, datetime, json, os, re, subprocess, sys, time
 import codex_missing
 import gamelock
 import strategy
+import weekly_goal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Python312", "python.exe")
@@ -373,8 +374,9 @@ def run_hunt(c, pick, did, need):
     失敗只記「狩獵失敗」不叫醒 AI;只有回不到豬豬小屋(PEN=LOST / 逾時後 --ensure-pen 失敗)才加需要AI。
     hunt_auto 自己寫「(狩獵)」那行 history(含狩獵規則摘要)。"""
     import hunt_daily as HD
-    HD.count_run("blue", pick["btn"])
-    args = ["hunt_auto.py", "blue", pick["field"], pick["ticket"], "--in-lock", "--max-min", str(HD.MAX_MIN)]
+    acc = "money" if c["dev"] else "blue"
+    HD.count_run(acc, pick["btn"])
+    args = ["hunt_auto.py", acc, pick["field"], pick["ticket"], "--in-lock", "--max-min", str(HD.MAX_MIN)]
     if pick.get("buy"):
         args += ["--buy-special" if pick["btn"] == "SPECIAL" else "--buy-normal"]
     if pick.get("mushroom"):
@@ -408,7 +410,7 @@ def run_hunt(c, pick, did, need):
         did.append(f"狩獵失敗:hunt_auto 代碼 {code}")
         return False, spent, False
     if res[-1][0] == "4" and pick["btn"] == "SPECIAL":
-        HD.uncount_run("blue", pick["btn"])  # 2026-12-22:沒真的用券 → 不佔當天 2 次;券數已記成 0,重排後會改選別的
+        HD.uncount_run(acc, pick["btn"])  # 2026-12-22:沒真的用券 → 不佔當天 2 次;券數已記成 0,重排後會改選別的
         return False, spent, True
     if res[-1][0] != "0":
         return False, spent, False         # 1 被占用 / 2 出錯 / 3 小屋滿 / 4 沒普通券 → 這次巡場不再狩獵
@@ -480,6 +482,39 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
         return k
 
     slots = lambda: max(0, cap - pen_n) if cap and pen_n is not None else 0
+
+    def buy_mission():
+        """BLUE 週任務「從養殖中心進貨 N 隻」(2026-12-29):平常空位都拿去狩獵,有這個任務時每天先用幾格進貨。回傳有沒有買到。"""
+        try:
+            if not weekly_goal.due("blue", "buy"):
+                return False
+            best = stock_plan.best_buy(stock_plan.rank("blue", free(), ["x"] * 99, owned())[0])
+        except Exception as e:                  # noqa: BLE001
+            print(f"週任務進貨判斷失敗,略過:{str(e)[:60]}")
+            return False
+        if best:
+            print(f"週任務進貨 → 這一格買 {best['grade']}級")
+        return bool(best) and buy(best["grade"], 1) == 1
+
+    def hunt_mission():
+        """賺錢號週任務「從小豬狩獵中獲取 N 隻」(2026-12-29):平常不狩獵,有這個任務時照天數每天幾次,一輪一次。"""
+        nonlocal pt, pen_n, fresh
+        try:
+            import hunt_daily
+            o = hunt_daily.mission_option("money", free(), {int(x) for x in re.findall(r"^  no\d+ \S+ .+?★\d p(\d+) ", out, re.M)}) \
+                if weekly_goal.due("money", "hunt") else None
+        except Exception as e:                  # noqa: BLE001
+            print(f"週任務狩獵判斷失敗,略過:{str(e)[:60]}")
+            return
+        if o:
+            print("\n".join(hunt_plan_lines(o)))
+            kept, spent, _ = run_hunt(c, o, did, need)
+            if spent:
+                pt -= spent
+                did.append(f"買 NORMAL 狩獵券(-{spent}pt)")
+            if kept:
+                pen_n, fresh = pen_n + 1, fresh + 1
+
     legacy = not (auto and not money)
     if not legacy:
         # 2026-12-16 使用者:狩獵和 A/B/C 進貨同一層,每一格依「每欄位每天拿到未收集圖鑑的機率」排(stock_plan.rank,12-22 改)。
@@ -498,6 +533,8 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
         # 2026-12-26:現況不含這一輪狩獵剛留下的豬 → 另外加(hunt_kept),同一輪第二次狩獵才不會再瞄同一種
         owned = lambda: {int(x) for x in re.findall(r"^  no\d+ \S+ .+?★\d p(\d+) ", out, re.M)} | hunt_kept
         while slots() > 0 and not st.get("user_here"):
+            if buy_mission():
+                continue
             # 2026-12-22 使用者:用活動狩獵券(每天最多 2 張,一輪最多 1 張)。沒留下豬 → 下一圈照平常的排序補那一格
             ev = None
             try:
@@ -567,8 +604,10 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
             if buy(fb["grade"], 1) < 1:
                 break
     if legacy:                                  # 賺錢號 / 非 --auto / 排序失敗:舊規則(strategy buy_grade 為上限,A→B→C)
+        if money and auto and slots() > 0:
+            hunt_mission()
         for grade, price in sorted(strategy.GRADE_PRICE.items(), key=lambda x: -x[1]):
-            n = min(slots(), max(0, free() // price)) if price <= top else 0
+            n = min(slots(), max(0, free() // price)) if price <= top and not any("回不到" in x for x in need) else 0
             if n <= 0:
                 continue
             if buy(grade, n) < n or st.get("user_here"):
@@ -623,7 +662,8 @@ def buy_sow_floor(c, money, st, pt, did, more_ai):
     if not money:
         pigs = pigs + load("breed_state.json", {}).get("pigs", [])
     until = (load(c["state"], {}).get("equipment") or {}).get("母豬用地板到期") or ""
-    if (not any(p.get("paired") and p.get("sex") == "♀" and not p.get("born") and not p.get("user") for p in pigs)   # 使用者自己配的不花 5000pt
+    if (not any(p.get("paired") and p.get("sex") == "♀" and not p.get("born") and not p.get("user") and not p.get("mission")
+                for p in pigs)                    # 使用者自己配的、只為週任務配的不花 5000pt
             or until > time.strftime("%Y-%m-%d %H:%M") or pt is None or pt < 5000 + SOW_KEEP
             or any("回不到" in x for x in more_ai)):
         return pt

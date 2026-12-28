@@ -38,7 +38,7 @@
   `hunt_state_blue.json` 的 NORMAL 不是 0、今天巡場自動狩獵 < `DAILY_MAX`(2,`hunt_daily.py` 常數;次數記在 hunt_state 的 `auto_runs`,開跑就算,手動跑不算)。
 - 跑 `hunt_auto.py blue 草原 普通 --in-lock --max-min 6`:用巡場自己的 busy.lock(不建、不刪),狩獵最多 6 分鐘(subprocess 再加 4 分鐘逾時保險)。
 - 留下 → 那格算補上;沒抓到/放生/失敗 → 照常進貨補滿。失敗:hunt_auto 寫「(狩獵)…狩獵失敗:原因」、巡場行寫「狩獵失敗/略過:原因」,**不寫需要AI、不叫醒**;只有回不到豬豬小屋(輸出 PEN=LOST 或逾時後 routine --ensure-pen 失敗)才加需要AI。
-- 只做 BLUE 草原普通券,不買券。賺錢號沒整合(使用者沒答應),要跑就手動 `hunt_auto.py money …`。
+- 只做 BLUE 草原普通券,不買券。賺錢號平常不自動狩獵;2026-12-29 起週任務「從小豬狩獵中獲取 N 隻」還差的時候才會,只用普通券(`hunt_daily.mission_option`)。其他要跑就手動 `hunt_auto.py money …`。
 - `python hunt_daily.py blue` 只印「現在會不會狩獵、原因」(不碰遊戲)。
 - `hunt_state_<帳號>.json`:最後讀到的券數、留下的豬(週任務還差幾隻用它加算)、`auto_runs`。
 - 預約檔機制(`--reserve`、`hunt_reserve_*.json`、hourly 的 `hunt_hold`)已整個拿掉;手動跑遇小屋滿可用 `--wait-slot 分鐘`。

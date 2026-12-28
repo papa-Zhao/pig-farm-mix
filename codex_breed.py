@@ -2,6 +2,7 @@ r"""廣場母豬自動配種:借公豬 → 接生 → 母豬出貨(2026-12-22 �
 使用者:「配出新圖鑑的母豬也幫我做腳本」「租金沒有上限, 賺錢號也幫我自動化」。
   BLUE  :廣場的 ♀ 能配出沒收集的豬(一步優先,或配出中間豬再往下)→ 借配方指定的公豬。
   賺錢號:配種滿 breed_keep.json money.breed_until 次以前,任何 ♀ 都配;先用廣場裡自己的公豬,沒有才借最便宜的。
+  2026-12-29(使用者:每週任務能解的都要解):週任務「配種出 N 隻」還差幾頭,兩帳號就多配幾次(weekly_goal.sows),借最便宜的公豬。
 雜種豬計畫的豬(breed_state.json)不碰;借不到公豬的配方(breed_routes.NO_BORROW、雜種)不能借,母豬留著。
   2026-12-23:中國雜種豬(兩頭都要自己養)→ 廣場有中國品種 ♀ 在等時,routine.py 會留另一種中國 ♂,這裡直接拿來配,不花租金。
 畫面(2026-12-22 23:55 BLUE 實測):點母豬 → 公豬租借(450,948) →「雄豬出租」清單只列配得出東西的品種,沒收集過的寫 ????
@@ -17,7 +18,7 @@ if MONEY:
     os.environ["MUMU_DEV"] = "127.0.0.1:16416"
 else:
     os.environ.pop("MUMU_DEV", None)
-import breed, pill, breed_routes as B
+import breed, pill, weekly_goal, breed_routes as B
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SFX = "_money" if MONEY else ""
@@ -136,10 +137,16 @@ def own_boar(b, free, got, pending=()):
     return None, None
 
 
-def money_left():
+def quota():
+    """賺錢號離平常要配的次數(breed_keep.json money.breed_until)還差幾次。"""
     until = int((jl("breed_keep.json", {}).get("money") or {}).get("breed_until", 0))
     done = (jl("account_snapshot.json", {}).get("賺錢號") or {}).get("breed")
     return 0 if done is None else until - done
+
+
+def money_left():
+    """賺錢號現在還要再配幾次:平常的次數、週任務還差的,多的那個。"""
+    return max(quota(), weekly_goal.sows("money"))
 
 
 def pick_row(rows, mate, got, names, b):
@@ -463,15 +470,17 @@ def tend(RT):
             done = pz.no_rent(n)
             say(f"{names.get(int(r['bType']), '公豬')} no{n} ♂ {'已取消接受租借' if done else '取消接受租借沒成功,下次再試'}")
     left = money_left() if MONEY else 99
+    extra = 0 if MONEY else weekly_goal.sows("blue")       # 週任務還要多配幾次:配不出新圖鑑的一般 ♀ 也配(排在後面)
     pending = carrying(st["pigs"], rows, got)
-    for no, r in sorted(free.items()):
+    for no, r in sorted(free.items(), key=lambda x: (not MONEY and x[1].get("sex") == "1" and not plan(int(x[1]["bType"]), got, pending), x[0])):
         if r.get("sex") != "1" or left <= 0 or time.time() - t0 > BUDGET:
             continue
         b = int(r["bType"])
         own, g = (None, None) if MONEY else own_boar(b, free, got, pending)
         want = None if MONEY else dict(mate=int(own[1]["bType"]), res=[g], p=PURE_P if g == PURE else 100, steps=1) if own else plan(b, got, pending)
-        if not MONEY and not want:
+        if not MONEY and not want and (extra <= 0 or not 1 <= b < 800 or b in B.ANY_MIX):
             continue
+        mission = not want and (not MONEY or quota() <= 0)
         a = ab.get(b, {})
         pig = dict(no=no, name=a.get("name", f"#{b}"), bType=b, sex="♀", rare=int(a.get("rare") or 5))
         tag, price = f"{pig['name']} no{no} ♀", 0
@@ -496,8 +505,11 @@ def tend(RT):
         if res != "ok":
             failed(f"pair{no}", f"{tag} {why}")
             continue
-        goal = "、".join(names.get(x, f"#{x}") for x in want["res"]) + f" {min(100, want['p']):.0f}%" if want else "配種次數"
+        goal = "、".join(names.get(x, f"#{x}") for x in want["res"]) + f" {min(100, want['p']):.0f}%" if want else "週任務" if mission else "配種次數"
         pig.update(paired=breed.stamp(), goal=goal, res=want["res"] if want else [], p=want["p"] if want else 0)
+        if mission:                                # 只為週任務配的:公母沒差,不花 500pt 餵生產藥,也不為牠買母豬用地板
+            pig.update(mission=True, pill_for=pig["paired"])
+            extra -= 1
         st["pigs"].append(pig)
         if boar:
             free.pop(boar[0])

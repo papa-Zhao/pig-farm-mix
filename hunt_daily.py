@@ -1,5 +1,5 @@
 r"""狩獵選項與限制(2026-12-16 起由 stock_plan.rank 跟 A/B/C 進貨一起排,見 stock_plan.py;下面 12/15 的「選哪一池」
-已改成只列出能用的選項 options(),由機率決定;週任務不再強制狩獵)。
+已改成只列出能用的選項 options(),由機率決定;賺錢號只有週任務要狩獵的豬時才狩獵,見 mission_option)。
     python hunt_daily.py blue [free_pt]   # 只印能用的狩獵選項與機率(不碰遊戲)
 
 2026-12-15 使用者:「目標全圖鑑,普通券每天不限次數,稀有券每天限 2 次」。
@@ -9,7 +9,6 @@ hourly.py 在 BLUE 進貨前呼叫 choose(acc, pen_n, cap, free_pt, done_this_ru
     沒券時每週最多用 pt 買 SPECIAL_WEEKLY_BUY 張(一張 10000pt;使用者 2026-12-25 同意,取代 12-15 的「不買」)。
   - 普通券(NORMAL):每天不限次數。草原/山林普通券池還有新圖鑑 → 用分數高的那個
     (分數 = 一張券照最好的做法平均抓到多少,見 hunt_plan.pools)。
-    沒有新圖鑑但週任務狩獵還沒達標 → 草原普通券。
     沒有 NORMAL 券時,自由點數(hourly 算的 pt − 挑食飼料 − reserve_pt)≥ NORMAL_PRICE 才跑,並讓 hunt_auto 用 pt 買 1 張。
 次數記在 hunt_state_<帳號>.json 的 auto_runs(開跑就算;手動跑 hunt_auto 不算)。
 """
@@ -101,19 +100,16 @@ def backfill(acc="blue", rows=None):
     return done
 
 
-def mission_left(acc="blue"):
-    """週任務狩獵還差幾隻(None = 讀不到 / 沒有這個任務)。"""
-    w = load(f"weekly_{acc}.json", {})
-    st = load(f"hunt_state_{acc}.json", {})
-    for m in w.get("missions", []):
-        if "狩獵" in m.get("task", "") and m.get("target"):
-            if m.get("status") in ("已領", "可領", "完成"):
-                return 0
-            since = [k for k in st.get("kept", []) if k.get("time", "") > w.get("updated", "")]
-            if w.get("deadline") and time.strftime("%Y-%m-%d %H:%M") > w["deadline"]:
-                return None                 # 這週已過期(等週一 weekly_missions 讀新的一週)
-            return max(0, int(m["target"]) - int(m.get("progress") or 0) - len(since))
-    return None
+def mission_option(acc, free_pt, owned=()):
+    """賺錢號平常不狩獵,只有週任務「從小豬狩獵中獲取 N 隻」還差的時候用(2026-12-29;什麼時候用看 weekly_goal.due)。
+    只用普通券(沒券用 500pt 買),稀有券、活動券留給使用者;草原、山林挑比較可能抓到沒收集過的。買不起 → None。"""
+    import hunt_plan
+    n, buy = (load(f"hunt_state_{acc}.json", {}).get("tickets") or {}).get("NORMAL"), free_pt >= NORMAL_PRICE
+    if n == 0 and not buy:
+        return None
+    p, plan = max(((hunt_plan.odds(x).typical()[2], x) for x in (hunt_plan.build(acc, f, "普通", owned) for f in ("草原", "山林"))), key=lambda x: x[0])
+    return dict(kind="hunt", field=plan["field"], ticket="普通", btn="NORMAL", buy=buy, p=0, plan=plan, life=None,
+                why=f"{plan['field']}普通券:週任務要狩獵的豬,一張券抓到新圖鑑 {p:.0%};NORMAL {n if n is not None else '?'} 張(沒券時用 pt 買)")
 
 
 def runs_today(acc="blue"):

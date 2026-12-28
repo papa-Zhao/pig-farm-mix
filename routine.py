@@ -27,6 +27,7 @@ import soft_retry
 import bubble_log
 import feed10
 import grow_weight
+import weekly_goal
 import old_pig
 import mumu_mem
 from mumu_mem import read, IS_BLUE
@@ -661,6 +662,10 @@ def ship(pen, pig):
                 global LAST_GAIN
                 LAST_GAIN = pt1 - pt0
         say(f"出貨 {name} no{pig.get('no', '?')} ({pig.get('sex', '?')}){gain}")
+        try:
+            weekly_goal.shipped(ACCOUNT, pig)     # 夠重的記下來(任務頁一天只讀兩次)
+        except Exception as e:                # noqa: BLE001
+            say(f"週任務紀錄沒寫成({str(e)[:60]})")
         retry_count(pig.get("no", "?"), reset=True)
         note_codex_pending(SICK if pig.get("sick") else pig["bType"])     # 2026-12-15 起兩帳號都記
         return True
@@ -722,12 +727,12 @@ def _save_plaza(ps):
 def money_keep(name, q):
     """2026-12-22(使用者同意):賺錢號長成的 ♀ 也放進廣場給使用者配種(升 4 級要配種 25 次)。
     設定在 breed_keep.json 的 money:max_plaza = 廣場最多幾頭(使用者自己放的也算),breed_until = 配種滿幾次就停。
+    2026-12-29:滿了之後,週任務「配種出 N 隻」還差的時候照樣放(codex_breed.money_left)。
     配種次數看 account_snapshot.json(日報每天讀一次);頭數現場讀廣場分頁,讀不到或已滿 → 照舊出貨。
     回傳留種說明,None = 出貨。"""
-    cfg = _jload("breed_keep.json", {}).get("money") or {}
-    until, cap = int(cfg.get("breed_until", 0)), int(cfg.get("max_plaza", 0))
-    done = (_jload("account_snapshot.json", {}).get("賺錢號") or {}).get("breed")
-    if done is None or done >= until or cap <= 0:
+    import codex_breed
+    cap, left = int((_jload("breed_keep.json", {}).get("money") or {}).get("max_plaza", 0)), codex_breed.money_left()
+    if left <= 0 or cap <= 0:
         return None
     import plaza
     r = plaza.peek_count()
@@ -737,7 +742,24 @@ def money_keep(name, q):
     if r[0] >= min(cap, r[1]):
         say(f"{name} no{q['no']} ♀ 廣場已有 {r[0]} 頭(賺錢號最多留 {cap} 頭)→ 出貨")
         return None
-    return f"等自動配種(目前 {done}/{until} 次)"
+    if r[0] - weekly_goal.pregnant(ACCOUNT) >= left:
+        say(f"{name} no{q['no']} ♀ 還要配 {left} 次,廣場已有 {r[0]} 頭,夠了 → 出貨")
+        return None
+    return f"等自動配種(還要配 {left} 次)"
+
+
+def mission_keep(name, q):
+    """BLUE:週任務「配種出 N 隻」還差 → 配不出新圖鑑的一般 ♀ 也放進廣場,codex_breed.py 借最便宜的公豬配(2026-12-29)。
+    廣場照 breed.FREE 留空格給要配新圖鑑的。回傳說明,None = 出貨。"""
+    try:
+        if q.get("sick") or not 1 <= int(q.get("bType") or 0) < 800 or weekly_goal.sows(ACCOUNT) <= 0:
+            return None
+        import breed, plaza
+        r = plaza.peek_count()
+        return "週任務還要配種,借公豬配" if to_pen() and r and r[0] + 1 <= r[1] - breed.FREE else None
+    except Exception as e:                      # noqa: BLE001  判斷失敗 → 照常出貨
+        say(f"{name} no{q['no']} ♀ 週任務配種判斷失敗({str(e)[:60]})→ 照常出貨")
+        return None
 
 
 def male_keep(name, q):
@@ -801,6 +823,9 @@ def ship_or_keep(pen, q):
     name = (q.get("breed") or {}).get("name")
     if aging(q):                                # 2026-12-23:養老豬中的那頭不賣、不進廣場
         return False
+    if (p := HEAVY.get(q["no"])) and (grow_weight.kg(q) or 0) >= p["need"]:
+        say(f"週任務:{name} no{q['no']} {grow_weight.kg(q)}kg,夠重了 → 直接出貨")
+        return ship(pen, q)
     routes, why, auto, on, mix = [], None, False, False, False
     if IS_BLUE and not DRY:
         try:
@@ -826,6 +851,8 @@ def ship_or_keep(pen, q):
         why = breed.want(q)
         auto = bool(why) and breed.room(sys.modules[__name__], q)
         why = why if auto else None
+    mission = not why and IS_BLUE and q.get("sex") == "♀" and not mix and not DRY and mission_keep(name, q)
+    why = why or mission or None
     sex = q.get("sex")
     if why:
         keep = _jload("breed_keep.json", {})
@@ -852,7 +879,7 @@ def ship_or_keep(pen, q):
                 say(f"留種:{name} no{q['no']} {sex} 放進豬豬廣場({ps['count']}/{plaza.LAST.get('cap', keep.get('plaza_cap', 4))}),{why}")
                 if auto:
                     breed.added(q)
-                elif IS_BLUE:
+                elif IS_BLUE and not mission:
                     import codex_breed              # 2026-12-23:腳本會借公豬配的,不用叫使用者配
                     if not codex_breed.auto_ok(q.get("bType"), sex):
                         notify_plaza(name, q["no"], routes, ps, sex)
@@ -933,12 +960,53 @@ def weight_cap(pno):
     return _WANT[pno]
 
 
+ACCOUNT = "blue" if IS_BLUE else "money"
+HEAVY = {}                                # 週任務「出貨 N 隻 160kg 以上」這輪挑中的 {no: weekly_goal.kg_plan 的結果}(2026-12-29)
+
+
+def pick_heavy(pigs, parents=()):
+    """週任務要很重的豬:從小屋的豬裡挑還要花最少的幾頭,多餵到夠重。沒有這種任務 → 不挑。"""
+    HEAVY.clear()
+    try:
+        HEAVY.update(weekly_goal.kg_picks(ACCOUNT, [q for q in pigs if "no" in q and q.get("breed")], eats, PRICE,
+                                          lambda q: q["no"] not in parents and heavy_ok(q)))
+    except Exception as e:                # noqa: BLE001  任務資料壞了不影響巡場
+        say(f"週任務 160kg 判斷失敗({str(e)[:60]})→ 照平常養")
+
+
+def heavy_ok(q):
+    """這頭可以拿來養重:體重沒有別的條件、不用放牧、不是要留著配種或養老豬的。"""
+    b = q["breed"]
+    if q.get("sick") or b.get("unknown") or b.get("eat_max") or (b.get("exer") and not q.get("exer_done")) or q.get("bType") in grow_weight.LIMIT \
+            or grow_weight.failing(q) or aging(q):
+        return False
+    if not IS_BLUE:
+        return True
+    import breed
+    return not breed.is_mix(q["bType"]) and not (keep_routes(q["bType"]) if q.get("sex") == "♀" else breed.B.male_goals(q["bType"], breed.B.collected()))
+
+
+def heavy_plan(q):
+    """挑中的豬現在的計畫(照最新體重重算);沒挑中、來不及了 → None。"""
+    p = HEAVY.get(q.get("no"))
+    return p and weekly_goal.kg_plan(q, p["need"], eats(q), PRICE, p["end"])
+
+
+def eats(q):
+    """這頭能吃的飼料。"""
+    return [f for f in q["breed"]["likes"] if f in FOOD_X] or list(FOOD_X)
+
+
 def weight_plan(pig):
-    """長成時體重有下限、還沒到的豬 → grow_weight.plan 的結果;其他 → None(2026-12-23 門檻改正,見 grow_weight.py)。"""
+    """長成時體重有下限、還沒到的豬 → grow_weight.plan 的結果;其他 → None(2026-12-23 門檻改正,見 grow_weight.py)。
+    週任務要養重的(HEAVY)→ 還沒夠重時的計畫,長成後留著的也算。"""
+    if pig.get("no") in HEAVY and pig.get("breed"):
+        p = heavy_plan(pig)
+        return p if p and p["kg"] < p["need"] else None
     if pig.get("bType") not in grow_weight.LIMIT or not pig.get("breed") or pig["shippable"] or grow_weight.failing(pig):
         return None
     b, now = pig["breed"], dt.datetime.now()
-    foods = [f for f in b["likes"] if f in FOOD_X] or list(FOOD_X)
+    foods = eats(pig)
     times = max(1, int((feed10.eta(b, now) - now).total_seconds() / 60 // feed10.cadence(b)) + 1)
     return grow_weight.plan(pig, foods, PRICE, times, weight_cap(pig["bType"]))
 
@@ -966,6 +1034,8 @@ def pick_food(pig):
         return weight_food(pig) or feed10.extra(pig, likes, PRICE)
     eaten = set(pig.get("foods") or [])
     todo = [f for f in likes if f not in eaten] or likes
+    if pig.get("no") in HEAVY and todo is likes and (f := weight_food(pig)):
+        return f                          # 每種都吃過了 → 剩下的次數照體重挑
     return min(todo, key=lambda f: PRICE[f])
 
 
@@ -1312,6 +1382,8 @@ def _main():
     def hold_why(q):
         if q["no"] in parents or q.get("sick") or q["breed"].get("unknown"):
             return None
+        if w := weight_plan(q) if q["no"] in HEAVY else None:
+            return f"週任務要 {w['need']:.0f}kg,現在 {w['kg']:.1f}kg,繼續餵{w['food']}(約再 {w['stay']:.0f} 小時)"
         if q["sex"] == "♀" and (keep_routes(q.get("bType")) if IS_BLUE else True):
             return None                    # 會放進廣場配種的母豬不看售價(賺錢號的 ♀ 一律照舊)
         if any(guarded(g) for g in known):
@@ -1337,6 +1409,7 @@ def _main():
                     ai(late)
         except Exception as e:            # noqa: BLE001
             say(f"養老豬狀態更新失敗:{str(e)[:80]}")
+    pick_heavy(known, parents)
     tried = {q["no"] for q in known if q["shippable"]}
     if not a.no_ship:
         for q in [q for q in known if q["shippable"]]:
@@ -1519,8 +1592,8 @@ def _main():
         if t := weight_plan(q):
             b = q["breed"]
             base = min((PRICE[f] for f in b["likes"] if f in PRICE), default=0) * max(0, b["need"] - b["fed_ok"])
-            say(f"體重目標 {b['name']} no{q['no']}:{t['kg']:.1f}/{t['need']}kg,"
-                + (f"餵{t['food']},還要約 {max(0, t['cost'] - base)}pt" if t["food"] else f"不追了({t['why']})"))
+            say(f"體重目標 {b['name']} no{q['no']}{'(週任務)' if q['no'] in HEAVY else ''}:{t['kg']:.1f}/{t['need']}kg,"
+                + (f"餵{t['food']},還要約 {max(0, t.get('pt', t['cost']) - base)}pt" if t["food"] else f"不追了({t['why']})"))
     if user:
         say("點數 讀不出(使用者在用)")
     elif not DRY:

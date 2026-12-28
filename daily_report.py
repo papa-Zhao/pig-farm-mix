@@ -16,6 +16,8 @@
 """
 import collections, datetime, json, os, re, sys
 
+import weekly_goal
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.stdout.reconfigure(encoding="utf-8")
 ACCOUNTS = [dict(name="BLUE", key="blue", wake="ai", hist="farm_history.md", state="farm_state.json",
@@ -353,9 +355,7 @@ def transferable(acc, rows, info, now):
 
 
 # ---------- 週任務 ----------
-# 誰能影響哪種任務(給 AI 判斷建議用):配種是使用者做;拍賣是使用者操作
-WHO_CAN = [("配種", "使用者配種,AI 不做"), ("拍賣", "使用者操作拍賣,AI 不做"), ("狩獵", "BLUE 巡場自動狩獵;賺錢號使用者手動"),
-           ("出貨", "巡場自動出貨"), ("進貨", "巡場自動進貨"), ("累積出貨點數", "巡場自動出貨")]
+# 每種任務誰在做:weekly_goal.how(2026-12-29 起能解的都由巡場自動解)
 SHORT = [("母豬", "出貨母豬"), ("狩獵", "狩獵"), ("進貨", "進貨"), ("配種", "配種"), ("拍賣", "拍賣"), ("競拍", "拍賣"),
          ("累積出貨點數", "出貨點數"), ("出貨", "出貨")]
 
@@ -385,7 +385,8 @@ def weekly_short(acc, now):
     for m in d.get("missions", []):
         if m["status"] == "已領":
             continue
-        name = next((s for k, s in SHORT if k in m["task"]), m["task"])
+        kg = weekly_goal.parse(m["task"])[1]
+        name = f"{kg}kg 以上的豬" if kg else next((s for k, s in SHORT if k in m["task"]), m["task"])
         p, t = m.get("progress"), m.get("target")
         left.append(f"{name}讀不出" if p is None or not t else f"{name}可領獎" if p >= t else f"{name}差 {t - p}")
     return (f"週任務(至 {d['_dl']:%m/%d}){'、'.join(left)}" if left else "週任務全部完成") + (f"[{d['updated'][5:]} 的資料]" if bad else "")
@@ -399,18 +400,13 @@ def weekly_lines(now):
             out.append(f"{acc['name']}:{bad} → 查 logs\\weekly_*.log")
             continue
         out.append(f"{acc['name']}(更新 {d.get('updated')},截止 {d['_dl']:%m/%d %H:%M},剩 {d['_left']} 天)" + (f" ⚠ {bad}" if bad else ""))
-        hunt_open = False
         for m in d.get("missions", []):
             p, t = m.get("progress"), m.get("target")
-            who = next((w for k, w in WHO_CAN if k in m["task"]), "")
+            who = weekly_goal.how(m["task"])
             need = f",還差 {t - p},每天需 {(t - p) / d['_left']:.1f}" if p is not None and t and p < t and m["status"] == "進行中" else ""
-            hunt_open |= "狩獵" in m["task"] and bool(need)
             out.append(f"  {m['task']} {p}/{t} → {m.get('reward')}×{m.get('qty')} [{m['status']}]{need}({who})")
             if u := re.search(r"unknown_\w+\.png", str(m.get("reward"))):
                 out.append(f"    獎勵圖還沒命名:用 Read 看 templates\\mission_reward\\{u.group(0)},認得就自己改檔名(道具名.png),不要叫使用者改")
-        tickets = [m for m in d.get("missions", []) if "狩獵券" in str(m.get("reward")) and "狩獵" not in m["task"] and m["status"] != "已領"]
-        if hunt_open and tickets:
-            out.append("  ※ 狩獵任務先不要買券:" + "、".join(f"「{m['task']}」({m.get('progress')}/{m.get('target')})會送 {m['reward']}×{m.get('qty')}" for m in tickets))
         ev = [f"{m['task']} {m['progress']}/{m['target']}[{m['status']}]" for m in d.get("others", [])]
         if ev:
             out.append("  活動任務:" + "、".join(ev) + f";截止 {d.get('other_deadline') or '沒讀到(不要拿週任務的截止日來寫)'}")
@@ -487,7 +483,8 @@ def plan_lines(now):
         out.append(f"賺錢號 配種 {done}/{until};廣場 {(m.get('plaza') or {}).get('count', '?')} 頭(巡場會自動放母豬、借公豬配,最多 {k.get('max_plaza')} 頭);"
                    f"24 小時內放進去的:{'、'.join(put) or '無'};24 小時內長成的母豬:{'、'.join(fem) or '無'}")
     else:
-        out.append(f"賺錢號 配種 {done}/{until} 已滿,不再留母豬,也不用催配種")
+        n = weekly_goal.goal("money", "breed", now)
+        out.append(f"賺錢號 配種 {done}/{until} 已滿," + (f"現在只為週任務配(還差 {n['left']} 頭,懷孕中 {weekly_goal.pregnant('money')} 頭;巡場自動配)" if n else "不再留母豬,也不用催配種"))
     return out
 
 
@@ -575,7 +572,7 @@ def main():
         sick = health.check(now)
     except Exception as e:                  # noqa: BLE001
         sick = ([], [f"health.py 出錯:{type(e).__name__} {str(e)[:100]}"], [])
-    art, extra = report(a.strftime(T), now.strftime(T), now, must=sick[0])
+    art, extra = report(a.strftime(T), now.strftime(T), now, must=sick[0] + weekly_goal.for_user(now))
     print(art)
     save_posted(dict(state, draft_until=now.strftime(T)))       # 先記,下面的參考資料出錯也不影響 --posted
     if cut:

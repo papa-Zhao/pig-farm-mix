@@ -91,7 +91,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `routine.py`:出貨、餵食、留種
 - `buy.py`:進貨;`equip.py`:買設備;`pasture.py`:放牧場;`plaza.py`:豬豬廣場
 - `feed10.py`:餵滿 10 次的判斷;`grow_weight.py`:長成時的體重條件;`old_pig.py`:養老豬;`ship_price.py`:出貨售價預估
-- `sweeper.py`:便便掃除機檢查;`game_guard.py`:遊戲重開、模擬器沒開就打開;`event_board.py`:活動看板;`weekly_missions.py`:週任務
+- `sweeper.py`:便便掃除機檢查;`game_guard.py`:遊戲重開、模擬器沒開就打開;`event_board.py`:活動看板;`weekly_missions.py`:讀週任務、領獎
 - `gamelock.py`:遊戲 lock 的共用寫法(誰在用、等待、只刪自己的)
 - `soft_retry.py`:小失敗先重試;`wake_ai.py`:叫醒 AI;`notify.py`:行事曆通知;`logfmt.py`:紀錄排版
 
@@ -100,6 +100,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 
 **決策**
 - `strategy.py`:策略設定與進出貨紀錄;`stock_plan.py`:BLUE 每一格要進貨還是狩獵
+- `weekly_goal.py`:每週任務能自動解的都解(2026-12-29):還差幾頭,巡場要多餵哪頭、多配幾次、先進貨還是先狩獵;`python weekly_goal.py` 印現況
 - `breed.py`、`breed_routes.py`、`codex_breed.py`:自動配種與留種路線
 - `event_pigs.py`:活動豬資料;`event_new.py`:攻略還沒收錄的新活動豬(查攻略、讀遊戲 Event 圖鑑、登上圖鑑網站),網站的豬圖換成遊戲裁圖
 
