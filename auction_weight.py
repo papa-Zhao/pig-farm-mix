@@ -40,6 +40,7 @@ ACCOUNTS = {"money": dict(dev="127.0.0.1:16416", lock="busy_money.lock", name="�
 MARGIN = 3                              # 分鐘:離下一輪巡場不到這麼久就先不看(看一次約 1 分鐘)
 SLACK = 20                              # 分鐘:見檔頭「為什麼 :45」
 FAIL_NOTE = 3                           # 連續幾次兩台都沒看成才通知(小失敗不吵)
+TOO_LATE = 4                            # 分鐘:剩不到這麼久的不報(手機約 3 分鐘後才響,來不及出價;12-28 20:47 報了 20:46:32 結標的)
 PAGE = 30                               # 伺服器一頁幾筆
 SCAN_LIMIT = 150                        # 秒:超過就停,不拖到巡場
 SEARCH_BOX = (60, 870, 840, 1090)       # 搜尋頁的 5 個條件勾選框(都沒勾才對得上樣板)
@@ -401,8 +402,9 @@ def main():
             merged[key(r)] = r
     rows = pick(merged.values(), a.low, a.high)
     missed = [ACCOUNTS[w]["name"] for w in todo if w not in got or not got[w]["complete"]]
-    told = {k: v for k, v in old.get("told", {}).items() if v > time.time()}       # 報過、還沒結束的
-    new = [x for x in rows if x["key"] not in told and x["own"] and not x["medal"]]
+    # 報過的留到結標後 1 小時:看的途中剛好結標,以前會從名單消失 → 又被當成新的再報一次
+    told = {k: v for k, v in old.get("told", {}).items() if v > time.time() - 3600}
+    new = [x for x in rows if x["key"] not in told and x["own"] and not x["medal"] and x["end_ts"] > time.time() + TOO_LATE * 60]
     hidden, medal = sum(not x["own"] for x in rows), sum(x["medal"] for x in rows)
     print(f"合併 {len(merged)} 筆,符合 {len(rows)} 隻" + (f",新的 {len(new)} 隻" if a.notify else "")
           + (f",{hidden} 隻是使用者沒登錄的" if hidden else "") + (f",{medal} 隻使用者已經有章" if medal else ""))
@@ -411,7 +413,7 @@ def main():
     if a.notify:
         if new:
             import notify
-            notify.send(*report(new, a, missed, hidden))
+            notify.send(*report(new, a, missed, hidden), until=max(x["end_ts"] for x in new))
             print("已送通知")
         told.update({x["key"]: x["end_ts"] for x in new})
         json.dump(dict(time=time.strftime("%Y-%m-%d %H:%M"), seen=len(merged), missed=missed, fails=0, rows=rows, told=told),

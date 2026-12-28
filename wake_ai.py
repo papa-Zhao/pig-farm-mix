@@ -30,6 +30,7 @@ OK_MARK = "NOTIFY=OK"
 NOTIFY = ("\n\n最後一定要通知使用者(MODE=BUSY 也要):用 Google 行事曆的 create_event 在主要行事曆建一個事件,"
           "startTime = 現在時間(用 Get-Date 查)+2 分鐘,endTime 再 +5 分鐘,"
           "overrideReminders=[{method:'popup',minutes:0}],notificationLevel='NONE',不加任何邀請對象。"
+          "參數順序:description 一定放最後一個,寫到內文最後一個字就結束(放中間時,後面的時間、提醒設定會被吃進內文,手機不會響)。"
           "summary =「🐷 帳號名|一句話講問題」(出問題未解決用 ⚠️ 開頭,都處理好用 ✅ 開頭);"
           "description 用繁體中文、白話、簡短,並用 HTML 排版(Google 日曆支援 <b> <br> <ul><li>,不要用 Markdown):"
           "依序三個區塊,標題用 <b>:<b>❗ 遇到什麼問題</b>、<b>🔍 為何會發生</b>(不確定就寫不確定)、"
@@ -56,7 +57,7 @@ def prompt(c, why):
             "收尾 `hourly.py --done` 不加 --ver。其他步驟照常。"
             # 2026-12-15:以下幾點是 log 裡每次叫醒都重複卡住/白做的地方
             f"\n補充(CLI 叫醒專用):{c['wake_report']} 不存在是正常的(每天日報貼完會清掉),直接新建,不用解釋。"
-            "到期步驟「9 圖鑑」不要做:CLI 沒有圖鑑網站工具,早上 08:17 的日報會一起處理。"
+            "到期步驟「9 圖鑑」不要做:CLI 沒有圖鑑網站工具,早上 08:15 的日報會一起處理。"
             "只處理這次的原因,不要開 loop、不要排程、不要在背景等待;hourly.py 前景跑完再往下。"
             "「點數少了」是使用者拍賣花的,不查不提。lock 不要手動刪,用 `hourly.py [money] --unlock`。")
 
