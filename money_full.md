@@ -10,7 +10,7 @@
 Keys: pt, shipped_total, 已出貨品種 (auction only lets you buy those), equipment, pigs (picky pigs only: no, name, food, fed_by_food), last_log, report_version. hourly.py keeps most of it up to date. Coordinates: `money_ui.json`. Notes: append to `money_history.md`.
 
 ## Steps (do only what is due)
-2. Pop-up blocks routine.py (exit 2): close it, delete busy_money.lock and run `hourly.py money` again.
+2. Pop-up blocks routine.py (exit 2): close it, run `hourly.py money --unlock` (never delete busy_money.lock by hand) and run `hourly.py money` again.
 5. 進貨 is automatic (hourly.py: N = empty slots the free pt covers → `buy.py money --grade G --n N`; G and the reserve come from strategy.json, see `strategy.py report`; A級 / 500 since 2026-12-12). Only handle its 需要AI lines.
 6. Feed by hand only for 需要AI feeding lines.
 7. Missions: `weekly_missions.py money` (Task Scheduler: Mon 08:10 refresh + daily 21:10 claim) → `weekly_money.json`; not part of hourly.py any more (2026-12-14). 道具 GET (225,340) mark: open, claim, close by hand.

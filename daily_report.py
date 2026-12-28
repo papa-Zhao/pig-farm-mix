@@ -88,7 +88,7 @@ def spending(rows, a, b):
 
 def summarize(rows, a, b):
     s = dict(runs=0, ships=collections.Counter(), income=0, income_n=0, buys=collections.Counter(), bought=[],
-             reward=0, need=collections.Counter(), other=[], hunts=[], failed=0)
+             reward=0, need=collections.Counter(), other=[], hunts=[], failed=0, healed=0)
     for t, body in rows:
         if not a <= t < b or body.startswith("(週任務)"):
             continue
@@ -97,7 +97,9 @@ def summarize(rows, a, b):
             continue
         s["runs"] += 1
         main, _, warn = body.partition("需要AI:")
-        if "routine 失敗" in main:
+        if "自己恢復" in main:
+            s["healed"] += 1                # 視窗擋住畫面,關掉後那輪有重跑(hourly.heal)
+        elif "routine 失敗" in main:
             s["failed"] += 1
         elif "小屋 " not in main:
             s["other"].append(f"{t[5:]} {body[:200]}")
@@ -489,8 +491,8 @@ def plan_lines(now):
     return out
 
 
-def report(a, b, now, live=True):
-    """(草稿 article, [給 AI 的資料])。live=False:只看某一天,不放現在的狀態。"""
+def report(a, b, now, live=True, must=()):
+    """(草稿 article, [給 AI 的資料])。live=False:只看某一天,不放現在的狀態。must:一定要使用者做的事(health.py)。"""
     parts, extra = [], []
     for acc in ACCOUNTS:
         rows = hist_rows(acc["hist"])
@@ -508,14 +510,16 @@ def report(a, b, now, live=True):
             lis.append('<li class="warn">這段期間沒有任何巡場紀錄</li>')
         pt = balance(rows, b)
         parts.append(f"<h3>{acc['name']}" + (f"<span>{pt:,} pt</span>" if pt is not None else "") + f"</h3><ul>{''.join(lis)}</ul>")
-        extra.append(f"--- {acc['name']}:{s['runs']} 筆巡場紀錄" + (f",其中 routine 失敗 {s['failed']} 次" if s["failed"] else ""))
+        extra.append(f"--- {acc['name']}:{s['runs']} 筆巡場紀錄" + (f",其中 routine 失敗 {s['failed']} 次" if s["failed"] else "")
+                     + (f",畫面卡住自己恢復 {s['healed']} 次(不用寫)" if s["healed"] else ""))
         extra += ex
         extra += [f"需要AI ×{n}:{w}" for w, n in s["need"].most_common()]
         extra += [f"手寫紀錄:{x}" for x in s["other"]]
         extra += [f"狩獵:{x[:140]}" for x in s["hunts"] if "失敗" in x]
         extra += [f"CLI 條目:{x}" for x in wake_entries(acc["wake"], a, b)]
     head = f"<h2>{dt(b):%m/%d} 日報<span>{dt(a):%m/%d %H:%M}～{dt(b):%m/%d %H:%M}</span></h2>" if live else f"<h2>{dt(a):%m/%d} 整天</h2>"
-    todo = "<h3>今天要你做的</h3><ul><li>(AI 填 1–3 條;沒有就寫「今天沒有要你操作的事」)</li></ul>" if live else ""
+    ask = "(AI 再填 0–2 條;沒有就刪掉這一條)" if must else "(AI 填 1–3 條;沒有就寫「今天沒有要你操作的事」)"
+    todo = f"<h3>今天要你做的</h3><ul>{''.join(f'<li>{x}</li>' for x in must)}<li>{ask}</li></ul>" if live else ""
     return f'<article class="r">{head}{todo}{"".join(parts)}</article>', extra
 
 
@@ -566,12 +570,18 @@ def main():
     if now - a < datetime.timedelta(hours=MIN_HOURS) and "--force" not in args:
         print(f"上次日報已經報到 {a:{T}},還不到 {MIN_HOURS} 小時,不用再貼。(一定要貼就加 --force)")
         return
-    art, extra = report(a.strftime(T), now.strftime(T), now)
+    try:
+        import health
+        sick = health.check(now)
+    except Exception as e:                  # noqa: BLE001
+        sick = ([], [f"health.py 出錯:{type(e).__name__} {str(e)[:100]}"], [])
+    art, extra = report(a.strftime(T), now.strftime(T), now, must=sick[0])
     print(art)
     save_posted(dict(state, draft_until=now.strftime(T)))       # 先記,下面的參考資料出錯也不影響 --posted
     if cut:
         print(f"超過 {MAX_DAYS} 天沒發布,更早的沒有列出")
     print("\n".join(extra))
+    print("\n".join(health.lines(sick)))
     for title, f in (("升級進度/配種", plan_lines), ("週任務", weekly_lines)):
         try:
             print("\n".join(f(now)))

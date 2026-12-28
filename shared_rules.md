@@ -65,6 +65,13 @@ Entry formats: something happened `<article class="r"><h2>MM/DD HH:MM 巡場<spa
 - 圖鑑 1-6 卷和活動豬資料都沒有的豬(不分編號大小):每個編號每帳號寫一次需要AI「新活動豬 #N」叫醒 AI 上攻略站查;還沒查到前只餵免費雜糧最多 4 次、長成照常出貨。查到存進 event_pigs_web.json,下一輪就照攻略。
 - 任何豬出貨時,圖鑑網站還沒有牠就登記(使用者 2026-12-23:都要加進圖鑑頁);由日報(步驟 2b)從遊戲的 Event 圖鑑讀資料、裁圖、登上圖鑑網站。攻略站沒收錄的每天日報再查。待辦看 `python event_new.py`。
 
+## 2026-12-28 自動恢復、lock、改程式(兩帳號)
+- 畫面被視窗擋住(回不到小屋、routine 代碼 2)時,巡場自己先處理:關掉「小豬誕生」「雄豬管理」、開回遊戲、回小屋,沒做完就重跑一次。history 寫「畫面卡住,自己恢復(…)」是正常,不用處理。關不掉、或連續 3 輪都這樣,才寫需要AI → 看 captures\fail_*.png(每次失敗都留一張),找出是什麼視窗,關掉後把它加進 clean.py `dismiss` 或 routine.py `close_left_open`。
+- lock 一律用 gamelock.py(take / drop / keep)。別的自動程式在用時巡場會等最多 5 分鐘,不再整輪跳過;只刪自己的 lock。
+- 一輪跑超過 25 分鐘,配種留到下一輪(排程 40 分鐘會強制結束)。
+- 每輪的時間和結果在 logs\patrol_runs.jsonl;`python health.py` 看整體健康(登入期限、少巡、排程、通知)。
+- 改程式:`python deploy.py new 副本` → 在副本改 → `python deploy.py go 副本`(先跑 selftest.py,再趁兩台都閒著一次換完)。不要直接改這個資料夾裡巡場會用到的程式。
+
 ## 帳號狀態(2026-12-14 起)
 要給進貨等級/保留點數/設備/配種/圖鑑建議前,先讀 account_state.md(兩帳號場主資訊、週任務、已收錄/未收錄品種;`python account_state.py` 重新產生,圖鑑用 `python codex_scan.py blue|money` 重掃。codex_scan.py 自己建/刪 lock,**不要先建 lock**(有新鮮 lock 它會直接略過);結束代碼 1 = 被占用、2 = 不在豬豬小屋、3 = 掃到的比上次少很多(沒覆蓋,看 codex_*_bad.json)。場主資訊用 `python rank_info.py [money]`,它會印 OCR_SET=… 給 account_state.py set 用(對照截圖確認、補上讀不到的欄位)。
 - 自動借公豬配種(2026-12-22 使用者要求,兩帳號):codex_breed.py 在每輪巡場收尾跑。BLUE:廣場的 ♀ 能配出沒收集的豬 → 借配方指定的公豬;賺錢號:配種滿 25 次前任何 ♀ 都配。租金沒有上限(使用者),但借完至少留 2000pt。接生、母豬出貨也自動。取代「配種由使用者自己做、不借種」。停用:`codex_breed.py [money] off`。公豬借不到的配方:中國雜種豬用自己養的公豬配(見下一段),傳承級不配。

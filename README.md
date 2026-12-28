@@ -13,6 +13,18 @@
 - 不要搬動或改名根目錄的程式:排程和程式之間都用這裡的檔名互相呼叫。
 - `strategy.json`、`breed_keep.json`、`game_guard.json` 是設定,程式也會自己更新。還原舊版前先看差異。
 
+## 改程式的流程
+
+巡場途中只換其中一個檔會新舊混用而出錯,所以在副本改,再一次換上線:
+
+```powershell
+python deploy.py new C:\Temp\pig      # 做一份副本,在那裡改和測
+python deploy.py go C:\Temp\pig       # 副本跑 selftest.py → 等兩台都沒在巡場 → 一次換完
+```
+
+- `selftest.py`:不碰遊戲的自我檢查,幾秒鐘(語法、設定檔、圖鑑網站兩頁一致、lock、巡場收尾、通知)。
+- 換上線後看下一輪巡場的 `logs/hourly_auto*.log`,再 commit + push。
+
 ## 排程(Windows 工作排程器)
 
 | 工作 | 時間 | 指令 |
@@ -23,6 +35,14 @@
 | 養豬場 賺錢號 週任務 | 每天 21:10、週一 08:10 | `pythonw weekly_missions.py money` |
 | pig-sweeper-blue / money | 每 5 分鐘 | `pythonw sweeper.py [money]` |
 | 養豬場 拍賣體重 | 每小時 :45 | `pythonw auction_weight.py --notify` |
+
+以上的完整定義在 [windows_tasks.ps1](windows_tasks.ps1):直接跑只比對,加 `-Apply` 會建立或改正(換電腦、排程不見時用)。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows_tasks.ps1
+```
+
+`python health.py` 檢查整套流程(登入期限、有沒有少巡、排程狀態、通知、圖鑑網站兩頁、沒存的程式);日報每天會跑。叫醒 AI 和行事曆通知靠 Claude CLI 的登入,**登入有期限**(看 `claude auth status`),到期前一週日報會提醒,只有本人能用 `claude auth login` 重新登入。CLI 建議的 `claude setup-token`(一年期)不能用:那種登入抓不到 Google 日曆連接器,通知會全部失效。
 
 另外,Claude 桌面版的排程任務 `pig-farm-ai-checkin` 每天約 08:15 出一份日報。說明檔的副本在 [scheduled-tasks/pig-farm-ai-checkin/SKILL.md](scheduled-tasks/pig-farm-ai-checkin/SKILL.md);實際執行的是 `~/.claude/scheduled-tasks/pig-farm-ai-checkin/SKILL.md`,改那份之後要複製過來再提交:
 
@@ -54,7 +74,11 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `buy.py`:進貨;`equip.py`:買設備;`pasture.py`:放牧場;`plaza.py`:豬豬廣場
 - `feed10.py`:餵滿 10 次的判斷;`grow_weight.py`:長成時的體重條件;`old_pig.py`:養老豬;`ship_price.py`:出貨售價預估
 - `sweeper.py`:便便掃除機檢查;`game_guard.py`:遊戲重開;`event_board.py`:活動看板;`weekly_missions.py`:週任務
+- `gamelock.py`:遊戲 lock 的共用寫法(誰在用、等待、只刪自己的)
 - `soft_retry.py`:小失敗先重試;`wake_ai.py`:叫醒 AI;`notify.py`:行事曆通知;`logfmt.py`:紀錄排版
+
+**維護**
+- `deploy.py`:副本換上線;`selftest.py`:自我檢查;`health.py`:系統健康;`repo_sync.py`:程式自己改的資料檔存上 GitHub(日報最後一步);`windows_tasks.ps1`:Windows 排程定義
 
 **決策**
 - `strategy.py`:策略設定與進出貨紀錄;`stock_plan.py`:BLUE 每一格要進貨還是狩獵
@@ -87,7 +111,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `sim_forced.py`、`sim_multi.py`、`sim_predict.py`
 - `memscan.py`、`mumu_calib.py`、`mumu_calib2.py`、`mumu_diag.py`、`mumu_dump.py`、`mumu_fit.py`、`mumu_node.py`、`mumu_nodecheck.py`、`mumu_pigs.py`、`mumu_scan.py`、`mumu_test_touch.py`、`mumu_track.py`、`mumu_vptr.py`
 
-`圖鑑網站/index.html` 是圖鑑網頁首頁 2026-12-26 的本機副本(線上另有 V3 整合版 `v3.html`,這裡沒有),線上版以 Claude artifact 為準;改網頁要從線上版改起,改完同步回來(豬名會被 `codex_web_sync.py` 用到)。
+`圖鑑網站/` 是圖鑑網頁的本機副本:首頁 `index.html`、V3 整合版 `v3.html`、`farm.svg`(豬的圖片只在線上)。線上版以 Claude artifact 為準:改網頁先把線上的抓下來,`python event_new.py sync 檔案…` 蓋掉本機的,從那份改,改完兩邊同步(豬名會被 `codex_web_sync.py` 用到)。兩頁各存一份豬的資料,新豬要兩頁都加(`event_new.py page` 會一起產生)。改之前可以在 Claude 用 `.claude/launch.json` 的「圖鑑網站本機預覽」先看。
 
 ## 資料檔
 
