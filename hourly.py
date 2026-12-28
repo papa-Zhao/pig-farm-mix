@@ -715,9 +715,9 @@ def start(money, auto=False):
     print(cs)
 
     st = load(c["state"], {})
-    status = re.findall(r"^  no(\d+) \S+ (\S+?)★(\d) p(\d+) ", out, re.M)
+    status = re.findall(r"^  no(\d+) \S+ (.+?)★(\d) p(\d+) ", out, re.M)      # 名字可能有空格:活動豬(沒資料 #1222)
     pen_n = int(m.group(1)) if (m := re.search(r"小屋 (\d+) 頭", out)) else None
-    joined = 0                             # 出貨後自己進小屋的小豬(配種生的)
+    joined = 0                             # 小屋那一步結束後才自己進來的小豬(配種生的);現況裡有的都已經餵過
     if pen_n is not None:
         moved = len(re.findall(r"^留種:.+? 放進豬豬廣場", out, re.M))   # 放進廣場的豬也離開小屋了
         left = len(shipped) + moved
@@ -733,7 +733,7 @@ def start(money, auto=False):
                 if m2 := re.search(r"^飼養頭數 (\d+)/\d+", o2, re.M):
                     if int(m2.group(1)) != pen_n:
                         print(f"出貨後實際小屋 {m2.group(1)} 頭(畫面上的飼養頭數;原本算成 {pen_n})")
-                    joined = max(0, int(m2.group(1)) - pen_n)
+                    joined = max(0, int(m2.group(1)) - max(pen_n, len(status)))
                     pen_n = int(m2.group(1))
                 elif m2 := re.search(r"^小屋 (\d+) 頭", o2, re.M):
                     rm = re.search(r"^放牧場 (\d+) 頭", o2, re.M) or re.search(r"^放牧場 (\d+) 頭", out, re.M)

@@ -250,7 +250,7 @@ def feed_in_ranch(pen, pigs):
     2026-12-22:會搶吃的(guarded)先餵;牠沒吃到、還餓著 → 這輪不放牠不該吃的飼料。"""
     global FEEDING_RANCH
     sated = set()
-    for q in sorted(pigs, key=lambda q: not guarded(q)):
+    for q in sorted(pigs, key=lambda q: (not guarded(q), not heavy(q))):
         food = pick_food(q) if q["can_eat"] and not q["shippable"] else None
         if not food or q.get("ambiguous") or not 60 <= q["x"] <= 840:
             continue
@@ -884,6 +884,12 @@ def guarded(q):
     return bool(q.get("breed")) and q.get("bType") in GUARD and not q["shippable"] and not q["sick"]
 
 
+def heavy(q):
+    """有體重目標、現在要吃比雜糧好的(精英豬等)→ 最先餵。2026-12-29:大家同時餓的時候牠會先搶別頭的雜糧,
+    一次少長約 0.9 公斤,之後要多花約 1000pt 的飼料補回來。"""
+    return weight_food(q) not in (None, "雜糧")
+
+
 def snatchers(pigs, food):
     """現在放 food 會被誰搶去吃壞的:醒著、餓了(或快餓了)、而且 food 不是牠該吃的。"""
     return [g for g in pigs if guarded(g) and food not in g["breed"]["likes"] and not g.get("asleep")
@@ -1386,8 +1392,8 @@ def _main():
                     sleepers[q["no"]] = q
                     continue
                 sleepers.pop(q["no"], None)
-                # 2026-12-22:會搶吃的(guarded)最先餵,其他照價格低 → 高
-                todo.append((-1 if guarded(q) else PRICE[food], 0 if nonpicky(q) else 1, q["no"], q, food))
+                # 2026-12-22:會搶吃的(guarded)、要增重的(heavy)先餵,其他照價格低 → 高
+                todo.append((-2 if guarded(q) else -1 if heavy(q) else PRICE[food], 0 if nonpicky(q) else 1, q["no"], q, food))
             if not todo:
                 # 再幾分鐘就餓的等牠一下,不然要再等一整輪;自動巡場等到這輪第 hourly.STAY_MIN 分鐘(--stay)。
                 # 出貨、等別的程式讓每輪開始餵的時間不一樣,上一輪晚餵的,這一輪還差幾分鐘才餓(12-22~12-28 約三成因此錯過一整輪)

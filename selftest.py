@@ -286,7 +286,7 @@ def t_feed():
     import routine as RT
     C, R = RT.C, RT.R
 
-    def run(pigs, *argv, home=True, wakeable=True, user=False, slow=120):
+    def run(pigs, *argv, home=True, wakeable=True, user=False, slow=120, heavy=()):
         """pigs:{no: (幾分鐘後餓, 在睡?)} → 餵了誰(照順序)、第幾分鐘結束、切頁幾次、代碼、輸出。user:等豬時使用者切到別頁。"""
         clk, iv = [1.8e9], 47
         last, asleep, fed, wakes = {n: clk[0] + (d - iv) * 60 for n, (d, _) in pigs.items()}, {n for n, (_, z) in pigs.items() if z}, [], []
@@ -320,7 +320,8 @@ def t_feed():
         fake = types.SimpleNamespace(time=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), strftime=time.strftime, localtime=time.localtime)
         patch = [(RT, "Pen", Pen), (RT, "to_pen", to_pen), (RT, "feed", feed), (RT, "wake_pen", wake), (RT, "time", fake), (RT, "DRY", False),
                  (RT, "load_state", dict), (RT, "IS_BLUE", False), (RT, "shot", lambda: np.zeros((1600, 900, 3), np.uint8)), (R, "owned", lambda: False),
-                 (R, "ranch_pigs", list), (C, "subprocess", types.SimpleNamespace(run=lambda *a, **k: None)), (RT, "user_here", lambda img: user), (sys, "argv", ["routine.py", *argv])]
+                 (R, "ranch_pigs", list), (C, "subprocess", types.SimpleNamespace(run=lambda *a, **k: None)), (RT, "user_here", lambda img: user),
+                 (RT, "weight_food", lambda q: "玉米" if q["no"] in heavy else None), (sys, "argv", ["routine.py", *argv])]
         keep = [(o, k, getattr(o, k)) for o, k, _ in patch]
         try:
             for o, k, v in patch:
@@ -335,6 +336,7 @@ def t_feed():
     backs = []                                                                                    # 回小屋幾次(會動到畫面)
     real = {1: (4, 0), 2: (6, 0), 3: (6, 0), 4: (8, 0), 5: (9, 0), 6: (11, 0), 7: (47, 0)}        # BLUE 2026-12-28 22:57 那輪的實況
     assert run(real)[:2] == ([], 0) and run({1: (2, 0)})[0] == [1]                                # 手動/AI 跑:只等 3 分鐘內的
+    assert run({1: (-5, 0), 2: (-5, 0), 3: (-5, 0)}, heavy=[3])[0] == [3, 1, 2]                    # 要增重的先餵,免得先搶別頭的雜糧
     fed, end, _, code, out = run(real, "--stay", "14")
     assert fed == [1, 2, 3, 4, 5, 6] and end < 17 and code == 0 and "等快餓的豬" in out, (fed, end, out)
     fed, end, wakes, *_ = run({1: (-5, 1), 2: (10, 0)}, "--stay", "14")
