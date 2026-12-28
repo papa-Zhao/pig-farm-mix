@@ -40,7 +40,7 @@ Entry formats: something happened `<article class="r"><h2>MM/DD HH:MM 巡場<spa
 
 ## 2026-12-22 第二批修正(兩帳號)
 - 廣場/圖鑑分頁跳「租借的豬已經回來啦」等只有 OK 的視窗:clean.py `goto_tab()` 會先關掉再切頁(以前卡住日報圖鑑和巡場)。codex_sync 確認真的在圖鑑分頁、圖沒被蓋住才存圖。
-- 餵完後,3 分鐘內會餓的豬會等牠餓了再餵(routine.py `HUNGRY_WAIT`),單輪因此可能多 1~3 分鐘,正常。
+- 餵完後,快餓的豬會等牠餓了再餵:手動/AI 跑只等 3 分鐘內的(routine.py `HUNGRY_WAIT`);自動巡場等到這輪第 14 分鐘(2026-12-28,hourly.py `STAY_MIN`;07:45~08:30 開始的不多等),一輪常要 15~20 分鐘,正常。原因:以前約三成的餵食「餓了卻錯過一整輪」(health.py 每天印餵食準時率)。
 - log 的「離開(不是巡場出貨):…」= 使用者自己出貨/拍賣等,只記在 events.jsonl(kind=gone),不警告、不寫進報告。離開超過 3 天的豬從 farm_state 的 pigs 搬到 farm_pigs_gone.jsonl。
 
 ## 2026-12-22 第三批(使用者要求)

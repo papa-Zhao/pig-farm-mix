@@ -556,6 +556,8 @@ class Plaza:
         for i in range(3):
             self.why = ""
             r = self.pair_once(m, f)
+            if r == "dialog":
+                self.why = f"跳出沒看過的視窗(截圖 {self.keep_shot(m, f)})"
             if r != "retry":
                 return r
             whys.append(self.why)
@@ -567,13 +569,17 @@ class Plaza:
                 whys.append("切不回廣場")
                 break
             time.sleep(1.5)
+        self.why = f"當場試了 {len(whys)} 回,最後:{whys[-1]}(截圖 {self.keep_shot(m, f)})"
+        return "retry"
+
+    def keep_shot(self, m, f):
+        """沒配成的畫面另存一份帶時間的 → 路徑。PAIR_SHOT 下次配種就蓋掉:2026-12-28 00:45 沒看過的視窗因此查不到是什麼。"""
         path = os.path.join("debug", "pairfail", f"{time.strftime('%m%d_%H%M%S')}_no{m}_no{f}.png")
         img = self.C.screen()
         if img is not None:
             os.makedirs(os.path.join(HERE, "debug", "pairfail"), exist_ok=True)
             self.C.imwrite(os.path.join(HERE, path), img)
-        self.why = f"當場試了 {len(whys)} 回,最後:{whys[-1]}(截圖 {path})"
-        return "retry"
+        return path
 
     def pair_once(self, m, f):
         """把公豬 m 拖到母豬 f 身上。→ "ok" / "retry"(這輪沒配成)/ "dialog"(跳出沒看過的視窗,已存 PAIR_SHOT)。
@@ -753,7 +759,7 @@ def tend(RT, act=True, pen=()):
             r = pz.pair(m["no"], f["no"])
             if r != "ok":
                 st["fail"] += 1
-                how = f"跳出沒看過的視窗(看 {PAIR_SHOT})" if r == "dialog" else f"沒配成:{pz.why}"
+                how = pz.why if r == "dialog" else f"沒配成:{pz.why}"
                 out.append(f"自動配種:{tag} {how}(第 {st['fail']} 次,下次再試)")
                 st["log"].append(f"{stamp()} {tag} {how}")
                 if st["fail"] % FAIL_AI == 0:

@@ -1,7 +1,7 @@
 r"""不碰遊戲的自我檢查(約 20 秒):改完程式先跑,deploy.py go 也會跑。全部通過 → 回傳 0。
 
   python selftest.py          全部
-  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt auction)
+  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt auction feed)
 連不到模擬器的假位址 + 暫存資料夾,所以在正式資料夾跑也不會動到紀錄和 lock。
 """
 import contextlib, io, json, os, re, sys, tempfile, threading, time, types
@@ -269,7 +269,84 @@ def t_auction():
     return "得標 0、1、3 隻都走得到搜尋頁"
 
 
-TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction)
+def t_feed():
+    """餵食迴圈(假的小屋和時鐘,跑真正的 routine._main):快餓的豬等不等、餓著在睡的先叫醒、等完回不到小屋。"""
+    import contextlib, io
+    import numpy as np
+    import hourly as H
+    import routine as RT
+    C, R = RT.C, RT.R
+
+    def run(pigs, *argv, home=True, wakeable=True, on_tab=True):
+        """pigs:{no: (幾分鐘後餓, 在睡?)} → 餵了誰(照順序)、第幾分鐘結束、切頁幾次、代碼、輸出。"""
+        clk, iv = [1.8e9], 43.5
+        last, asleep, fed, wakes = {n: clk[0] + (d - iv) * 60 for n, (d, _) in pigs.items()}, {n for n, (_, z) in pigs.items() if z}, [], []
+
+        class Pen:
+            def pigs(self):
+                m = {n: (clk[0] - last[n]) / 60 for n in sorted(pigs)}
+                return [dict(no=n, tex=n, addr=n, x=100 * n, y=900, bType=1, sex="♂", sick=False, status=0, linked=True, shippable=False, weight=0,
+                             can_eat=m[n] >= iv, eat_in_min=max(0, round(iv - m[n])), minSinceEat=round(m[n], 1), asleep=n in asleep, foods=["雜糧"] * 3,
+                             vaccinated=False, vac_uncertain=False, breed=dict(name=f"豬{n}", likes=["不挑食"], rare=1, fed_ok=3, need=1, interval_min=iv,
+                                                                              grown_eta="12-29 09:00", price=1000, lifespan_h=10)) for n in m], True
+
+        def feed(pen, q, food, group):
+            clk[0] += 120
+            last[q["no"]] = clk[0]
+            fed.append(q["no"])
+            return "ok"
+
+        def wake():
+            clk[0] += 8
+            wakes.append(1)
+            if wakeable:
+                asleep.clear()
+            return True
+        t0, at_home, buf = clk[0], iter([True] * 2), io.StringIO()         # 開頭確認兩次小屋;之後照 home
+        fake = types.SimpleNamespace(time=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), strftime=time.strftime, localtime=time.localtime)
+        patch = [(RT, "Pen", Pen), (RT, "to_pen", lambda *a: next(at_home, home)), (RT, "feed", feed), (RT, "wake_pen", wake), (RT, "time", fake), (RT, "DRY", False),
+                 (RT, "load_state", dict), (RT, "IS_BLUE", False), (RT, "shot", lambda: np.zeros((1600, 900, 3), np.uint8)), (R, "owned", lambda: False),
+                 (R, "ranch_pigs", list), (C, "subprocess", types.SimpleNamespace(run=lambda *a, **k: None)), (C, "pen_tab", lambda img: on_tab), (sys, "argv", ["routine.py", *argv])]
+        keep = [(o, k, getattr(o, k)) for o, k, _ in patch]
+        try:
+            for o, k, v in patch:
+                setattr(o, k, v)
+            with contextlib.redirect_stdout(buf):
+                code = RT._main()
+        finally:
+            for o, k, v in keep:
+                setattr(o, k, v)
+        return fed, (clk[0] - t0) / 60, len(wakes), code, buf.getvalue()
+
+    real = {1: (4, 0), 2: (6, 0), 3: (6, 0), 4: (8, 0), 5: (9, 0), 6: (11, 0), 7: (47, 0)}        # BLUE 2026-12-28 22:57 那輪的實況
+    assert run(real)[:2] == ([], 0) and run({1: (2, 0)})[0] == [1]                                # 手動/AI 跑:只等 3 分鐘內的
+    fed, end, _, code, out = run(real, "--stay", "14")
+    assert fed == [1, 2, 3, 4, 5, 6] and end < 17 and code == 0 and "等快餓的豬" in out, (fed, end, out)
+    fed, end, wakes, *_ = run({1: (-5, 1), 2: (10, 0)}, "--stay", "14")
+    assert fed == [1, 2] and wakes == 1 and end < 13, (fed, end, wakes)                           # 餓著在睡的先叫醒,不是等 10 分鐘後
+    fed, end, wakes, code, out = run({1: (-5, 1), 2: (10, 0)}, "--stay", "14", wakeable=False)
+    assert fed == [2] and wakes == RT.WAKE_MAX and code == 0 and "還在睡" in out, (fed, wakes, out)
+    assert run({1: (30, 0)}, "--stay", "14")[:2] == ([], 0)                                       # 沒有豬快餓:不等
+    *_, code, out = run(real, "--stay", "14", home=False)
+    assert code == 2 and "回不到小屋" in out, out                                                  # 等完畫面不對 → 交給 hourly 自己恢復
+    fed, _, _, code, out = run({1: (5, 0), 2: (13, 0)}, "--stay", "14", on_tab=False)
+    assert fed == [1] and code == 0 and "不再等" in out, (fed, out)                                # 使用者切到別頁:餵完已經餓的就好,不再等
+    q = dict(no=9, shippable=True, can_eat=False, minSinceEat=40.0, breed=dict(interval_min=43.5, likes=["不挑食"], fed_ok=9, need=1), foods=["雜糧"] * 9, bType=1)
+    assert RT.soon_hungry([q], 600) == 0 and RT.soon_hungry([q], 600, {9: "豬"}) == 215            # 留著餵滿 10 次的也等
+    keep, got = (H.subprocess, H.T0), []
+    try:
+        H.subprocess = types.SimpleNamespace(run=lambda a, **k: got.append(a[2:]) or types.SimpleNamespace(returncode=0, stdout=b"", stderr=b""), TimeoutExpired=OSError)
+        H.run_routine(H.cfg(False), 13.2), H.run_routine(H.cfg(False))
+        H.T0, at = time.time() - 300, lambda s: time.strptime(s, "%H:%M")
+        assert got == [["--stay", "13.2"], []] and H.stay_min(at("22:57")) == H.STAY_MIN - 5 and H.stay_min(at("07:57")) == 0, got
+        H.T0 = time.time() - 3600
+        assert H.stay_min(at("22:57")) == 0
+    finally:
+        H.subprocess, H.T0 = keep
+    return "今晚那輪:以前餵 0 頭,現在 6 頭"
+
+
+TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, feed=t_feed)
 
 
 def main():

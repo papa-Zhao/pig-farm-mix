@@ -5,6 +5,7 @@ r"""系統健康檢查(2026-12-28):每天日報跑一次,平常全部正常;有�
 看什麼:
 - Claude CLI 登入期限:過期後叫醒 AI、拍賣提醒、行事曆通知全部停,只有使用者能登入 → 提早 7 天放進「今天要你做的」
 - 兩台巡場:24 小時內跑幾輪、有沒有中斷、跳過、跑太久、畫面卡住自己恢復幾次(hourly.py 每輪記一行 logs\patrol_runs.jsonl)
+- 餵食準時率:餓了有沒有當輪就吃到
 - Windows 排程:有沒有被停用、不見、太久沒跑、上次結果不是 0,設定和 windows_tasks.ps1 的定義一不一樣
 - 行事曆通知送不出去的次數、磁碟空間、圖鑑網站兩頁是否一致、使用者自己的進度有沒有每天備份(logs\my_codex)、程式改了超過一天沒 commit、有沒有還沒 push 的、日報說明和專案裡的副本一不一樣
 check() → (todo, warn, info):todo = 只有使用者能做(HTML);warn = 有問題,日報的 AI 要寫一行;info = 參考數字。
@@ -18,7 +19,7 @@ RUNS = os.path.join(HERE, "logs", "patrol_runs.jsonl")
 LOGIN_CMD = r'& "$env:USERPROFILE\.local\bin\claude.exe" auth login'
 LOGIN_DAYS = 7                              # 剩幾天開始提醒
 LOGIN_EARLY = 3                             # CLI 說「最早」會在到期日前 3 天就失效
-GAP_MIN, SLOW_MIN = 70, 25                  # 分鐘:兩輪開始時間差超過 → 中斷;一輪跑超過 → 太久
+GAP_MIN, SLOW_MIN = 70, 30                  # 分鐘:兩輪開始時間差超過 → 中斷;一輪跑超過 → 太久
 TASKS = {"養豬場 BLUE 自動巡場": 60, "養豬場 賺錢號 自動巡場": 60, "pig-sweeper-blue": 20, "pig-sweeper-money": 20,
          "養豬場 拍賣體重": 80, "養豬場 BLUE 週任務": 25 * 60, "養豬場 賺錢號 週任務": 25 * 60}      # 幾分鐘內該跑過
 OK_RESULT = {0, 267009, 267011}             # 成功、正在跑、還沒跑過
@@ -79,6 +80,29 @@ def patrols(now):
                     + (f",跳過 {len(skip)} 輪({'、'.join(sorted({r.get('why', '?') for r in skip}))})" if skip else "")
                     + (f",畫面卡住自己恢復 {len(healed)} 次({'、'.join(sorted({r['healed'][:40] for r in healed}))})" if healed else ""))
     return [], warn, info
+
+
+def feeding(now, hours=24):
+    """餓了有沒有準時吃到(用歷史紀錄算)。晚超過 20 分鐘 = 錯過一整輪。2026-12-28 23:09 起自動巡場等到每輪第 14 分鐘;之前約 70%。"""
+    import mumu_pig_state as M
+    gap = {b["name"]: b["interval_min"] * M.WOOD_EAT for b in M.breeds().values() if b.get("interval_min")}      # 兩台一直鋪著木屑地板
+    since, info = now - datetime.timedelta(hours=hours), []
+    for f, name in (("farm_history.md", "BLUE"), ("money_history.md", "賺錢號")):
+        ate, kind = {}, {}
+        for x in open(os.path.join(HERE, f), encoding="utf-8"):
+            m = re.match(r"- (\d{4}-\d\d-\d\d \d\d:\d\d) (?:\(自動\))?(.*)", x)
+            if not m or (t := datetime.datetime.strptime(m[1], "%Y-%m-%d %H:%M")) < since - datetime.timedelta(hours=4):
+                continue
+            for seg in m[2].split(";"):
+                if seg.startswith("餵 "):
+                    for pig, no, thief in re.findall(r"([^\s、][^、]*?) no(\d+) [^\s、(:]+(?:\([^)]*\))?(?::被 no(\d+))?", seg[2:]):
+                        kind[no] = pig
+                        ate.setdefault(thief or no, set()).add(t)      # 被搶吃的那份算在搶的豬身上
+        late = [(b - a).total_seconds() / 60 - gap[kind[no]] for no, ts in ate.items() if kind.get(no) in gap
+                for a, b in zip(sorted(ts), sorted(ts)[1:]) if b >= since]
+        if late:
+            info.append(f"{name} 餵食準時 {sum(x <= 20 for x in late) / len(late):.0%}({len(late)} 次;其餘是餓了卻錯過一整輪)")
+    return [], [], info
 
 
 def tasks(now):
@@ -155,7 +179,7 @@ def code(now):
 def check(now=None):
     now = now or datetime.datetime.now()
     todo, warn, info = [], [], []
-    for name, f in (("Claude 登入", login), ("巡場", patrols), ("Windows 排程", tasks), ("通知", notices), ("硬碟", disk), ("圖鑑網站", site), ("程式", code)):
+    for name, f in (("Claude 登入", login), ("巡場", patrols), ("餵食", feeding), ("Windows 排程", tasks), ("通知", notices), ("硬碟", disk), ("圖鑑網站", site), ("程式", code)):
         try:
             a, b, c = f(now)
             todo += a

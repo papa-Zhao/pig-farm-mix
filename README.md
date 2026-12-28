@@ -36,7 +36,7 @@ python deploy.py new C:\Temp\pig      # 做一份副本,在那裡改和測
 python deploy.py go C:\Temp\pig       # 副本跑 selftest.py → 等兩台都沒在巡場 → 一次換完
 ```
 
-- `selftest.py`:不碰遊戲的自我檢查,幾秒鐘(語法、設定檔、圖鑑網站兩頁一致、lock、巡場收尾、通知)。
+- `selftest.py`:不碰遊戲的自我檢查,幾秒鐘(語法、設定檔、圖鑑網站兩頁一致、lock、巡場收尾、餵食、通知、拍賣頁)。
 - 換上線後看下一輪巡場的 `logs/hourly_auto*.log`,再 commit + push。
 
 ## 排程(Windows 工作排程器)
@@ -56,7 +56,9 @@ python deploy.py go C:\Temp\pig       # 副本跑 selftest.py → 等兩台都�
 powershell -ExecutionPolicy Bypass -File windows_tasks.ps1
 ```
 
-`python health.py` 檢查整套流程(登入期限、有沒有少巡、排程的狀態和定義、通知、圖鑑網站兩頁一不一致、使用者的圖鑑進度有沒有備份到 `logs/my_codex/`、沒存的程式、日報說明的副本);日報每天會跑。叫醒 AI 和行事曆通知靠 Claude CLI 的登入,**登入有期限**(看 `claude auth status`),到期前一週日報會提醒,只有本人能用 `claude auth login` 重新登入。CLI 建議的 `claude setup-token`(一年期)不能用:那種登入抓不到 Google 日曆連接器,通知會全部失效。
+自動巡場餵完後會留在小屋等快餓的豬,等到這輪開始後第 14 分鐘(`hourly.py` 的 `STAY_MIN`),所以一輪常要 15~20 分鐘;等待時你切到別頁,它就不再等。07:45~08:30 開始的不多等,把遊戲留給週任務和日報。
+
+`python health.py` 檢查整套流程(登入期限、有沒有少巡、餵食準時率、排程的狀態和定義、通知、圖鑑網站兩頁一不一致、使用者的圖鑑進度有沒有備份到 `logs/my_codex/`、沒存的程式、日報說明的副本);日報每天會跑。叫醒 AI 和行事曆通知靠 Claude CLI 的登入,**登入有期限**(看 `claude auth status`),到期前一週日報會提醒,只有本人能用 `claude auth login` 重新登入。CLI 建議的 `claude setup-token`(一年期)不能用:那種登入抓不到 Google 日曆連接器,通知會全部失效。
 
 另外,Claude 桌面版的排程任務 `pig-farm-ai-checkin` 每天約 08:15 出一份日報。說明檔的副本在 [scheduled-tasks/pig-farm-ai-checkin/SKILL.md](scheduled-tasks/pig-farm-ai-checkin/SKILL.md);實際執行的是 `~/.claude/scheduled-tasks/pig-farm-ai-checkin/SKILL.md`,改那份之後要複製過來再提交:
 

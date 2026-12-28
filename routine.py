@@ -851,7 +851,8 @@ def ship_or_keep(pen, q):
 # 共搶吃 12 次雜糧,全在離上一餐滿間距之後;最後都沒養成(no216 確定變成放牧餵食 pNo8)。別的挑食豬沒有搶吃的紀錄。
 # → 牠一餓就最先餵橡子,吃滿 10 次之後也繼續餵(順便長體重,長成時還要 ≥160kg,見 grow_weight.py);牠醒著又餓時不放別的飼料。
 GUARD = {7}
-HUNGRY_WAIT = 180                         # 秒:餵完後最多再等這麼久,等快餓的豬(整輪合計)
+HUNGRY_WAIT = 180                         # 秒:餵完後最多再等這麼久,等快餓的豬(整輪合計);自動巡場用 --stay 等更久
+LONG_NAP = 60                             # 秒:要等得比這久 → 先叫醒已經餓的豬,等完先確認還在小屋
 GUARD_MARGIN = 3                         # 再幾分鐘就餓了 → 也先等牠餓、餵完牠再餵別頭
 
 
@@ -865,11 +866,12 @@ def snatchers(pigs, food):
             and (g["can_eat"] or g["eat_in_min"] < GUARD_MARGIN)]
 
 
-def soon_hungry(pigs, budget):
-    """剩下的等待秒數(budget)內會餓的豬裡,最快那頭還要幾秒;沒有 → 0。在睡的也等(餓了可以切頁叫醒)。"""
+def soon_hungry(pigs, budget, held=()):
+    """剩下的等待秒數(budget)內會餓的豬裡,最快那頭還要幾秒;沒有 → 0。在睡的也等(餓了可以切頁叫醒)。
+    held:長成了但留著餵滿 10 次的,也等(早點餵滿、早點空出位置)。"""
     left = []
     for q in pigs:
-        if q["shippable"] or q["can_eat"] or q.get("minSinceEat") is None or not pick_food(q):
+        if (q["shippable"] and q["no"] not in held) or q["can_eat"] or q.get("minSinceEat") is None or not pick_food(q):
             continue
         s = (q["breed"]["interval_min"] - q["minSinceEat"]) * 60 + 5     # +5:minSinceEat 只到小數 1 位
         if s <= budget:
@@ -1158,8 +1160,10 @@ def _main():
     ap.add_argument("--no-ship", action="store_true")
     ap.add_argument("--no-feed", action="store_true")
     ap.add_argument("--test-feed", type=int, help="測試用:不管可不可餵,給這頭(farm no)一份雜糧")
+    ap.add_argument("--stay", type=float, default=0, help="接下來幾分鐘內會餓的豬都等牠餓了再餵(自動巡場用;不加 = 只等 3 分鐘內的)")
     a = ap.parse_args()
     DRY = a.dry_run
+    stay_until = time.time() + a.stay * 60
     C.subprocess.run([C.ADB, "connect", C.DEVICE], capture_output=True, timeout=20)
     C.TPL_TAB = C.imread(os.path.join(C.TPL, "tab_pen.png"))
     C.TPL_NO = C.imread(os.path.join(C.TPL, "btn_no.png"))
@@ -1335,11 +1339,21 @@ def _main():
                 todo.append((-1 if guarded(q) else PRICE[food], 0 if nonpicky(q) else 1, q["no"], q, food))
             if not todo:
                 # 2026-12-22:巡場改 45 分,跟餵食間距 43.5 分只差一點 → 再幾十秒就餓的等牠一下,不然要再等一整輪
+                # 2026-12-28:自動巡場等到這輪第 14 分鐘(--stay)。12-22~12-28 約三成的餵食是「餓了卻錯過一整輪」:
+                #   出貨、等別的程式讓每輪開始餵的時間不一樣,上一輪晚餵的,這一輪都還差 4~11 分鐘才餓
                 nap = 0 if DRY else soon_hungry([q for q in known if q["no"] not in skipped and tries.get(q["no"], 0) < 2],
-                                                HUNGRY_WAIT - hungry_waited)
-                if nap:
+                                                max(HUNGRY_WAIT - hungry_waited, stay_until - time.time()), held)
+                if nap and not (sleepers and nap > LONG_NAP and wakes < WAKE_MAX - 1):
                     hungry_waited += nap
                     time.sleep(nap)
+                    if nap > LONG_NAP:
+                        img = shot()
+                        if img is not None and not C.pen_tab(img):       # 有人切到別頁(使用者在用)→ 這輪不再等,免得一直把畫面拉回來
+                            stay_until, hungry_waited = 0, HUNGRY_WAIT
+                            say("等快餓的豬時畫面被切到別頁,這輪不再等")
+                        if not to_pen():                  # 也可能只是跳出通知
+                            ai(f"等快餓的豬之後回不到小屋 → 看 {SHOT}")
+                            return 2
                     continue
                 if sleepers and wakes < WAKE_MAX and not DRY:
                     wakes += 1
@@ -1385,6 +1399,8 @@ def _main():
             if not DRY and not to_pen():
                 ai(f"餵食後回不到小屋 → 看 {SHOT}")
                 return 2
+        if hungry_waited >= LONG_NAP:
+            say(f"等快餓的豬 {hungry_waited / 60:.0f} 分鐘")
     # 2026-12-10:有些豬在巡場途中才長成(nType 晚一點才換)→ 餵完後重讀一次,新變成【可出貨】的就地出貨。
     # tried = 第一輪已經處理過的(出貨失敗的留給下次巡場,不在同一輪重試)。
     if not a.no_ship and not DRY:

@@ -25,6 +25,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 T0 = time.time()                           # 這個程式開始的時間
 AUTO_WAIT = 300                            # 秒:別的自動程式(拍賣體重、週任務…)在用就等它,以前是整輪跳過(少巡 45 分鐘)
 LATE_MIN = 25                              # 自動巡場跑超過幾分鐘就不再開始配種(工作排程器 40 分鐘會強制結束)
+STAY_MIN = 14                              # 自動巡場留在小屋等快餓的豬,等到這輪開始後第幾分鐘(routine.py --stay)
 RERUN_MIN = 12                             # 自己恢復後,這輪開始不到幾分鐘才重跑一次
 HEAL_RE = r"回不到(?:豬豬)?小屋|不在乾淨的豬豬小屋|畫面不乾淨|^routine 失敗\(代碼 2\)"      # 叫醒 AI 的原因是「畫面被擋住」
 HEAL_AI = 3                                # 連續幾輪都要自己恢復 → 還是叫醒 AI 查原因
@@ -75,7 +76,15 @@ def cfg(money):
                 pending="pending_ai.json", autolog="hourly_auto.log", wake="wake_report_ai.html")
 
 
-def run_routine(c):
+def stay_min(now=None):
+    """這輪還要留在小屋等快餓的豬幾分鐘(0 = 不多等)。週一 08:00 週任務、每天 08:15 日報要用遊戲 → 那之前的一輪不多等。"""
+    t = now or time.localtime()
+    if (7, 45) <= (t.tm_hour, t.tm_min) <= (8, 30):
+        return 0
+    return max(0, round(STAY_MIN - (time.time() - T0) / 60, 1))
+
+
+def run_routine(c, stay=0):
     env = dict(os.environ)
     env.pop("MUMU_DEV", None)
     if c["dev"]:
@@ -83,7 +92,7 @@ def run_routine(c):
     env["PYTHONIOENCODING"] = "utf-8"
     fix = lambda b: (b or b"").decode("utf-8", "ignore").replace("\r", "")
     try:
-        r = subprocess.run([PY, "routine.py"], cwd=HERE, env=env, capture_output=True, timeout=1500,
+        r = subprocess.run([PY, "routine.py"] + (["--stay", str(stay)] if stay > 0 else []), cwd=HERE, env=env, capture_output=True, timeout=1500,
                            creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired as e:
         try:                                   # routine 被殺掉時畫面可能卡在放牧場/視窗:請它回小屋
@@ -397,9 +406,9 @@ def run_hunt(c, pick, did, need):
     return "留 " in res[-1][1], spent, True
 
 
-def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False):
+def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False, fed=None):
     """2026-12-09 晚上起不用 AI 的固定決定:進貨、木屑地板、小屋擴張(任務 2026-12-14 起改由 weekly_missions.py)。
-    做了的事加進 did、需要AI 加進 need,回傳新點數。規則同 blue_full.md / money_full.md。"""
+    做了的事加進 did、需要AI 加進 need、進貨後順便餵的加進 fed(2026-12-28 以前沒記進歷史),回傳新點數。規則同 blue_full.md / money_full.md。"""
     pt = last_pt(out)
     if pt is None:
         need.append("點數讀不出,這次沒自動進貨/買設備")
@@ -439,6 +448,8 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
         price = strategy.GRADE_PRICE[grade]
         code, o = run_py(c, ["buy.py"] + (["money"] if money else []) + ["--grade", grade, "--n", str(n)])
         need.extend(re.findall(r"^需要AI:(.*)$", o, re.M))
+        if fed is not None:
+            fed.extend(re.findall(r"^餵 (.+)$", o, re.M))
         full = re.search(r"^小屋已滿:.*$", o, re.M)      # 2026-12-22:頭數讀錯而已,不叫醒 AI,這輪不再進貨
         k = len(re.findall(r"^進貨 .* OK", o, re.M))
         if k:
@@ -649,7 +660,7 @@ def start(money, auto=False):
         return dict(mode="STOP", time=time.strftime("%m/%d %H:%M"), shipped=[], fed=[], need_ai=[g["fail"]],
                     log=f"{time.strftime('%Y-%m-%d %H:%M')} " + ("(自動)" if auto else "") + g["fail"])
     had = strategy.owned(account)           # 要在 routine 之前取,出貨後就算「已收集」了
-    code, out, err = run_routine(c)
+    code, out, err = run_routine(c, stay_min() if auto else 0)
     print(out.strip())
     shipped = re.findall(SHIP_RE, out, re.M)
     sold = [s[0] for s in shipped]
@@ -732,7 +743,7 @@ def start(money, auto=False):
     # 2026-12-09 晚上:進貨 / 木屑地板 / 小屋擴張 都由腳本決定(auto_steps),不再是 AI 的到期步驟
     did, more_ai, pt = [g["done"]] if g["done"] else [], [], None
     try:
-        pt = auto_steps(money, c, out, st, pen_n, did, more_ai, had | set(sold), auto=auto)
+        pt = auto_steps(money, c, out, st, pen_n, did, more_ai, had | set(sold), auto=auto, fed=fed)
     except Exception as e:                  # noqa: BLE001  出貨和已買的東西照樣要記下來
         more_ai.append(f"自動進貨/設備中途出錯:{e}")
         st["pt_unsure"] = True
@@ -745,11 +756,11 @@ def start(money, auto=False):
             more_ai += re.findall(r"^需要AI:(.*)$", o, re.M)
     except Exception as e:                  # noqa: BLE001  看板有問題不影響巡場
         print(f"活動看板失敗:{str(e)[:80]}")
-    late = auto and time.time() - T0 > LATE_MIN * 60
-    if late:
+    late = lambda: auto and time.time() - T0 > LATE_MIN * 60       # 兩支配種各自開始前都看一次(各最多 10 分鐘,工作排程器 40 分鐘強制結束)
+    if late():
         print(f"這輪已經跑了 {(time.time() - T0) / 60:.0f} 分鐘,配種留到下一輪")
     try:                                    # 2026-12-22:廣場裡自動配種、配完的爸媽從廣場出貨(breed.py,只有 BLUE)
-        if not late and not money and load("breed_state.json", {}).get("pigs") and not any("回不到" in x for x in more_ai):
+        if not late() and not money and load("breed_state.json", {}).get("pigs") and not any("回不到" in x for x in more_ai):
             pen = [[int(n), s, nm.strip(), int(b), t or "可出貨"] for n, s, nm, t, b in re.findall(
                 r"^  no(\d+) ([♂♀]) (.+?)★\d\s+(?:預計(\d\d-\d\d \d\d:\d\d)|【可出貨】).*? p(\d+) ", out, re.M)]
             code_, o = run_py(c, ["breed.py", "--in-lock", "--pen=" + json.dumps(pen, ensure_ascii=False)], timeout=600)
@@ -770,7 +781,7 @@ def start(money, auto=False):
         print(f"自動配種失敗:{str(e)[:80]}")
         more_ai += crash_note(st, "breed.py", type(e).__name__)
     try:                                    # 2026-12-23:借公豬配新圖鑑(BLUE)/ 配滿 25 次(賺錢號)(codex_breed.py,兩帳號)
-        if not late and not any("回不到" in x for x in more_ai):
+        if not late() and not any("回不到" in x for x in more_ai):
             code_, o = run_py(c, ["codex_breed.py"] + (["money"] if money else []) + ["--in-lock"], timeout=600)
             print(o.strip())
             more_ai += crash_note(st, "codex_breed.py", code_)
