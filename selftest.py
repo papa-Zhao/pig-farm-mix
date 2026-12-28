@@ -1,7 +1,7 @@
 r"""不碰遊戲的自我檢查(約 20 秒):改完程式先跑,deploy.py go 也會跑。全部通過 → 回傳 0。
 
   python selftest.py          全部
-  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt)
+  python selftest.py 名稱 …   只跑某幾項(compile adb json pages lock hourly notify guard hunt auction)
 連不到模擬器的假位址 + 暫存資料夾,所以在正式資料夾跑也不會動到紀錄和 lock。
 """
 import contextlib, io, json, os, re, sys, tempfile, threading, time, types
@@ -223,7 +223,53 @@ def t_hunt():
     return "狩獵紀錄寫檔"
 
 
-TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt)
+def t_auction():
+    """拍賣提醒:使用者得標後,按掉結果視窗會跳到豬豬廣場,要自己走回拍賣頁(2026-12-28 漏看過)。"""
+    import numpy as np
+    import auction_weight as W
+    import clean as C
+
+    def page(box=None, tpl=None):
+        img = np.full((1600, 900, 3), 120, np.uint8)
+        if tpl:
+            t = C.imread(os.path.join(C.TPL, tpl))
+            y, x = box[1] + (box[3] - box[1] - t.shape[0]) // 2, box[0] + (box[2] - box[0] - t.shape[1]) // 2
+            img[y:y + t.shape[0], x:x + t.shape[1]] = t
+        return img
+    pages = dict(won=page(W.OK_BOX, "auction_ok.png"), search=page(W.SEARCH_BOX, "auction_search.png"))
+
+    class Found(Exception):
+        pass
+    keep = (C.tap, C.goto_tab, C.imwrite, C.screen, W.time)
+    try:
+        for wins in (0, 1, 3):
+            s = dict(page="pen", wins=wins, clock=0.0)
+
+            def tap(x, y):
+                p = s["page"]
+                if p == "won":                      # 視窗擋著,只有 OK 點得到
+                    if (x, y) == tuple(C.WON_OK):
+                        s.update(page="plaza", wins=s["wins"] - 1)
+                elif (x, y) == (110, 204):
+                    s["page"] = "farm"
+                elif p == "farm" and (x, y) == (450, 520):
+                    s["page"] = "won" if s["wins"] else "search"
+                elif p == "search" and (x, y) == (450, 1180):
+                    raise Found
+            C.tap, C.goto_tab, C.imwrite, C.screen = tap, lambda t: True, lambda *a: None, lambda: pages.get(s["page"], page())
+            W.time = types.SimpleNamespace(time=lambda: s["clock"], sleep=lambda n: s.__setitem__("clock", s["clock"] + n), strftime=lambda f: f)
+            try:
+                W.scan("blue", 1)
+                raise AssertionError("沒走到搜尋頁")
+            except Found:
+                pass
+    finally:
+        C.tap, C.goto_tab, C.imwrite, C.screen, W.time = keep
+        os.environ["MUMU_DEV"] = "127.0.0.1:1"
+    return "得標 0、1、3 隻都走得到搜尋頁"
+
+
+TESTS = dict(compile=t_compile, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction)
 
 
 def main():

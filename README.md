@@ -56,7 +56,7 @@ python deploy.py go C:\Temp\pig       # 副本跑 selftest.py → 等兩台都�
 powershell -ExecutionPolicy Bypass -File windows_tasks.ps1
 ```
 
-`python health.py` 檢查整套流程(登入期限、有沒有少巡、排程狀態、通知、圖鑑網站兩頁、沒存的程式);日報每天會跑。叫醒 AI 和行事曆通知靠 Claude CLI 的登入,**登入有期限**(看 `claude auth status`),到期前一週日報會提醒,只有本人能用 `claude auth login` 重新登入。CLI 建議的 `claude setup-token`(一年期)不能用:那種登入抓不到 Google 日曆連接器,通知會全部失效。
+`python health.py` 檢查整套流程(登入期限、有沒有少巡、排程的狀態和定義、通知、圖鑑網站兩頁一不一致、使用者的圖鑑進度有沒有備份到 `logs/my_codex/`、沒存的程式、日報說明的副本);日報每天會跑。叫醒 AI 和行事曆通知靠 Claude CLI 的登入,**登入有期限**(看 `claude auth status`),到期前一週日報會提醒,只有本人能用 `claude auth login` 重新登入。CLI 建議的 `claude setup-token`(一年期)不能用:那種登入抓不到 Google 日曆連接器,通知會全部失效。
 
 另外,Claude 桌面版的排程任務 `pig-farm-ai-checkin` 每天約 08:15 出一份日報。說明檔的副本在 [scheduled-tasks/pig-farm-ai-checkin/SKILL.md](scheduled-tasks/pig-farm-ai-checkin/SKILL.md);實際執行的是 `~/.claude/scheduled-tasks/pig-farm-ai-checkin/SKILL.md`,改那份之後要複製過來再提交:
 

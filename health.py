@@ -5,8 +5,8 @@ r"""系統健康檢查(2026-12-28):每天日報跑一次,平常全部正常;有�
 看什麼:
 - Claude CLI 登入期限:過期後叫醒 AI、拍賣提醒、行事曆通知全部停,只有使用者能登入 → 提早 7 天放進「今天要你做的」
 - 兩台巡場:24 小時內跑幾輪、有沒有中斷、跳過、跑太久、畫面卡住自己恢復幾次(hourly.py 每輪記一行 logs\patrol_runs.jsonl)
-- Windows 排程:有沒有被停用、不見、太久沒跑、上次結果不是 0
-- 行事曆通知送不出去的次數、磁碟空間、圖鑑網站兩頁是否一致、使用者自己的進度有沒有每天備份(logs\my_codex)、程式改了超過一天沒 commit、有沒有還沒 push 的
+- Windows 排程:有沒有被停用、不見、太久沒跑、上次結果不是 0,設定和 windows_tasks.ps1 的定義一不一樣
+- 行事曆通知送不出去的次數、磁碟空間、圖鑑網站兩頁是否一致、使用者自己的進度有沒有每天備份(logs\my_codex)、程式改了超過一天沒 commit、有沒有還沒 push 的、日報說明和專案裡的副本一不一樣
 check() → (todo, warn, info):todo = 只有使用者能做(HTML);warn = 有問題,日報的 AI 要寫一行;info = 參考數字。
 """
 import datetime, html, json, os, re, shutil, subprocess, sys, time
@@ -100,7 +100,15 @@ def tasks(now):
             warn.append(f"Windows 排程「{name}」{late / 60:.1f} 小時沒跑")
         elif x["result"] not in OK_RESULT:
             warn.append(f"Windows 排程「{name}」上次結果 {x['result']}{TASK_NOTE.get(x['result'], '')}")
-    return [], warn, [f"Windows 排程 {len(TASKS)} 個" + ("正常" if not warn else f",{len(warn)} 個有問題")]
+    name, odd = "", []
+    for x in run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "windows_tasks.ps1"]).splitlines():
+        if not x.startswith("  "):
+            name = x.split(":")[0]
+        elif not x.startswith("  啟用"):           # 被停用上面已經說了
+            odd.append(f"{name} 的{x.strip()}")
+    if odd:
+        warn.append(f"Windows 排程和定義不一樣:{';'.join(odd)[:300]}(該改的是排程 → windows_tasks.ps1 -Apply;該改的是定義 → 改那個檔)")
+    return [], warn, [f"Windows 排程 {len(TASKS)} 個" + ("正常" if not warn else f",{len(warn)} 個問題")]
 
 
 def notices(now):
@@ -138,7 +146,10 @@ def code(now):
     lines = run(["git", "-c", "core.quotepath=off", "status", "--porcelain"]).splitlines()
     left = [x[3:] for x in lines if x[3:].endswith((".py", ".md", ".ps1")) and os.path.exists(p := os.path.join(HERE, x[3:])) and os.path.getmtime(p) < old]
     ahead = run(["git", "rev-list", "--count", "origin/main..main"]).strip()
-    return [], ([f"程式改了超過一天還沒 commit:{'、'.join(left[:5])}"] if left else []) + ([f"有 {ahead} 個 commit 還沒 push"] if ahead not in ("", "0") else []), []
+    skill = os.path.join("scheduled-tasks", "pig-farm-ai-checkin", "SKILL.md")
+    a, b = (open(os.path.join(d, skill), encoding="utf-8").read() for d in (HERE, os.path.join(os.path.expanduser("~"), ".claude")))
+    return [], ([f"程式改了超過一天還沒 commit:{'、'.join(left[:5])}"] if left else []) + ([f"有 {ahead} 個 commit 還沒 push"] if ahead not in ("", "0") else []) + (
+        ["日報說明(~/.claude/scheduled-tasks)和專案裡的副本不一樣,要同步"] if a != b else []), []
 
 
 def check(now=None):
