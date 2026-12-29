@@ -452,6 +452,36 @@ def t_auction():
     return "得標 0、1、3 隻都走得到搜尋頁"
 
 
+def t_medal():
+    """拍賣提醒的小章:只餵最低次數,98% 以上拿得到才列(2026-12-29 使用者要求);大的照舊看 41kg。"""
+    import datetime as dt
+    import auction_weight as W
+    import medal_odds as O
+    F = O.site()
+    # 雜種豬不用餵;紅薯一次最多 +2.4kg(2.3 以下 98%);兩種飼料的兩種都要吃到;有體重條件的(#7 要 160kg 以上)不能太輕
+    assert [O.chance(1, kg)[0] for kg in (25.9, 26.0)] == [100, 0]
+    assert [round(O.chance(36, kg)[0], 6) for kg in (23.5, 23.6, 23.7)] == [100, 98, 96]
+    assert sorted(O.meals(12)) == ["紅薯", "素食MIX", "素食MIX"] and O.meals(85) == ["雜糧", "玉米"] and len(O.meals(590)) == 9
+    assert O.chance(7, 25)[0] == 0 < O.chance(7, 45)[0] and O.chance(1222, 20) == (None, None) and O.chance(803, 20) == (None, None)
+    assert all(sum(O.gains(O.meals(no)).values()) == 100 ** len(O.meals(no)) for no in F)
+    # 沒標準的不列;23kg 以下不一定列、24kg 以上不一定不列;已有章、沒登錄的照樣標出來;大小都符合的各列一次
+    soon = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=40)).strftime("%Y-%m-%d %H:%M:%S")
+    rec = lambda n, no, kg: dict(no=str(n), owner="9", oname="賣家", limit=soon, weight=kg - 22, price=100, bidcount=0, rare=1, food="0", sex="0", bType=no)
+    kept = W.load
+    W.load = lambda path: dict(miss=[36], s=[2], l=[8]) if path == W.MINE else kept(path)
+    try:
+        rows = W.pick([rec(1, 1, 25.9), rec(2, 85, 21.5), rec(3, 1222, 20), rec(4, 36, 23.6), rec(5, 2, 25), rec(6, 14, 41.0), rec(7, 14, 41.1), rec(8, 8, 45), rec(9, 410, 24.0)], 98, 41)
+        got = {x["key"]: (x["size"], x["own"], x["medal"]) for x in rows}
+        assert got == {"9-1-小": ("小", True, False), "9-4-小": ("小", False, False), "9-5-小": ("小", True, True), "9-7": ("大", True, False), "9-8": ("大", True, True),
+                       "9-9-小": ("小", True, False)}, got
+        title, body = W.report([x for x in rows if x["own"] and not x["medal"]], types.SimpleNamespace(chance=98, high=41))
+    finally:
+        W.load = kept
+    assert "小豬 2 隻、大豬 1 隻" in title and "小章機會 98% 以上" in body and "大於 41kg" in body and body.count("🏅") == 2 and "不用餵,機會 100%" in body
+    assert "沒資料" not in body and "灰姑娘豬" in body, "較舊的活動豬也要有名字"
+    return f"{sum(bool(p['small']) for p in F.values())} 種有小章標準;名單、文字、大小都對"
+
+
 def t_feed():
     """餵食迴圈(假的小屋和時鐘,跑真正的 routine._main):快餓的豬等不等、餓著在睡的先叫醒、等完回不到小屋。"""
     import contextlib, io
@@ -1159,7 +1189,7 @@ def t_weekly():
     return "母豬、進貨、狩獵、160kg 都照還差的做"
 
 
-TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, sows=t_sows)
+TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, sows=t_sows)
 
 
 def main():

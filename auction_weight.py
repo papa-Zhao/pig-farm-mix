@@ -1,9 +1,10 @@
-r"""拍賣場找「快結束、體重特別輕或特別重」的小豬(使用者自己的帳號拚大小獎章用;2026-12-26)。只看不出價。
+r"""拍賣場找「快結束、拿得到小章或體重特別重」的小豬(使用者自己的帳號拚大小獎章用;2026-12-26)。只看不出價。
 
 用法(遊戲資料夾):
-    python auction_weight.py                     找剩餘 1 小時內、體重 < 23kg 或 > 41kg 的,只印出來
+    python auction_weight.py                     找剩餘 1 小時內、小章機率 98% 以上或 > 41kg 的,只印出來
     python auction_weight.py --notify            排程用:有新找到的才送 Google 日曆提醒(notify.py),同一隻只報一次
-    選項: --low 23  --high 41  --hours 1         條件(小於 / 大於,不含剛好等於)
+    選項: --chance 98                            小章:只餵最低次數,長成後有這個 % 以上的機會拿到(每種豬的標準不同,medal_odds.py)
+          --high 41  --hours 1                   大章:小豬大於幾公斤(不含剛好等於);剩幾小時內
           --account money|blue                   只用這個帳號看(預設兩台都看再合併)
           --wait 30                              在巡場就等,最多等幾分鐘
 排程:工作排程器「養豬場 拍賣體重」每小時 :45,`pythonw auction_weight.py --notify`。
@@ -11,6 +12,8 @@ r"""拍賣場找「快結束、體重特別輕或特別重」的小豬(使用者
      → 兩台都看再合併。兩台都沒收錄的品種還是看不到。使用者自己沒收錄的在他的拍賣也搜尋不到
      (使用者 2026-12-26 確認)→ 不放進提醒,只寫幾隻沒列;名單是 my_codex.json,每日日報從圖鑑網站更新(codex_web_sync.py --mine)。
      使用者已經有章的也不提醒(2026-12-28 要求):大的看大章、小的看小章,分開算;同一份名單,只寫進 log。
+     小章 2026-12-29 從「< 23kg」改成看機率(使用者要求):每種豬上限不同,< 23kg 會漏掉 24~28kg 也穩拿的,也會報到拿不到的。
+     沒有小章標準的品種(1000 號以後的活動豬,由伺服器決定)算不出機率 → 不列。大章照舊看 > 41kg。
 運作:
   1. 等這台沒人用(lock 不在、離下一輪巡場還有 MARGIN 分鐘以上),建 lock。兩台同時進行。
   2. 養殖中心 → 拍賣 → 尋找(不設條件)→ 點「期限↑」變成快結束的在前 → 往下捲,
@@ -254,13 +257,16 @@ def run_scan(who, hours, newest=False):
 
 
 def names():
-    """pNo → (名字, 顏色, 要不要放牧),圖鑑 1-6 卷 + 活動豬。"""
+    """pNo → (名字, 顏色, 要不要放牧),圖鑑 1-6 卷 + 活動豬 + 圖鑑網站(較舊的活動豬只有那裡有)。"""
     d = json.load(open(os.path.join(HERE, "pig_about.json"), encoding="utf-8-sig"))
     out = {r[0]: (r[1], r[12], str(r[6]) == "1") for r in d["pigs"]}
     try:
         import event_pigs
         for r in event_pigs.rows():
             out.setdefault(r["pNo"], (r["name"], r["color"], bool(r["isExer"])))
+        import medal_odds
+        for no, p in medal_odds.site().items():
+            out.setdefault(no, (p["name"], {"其他": "特別", "粉": "粉紅"}.get(p["color"], p["color"] + "色"), p["graze"]))
     except Exception as e:                          # noqa: BLE001  活動豬資料壞了還是要能回報
         print(f"活動豬名單讀不到:{e}")
     return out
@@ -273,25 +279,30 @@ def load(path):
         return {}
 
 
-def pick(records, low, high):
-    """符合體重條件的,加上顯示用欄位,快結束的在前。畫面體重 = 記憶體體重 + 22(四捨五入到 0.1)。"""
+def pick(records, need, high):
+    """拿得到小章(只餵最低次數,機率 ≥ need%)或體重 > high 的,加上顯示用欄位,快結束的在前。
+    畫面體重 = 記憶體體重 + 22(四捨五入到 0.1)。兩種都符合的豬(小章上限很高的品種)各列一次。"""
+    import medal_odds
     from auction_species import WEIGHT_OFFSET, FOOD
     nm, rows, mine = names(), [], load(MINE)
     for r in records:
-        kg = round(r["weight"] + WEIGHT_OFFSET, 1)
-        if low <= kg <= high:
-            continue
+        no, kg = r["bType"], round(r["weight"] + WEIGHT_OFFSET, 1)
+        pct, top = medal_odds.chance(no, kg)
         end = ends_at(r)
-        name, color, graze = nm.get(r["bType"], (f"沒資料的品種 #{r['bType']}", "", False))
-        rows.append(dict(key=key(r), size="小" if kg < low else "大", kg=kg, name=name, pNo=r["bType"], rare=r["rare"], color=color,
-                         own=r["bType"] not in mine.get("miss", []), medal=r["bType"] in mine.get("s" if kg < low else "l", []), sex="♂" if r["sex"] == "0" else "♀", food=FOOD.get(r["food"], r["food"]), graze=graze,
-                         price=r["price"], bids=r["bidcount"], seller=r["oname"], end=end.strftime("%H:%M:%S"), end_ts=end.timestamp()))
+        name, color, graze = nm.get(no, (f"沒資料的品種 #{no}", "", False))
+        for size, ok, mark in (("小", pct is not None and pct >= need, "s"), ("大", kg > high, "l")):
+            if not ok:
+                continue
+            rows.append(dict(key=key(r) + ("" if size == "大" else "-小"), size=size, kg=kg, name=name, pNo=no, rare=r["rare"], color=color,
+                             own=no not in mine.get("miss", []), medal=no in mine.get(mark, []), sex="♂" if r["sex"] == "0" else "♀", food=FOOD.get(r["food"], r["food"]), graze=graze,
+                             price=r["price"], bids=r["bidcount"], seller=r["oname"], end=end.strftime("%H:%M:%S"), end_ts=end.timestamp(),
+                             odds=f"小章 ≤{top:g}kg,{medal_odds.meals_text(no)},機會 {int(pct)}%" if size == "小" else ""))
     return sorted(rows, key=lambda x: x["end_ts"])
 
 
 def text(x):
     return (f"{x['end']} 結束(剩 {max(0, x['end_ts'] - time.time()) / 60:.0f} 分)|{x['kg']:.1f}kg {x['name']} {x['sex']}|★{x['rare']} {x['color']}|{x['food']}{'、要放牧' if x['graze'] else ''}"
-            f"|{x['price']}pt({x['bids']} 標)|{x['seller']}" + ("" if x["own"] else "|⚠ 你還沒登錄,搜尋不到") + (f"|已有{x['size']}章" if x["medal"] else ""))
+            f"|{x['price']}pt({x['bids']} 標)|{x['seller']}" + (f"|{x['odds']}" if x["odds"] else "") + ("" if x["own"] else "|⚠ 你還沒登錄,搜尋不到") + (f"|已有{x['size']}章" if x["medal"] else ""))
 
 
 def card(x):
@@ -301,6 +312,7 @@ def card(x):
     return (f"<b>{html.escape(x['name'], quote=False)} {x['sex']} {x['kg']:.1f}kg</b><br>"
             f"⏰ <b>{x['end']}</b> 結束<br>"
             f"💰 {x['price']}pt" + (f"(出價 {x['bids']} 次)" if x["bids"] else "(沒人出價)") + "<br>"
+            + (f"🏅 {x['odds']}<br>" if x["odds"] else "") +
             f"🔍 ★{x['rare']} {x['color']}・{x['food']}" + ("・要放牧" if x["graze"] else "") + "<br>"
             f"👤 {html.escape(x['seller'], quote=False)}")
 
@@ -308,7 +320,7 @@ def card(x):
 def report(rows, a, missed=(), hidden=0):
     """通知的標題和內文(HTML)。2026-12-26 使用者要求改得好讀:一隻一塊,0 隻的不寫。"""
     parts, count = [], []
-    for s, icon, limit in (("小", "🔹", f"小於 {a.low:g}kg"), ("大", "🔶", f"大於 {a.high:g}kg")):
+    for s, icon, limit in (("小", "🔹", f"小章機會 {a.chance:g}% 以上"), ("大", "🔶", f"大於 {a.high:g}kg")):
         n = [x for x in rows if x["size"] == s]
         if n:
             count.append(f"{s}豬 {len(n)} 隻")
@@ -326,7 +338,7 @@ def report(rows, a, missed=(), hidden=0):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--low", type=float, default=23)
+    ap.add_argument("--chance", type=float, default=98)
     ap.add_argument("--high", type=float, default=41)
     ap.add_argument("--hours", type=float, default=1)
     ap.add_argument("--account", choices=list(ACCOUNTS))
@@ -348,7 +360,7 @@ def main():
     else:
         sys.stdout.reconfigure(encoding="utf-8")
     hours = a.hours + (SLACK / 60 if a.notify else 0)
-    print(f"===== {time.strftime('%Y-%m-%d %H:%M:%S')} 拍賣體重(<{a.low:g} 或 >{a.high:g}kg,{hours * 60:.0f} 分鐘內)")
+    print(f"===== {time.strftime('%Y-%m-%d %H:%M:%S')} 拍賣體重(小章機會 {a.chance:g}% 以上 或 >{a.high:g}kg,{hours * 60:.0f} 分鐘內)")
 
     todo = [a.account] if a.account else list(ACCOUNTS)
     end, got = time.time() + a.wait * 60, {}
@@ -401,7 +413,7 @@ def main():
         o = merged.get(key(r))
         if o is None or (r["bidcount"], r["price"]) > (o["bidcount"], o["price"]):
             merged[key(r)] = r
-    rows = pick(merged.values(), a.low, a.high)
+    rows = pick(merged.values(), a.chance, a.high)
     missed = [ACCOUNTS[w]["name"] for w in todo if w not in got or not got[w]["complete"]]
     # 報過的留到結標後 1 小時:看的途中剛好結標,以前會從名單消失 → 又被當成新的再報一次
     told = {k: v for k, v in old.get("told", {}).items() if v > time.time() - 3600}
