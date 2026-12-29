@@ -290,7 +290,30 @@ def t_guard():
             assert len(sent) == n + more, (auto, sent)
     finally:
         G.vm, G.time, G.recent, G.note, G.root, G.conf, G._c = keep
-    return "模擬器沒開才開;" + store_wait()
+    return "模擬器沒開才開;" + store_wait() + ";" + fresh_event()
+
+
+def fresh_event():
+    """期間限定狩獵場開了、地圖上卻沒有:開場前打開的遊戲才重開,而且只在能重開的時候。"""
+    import datetime as dt
+    import game_guard as G
+    keep = {k: getattr(G, k) for k in ("_c", "uptime", "conf", "recent", "outdated", "version", "reopen")}
+    try:
+        now = dict(dev=G.DEVICES["money"], up=7200, auto=True, n=0, old=None)
+        G._c, G.uptime, G.version = lambda: types.SimpleNamespace(DEVICE=now["dev"]), lambda: now["up"], lambda: 208
+        G.conf, G.recent, G.outdated = lambda: {**G.DEFAULT, "auto": now["auto"]}, lambda who: now["n"], lambda code: now["old"]
+        G.reopen = lambda money, stop: (True, "回到小屋", ["視窗"]) if money and stop else 1 / 0
+        ask = lambda **k: (now.update(k), G.refresh(True, dt.datetime.now() - dt.timedelta(hours=1)))[1]
+        assert ask() == (True, "回到小屋") and ask(up=1800) is None and ask(up=None) is None
+        for bad in (dict(dev=G.DEVICES["blue"]), dict(auto=False), dict(n=G.MAX_PER_DAY), dict(old="12-31 12:30")):
+            kept = dict(now, up=7200)
+            assert ask(up=7200, **bad) is None, bad
+            now.update(kept)
+        assert ask(up=7200) == (True, "回到小屋")
+    finally:
+        for k, v in keep.items():
+            setattr(G, k, v)
+    return "新場地沒出現會重開一次"
 
 
 def store_wait():
@@ -514,6 +537,8 @@ def t_event():
         sys.argv = argv
         os.environ["MUMU_DEV"] = "127.0.0.1:1"
     now, day = dt.datetime(2026, 12, 29, 18, 5), dt.date(2026, 12, 29)
+    show = H.hunt_plan_lines(dict(why="期間限定狩獵(只開到 01-03 12:00,不限張數):EVENT 券 9 張,先抓沒收過的", p=0, plan={}))
+    assert show[0].strip("─ ") == "狩獵:期間限定狩獵(只開到 01-03 12:00,不限張數)" and show[1:3] == ["  ・EVENT 券 9 張", "  ・先抓沒收過的"], show
 
     # 看板預告(兩次真的辨識結果;年份都讀壞了)
     tail = "可以抓到2026年月限定豬的期間限定狩獵場出現囉!|去年沒有GE刂的場主"
@@ -559,7 +584,7 @@ def t_event():
             # 什麼時候用券
             st = lambda n=17, today=0, **k: put("hunt_state_blue.json", dict(tickets=dict(EVENT=n), auto_runs=dict(date=time.strftime("%Y-%m-%d"), n=today, EVENT=today), **k))
             HD.HERE = d
-            opt = lambda t, done=(): (lambda o: o and (o["field"], o["limited"]))(HD.event_option("blue", done, (), t))
+            opt = lambda t, done=(): (lambda o: o and (o["field"], bool(o["limited"])))(HD.event_option("blue", done, (), t))
             st()
             assert opt(now) == ("活動狩獵", False) and opt(now, ["EVENT"]) is None, "沒有預告 → 照平常"
             put("board.json", {"money": {"hunts": want, "news": "2026-12-28 19:00"}, "blue": {"news": "2026-12-27 19:00"}})
@@ -573,7 +598,27 @@ def t_event():
             assert opt(on) == ("期間限定狩獵", True) and HD.event_result("blue", False, True) == 6 and opt(on) == ("活動狩獵", False), "一直進不去 → 改用平常的場地"
             assert HD.event_result("blue", True, True) == 0 == json.load(open(os.path.join(d, "hunt_state_blue.json"), encoding="utf-8"))["limited_fail"]
             st(n=0)
-            assert opt(on) is None and HD.event_option("money", (), (), on) is None
+            assert opt(on) is None
+
+            # 賺錢號:只有開著的兩天用活動券(使用者 2026-12-29),一樣先抓沒收過的;剛開、快關的幾分鐘不開新的;券多到打不完才先留空位
+            put("hunt_state_money.json", dict(tickets=dict(EVENT=28)))
+            st()
+            mny, m = lambda t, done=(): HD.event_option("money", done, (), t), lambda k: dt.timedelta(minutes=k)
+            a, b = dt.datetime(2027, 1, 1, 12), dt.datetime(2027, 1, 3, 12)
+            assert (mny(on)["field"], mny(on)["new"], mny(on)["limited"]) == ("期間限定狩獵", 24, (a, b, 2026)) and mny(on, ["EVENT"] * 5) is None
+            assert [bool(mny(t)) for t in (dt.datetime(2026, 12, 10), now, a, a + m(1), b - m(6), b - m(5), b + m(60))] == [False] * 3 + [True] * 2 + [False] * 2
+            assert opt(b - m(6)) == ("期間限定狩獵", True) and opt(b - m(5)) == ("活動狩獵", False)
+            assert [HD.limited_hold("money", t) for t in (a - m(241), a - m(240), a, a + m(1), on)] == [None, a, a, None, None] and HD.limited_hold("blue", a - m(60)) is None      # BLUE 17 張打得完
+            put("hunt_state_money.json", dict(tickets=dict(EVENT=28), limited_fail=6))
+            assert mny(on) is None, "一直進不去 → 賺錢號不改用平常的場地"
+
+            # 補品種的備援只有 BLUE 有名冊,賺錢號不能拿來用
+            os.mkdir(os.path.join(d, "logs"))
+            y0 = time.strftime("%Y-")
+            put("farm_state.json", {"pigs": [dict(no=9, bType=30, name="豬", note="01-01 12:40 hourly.py 補記 ★3")]})
+            for acc, n in (("blue", 1), ("money", 0)):
+                put(f"hunt_state_{acc}.json", dict(kept=[dict(time=y0 + "01-01 12:10", rare=3)]))
+                assert len(HD.backfill(acc, {})) == n, acc
         finally:
             B.STATE, E.SHIPPED, E.WEB, E.STATE, HD.HERE = keep
             V._cache.pop("rows", None)
@@ -588,40 +633,82 @@ def t_event():
     assert max(abs(a - b) for a, b in zip(A.new_on_map(img), (140, 1220))) < 6
     assert A.is_limited("期間限定狩獵|會出現月限定豬|一次會消費一張") and A.is_limited("2026年狩獵|消費") and not A.is_limited("特別活動狩獵|會出現月限定豬和特別活動豬的|一次會消費一張")
 
-    # 巡場:開著的兩天先用券、再輪到週任務的進貨;進不去 → 這輪照常進貨,而且叫醒 AI
-    order, need = [], []
+    # 場地在哪:另一個帳號找到的位置先試;開到別的場地要關掉;找到就記下來
+    spots, keepA = [], {k: getattr(A, k) for k in ("shot", "ocr", "find_text", "text_of", "screen", "new_on_map", "hunt_state", "save_state", "time", "log")}
+    tap0 = C.tap
+    try:
+        A.shot, A.ocr, A.screen, A.log, A.time = lambda *a: "", lambda *a: [], lambda: None, lambda *a: None, types.SimpleNamespace(sleep=lambda s: None)
+        C.tap = lambda x, y: spots.append((x, y))
+        here, saved = [None], []
+        A.text_of, A.save_state = lambda b: "期間限定狩獵|一次會消費一張" if spots[-1] == here[0] else "特別活動狩獵|會出現月限定豬|一次會消費一張", lambda **k: saved.append(k)
+
+        def look(at, told=None, label=None, new=None):
+            spots.clear(), saved.clear()
+            here[0], A.hunt_state = at, lambda acc=None: {"limited_xy": told} if told and acc == "money" else {}
+            A.find_text, A.new_on_map = lambda *a: label, lambda img: new
+            try:
+                A.open_limited(None)
+            except RuntimeError as e:
+                return str(e)
+            return [x for x in spots if x != A.DLG_CLOSE], saved[:]
+        assert look((300, 900), told=[300, 900], label=(500, 700)) == ([(300, 900)], [{"limited_xy": [300, 900]}])
+        assert look((500, 620), label=(500, 700), new=(140, 1220)) == ([(500, 700), (500, 620)], [{"limited_xy": [500, 620]}])
+        assert look((140, 1220), told=[300, 900], new=(140, 1220))[0] == [(300, 900), (140, 1220)]
+        assert "地圖上找不到" in look(None) and "打不開" in look(None, new=(140, 1220)) and spots.count(A.DLG_CLOSE) == 1
+    finally:
+        C.tap = tap0
+        for k, v in keepA.items():
+            setattr(A, k, v)
+
+    # 巡場(兩個帳號):開著的兩天先用券、再輪到週任務的進貨;進不去 → 這輪照常進貨,而且叫醒 AI
+    import game_guard as G
+    assert "## 期間限定狩獵場" in open(os.path.join(HERE, "rules_full.md"), encoding="utf-8").read()
+    order, need, did = [], [], []
     names = [(H, k) for k in ("run_py", "run_hunt", "record", "hunt_plan_lines", "stock_order_lines", "test_pick")] + [(HD, k) for k in (
-        "event_option", "event_result", "backfill", "kept_since")] + [(stock_plan, "rank"), (stock_plan, "best_buy"), (strategy, "get"), (W, "due")]
+        "event_option", "event_result", "backfill", "kept_since", "limited_hold", "mission_option")] + [(stock_plan, "rank"), (stock_plan, "best_buy"), (strategy, "get"), (W, "due"), (G, "refresh")]
     real = [(o, k, getattr(o, k)) for o, k in names]
     try:
         H.record, H.hunt_plan_lines, H.stock_order_lines, H.test_pick = lambda *a, **k: None, lambda x: [], lambda x: [], lambda *a: None
         H.run_py = lambda c, args, timeout=900: (0, (order.append("買"), "進貨 A級 第 1 頭 OK(小屋 7 頭)\n現況:\n點數 8900\n")[1] if args[0] == "buy.py" else "現況:\n點數 8000\n")
         HD.backfill, HD.kept_since, strategy.get = lambda a: [], lambda *a: set(), lambda a: dict(buy_grade="A", reserve_pt=0)
         stock_plan.rank, stock_plan.best_buy = lambda acc, pt, hunted, own: ([dict(kind="buy", grade="A", price=2000)], None), lambda o: o[0]
-        left, rc, fails = [2], ["0"], [0]
-        HD.event_option = lambda acc, done, own: dict(btn="EVENT", field="期間限定狩獵", limited=True, why="只開到 01-03 12:00,不限") if left[0] > 0 else None
+        left, rc, fails, lim, hold = [2], ["0"], [0], (dt.datetime(2027, 1, 1, 12), dt.datetime(2027, 1, 3, 12), 2026), [None]
+        HD.event_option = lambda acc, done, own: owns.append(set(own)) or (dict(btn="EVENT", field="期間限定狩獵", limited=lim, acc=acc, why="") if left[0] > 0 else None)
+        HD.limited_hold, HD.kept_since, back, owns = lambda acc: hold[0], lambda acc, t: {1199}, [None], []
+        G.refresh = lambda money, t: (order.append("重"), rc.__setitem__(0, "0"), back[0])[2] if t == lim[0] else 1 / 0
         HD.event_result = lambda acc, ok, lim: fails.__setitem__(0, 0 if ok else fails[0] + 1) or fails[0]
 
         def run_hunt(c, o, did, need):
             order.append("獵")
-            left[0], o["rc"] = left[0] - 1, rc[0]
-            return rc[0] == "0", 0, rc[0] == "0"
-        H.run_hunt, W.due = run_hunt, lambda acc, kind, t=None: kind == "buy"
+            assert o["acc"] == ("money" if c["dev"] else "blue")
+            left[0], o["rc"], o["said"] = left[0] - 1, rc[0][:1], "地圖上找不到期間限定狩獵場" if rc[0] == "2沒有" else ""
+            return o["rc"] == "0", 0, o["rc"] == "0"
+        H.run_hunt, W.due = run_hunt, lambda acc, kind, t=None: kind in due
+        due, HD.mission_option = ["buy"], lambda acc, pt, own=(): dict(btn="NORMAL", field="草原", acc=acc, why="")
 
-        def go():
-            order.clear(), need.clear()
+        def go(money, n=9, code="0", r=None):
+            order.clear(), need.clear(), did.clear(), owns.clear()
+            left[0], rc[0], back[0] = n, code, r
             st = {"equipment": {"小屋上限": 7, "木屑地板到期": "2099-01-01 00:00", "放牧場": True, "廣場上限": 6}}
             with contextlib.redirect_stdout(io.StringIO()):
-                H.auto_steps(False, H.cfg(False), "現況:\n點數 9000\n", st, 4, [], need, auto=True, fed=[])
+                H.auto_steps(money, H.cfg(money), "現況:\n點數 9000\n", st, 4, did, need, auto=True, fed=[])
             return "".join(order)
-        assert go() == "獵獵買" and not need, order
-        left[0], rc[0] = 9, "2"
-        assert go() == "獵買買買" and len(need) == 1 and "01-03 12:00" in need[0], (order, need)
-        assert go() == "獵買買買" and not need, "只在第一次失敗叫醒,之後照樣每輪再試"
+        for money, rest in ((False, "買買買"), (True, "買")):          # 賺錢號一次買滿,假的 buy.py 每次只買到 1 頭
+            assert go(money, 2) == "獵獵買" and not need and owns[:2] == [set(), {1199}], (order, owns)      # 第二場知道剛抓到什麼
+            assert go(money, 9, "2") == "獵" + rest and len(need) == 1 and "01-03 12:00" in need[0] and "rules_full.md" in need[0], (order, need)
+            assert go(money, 9, "2") == "獵" + rest and not need, "只在第一次失敗叫醒,之後照樣每輪再試"
+            assert go(money, 9, "2沒有", (True, "回到小屋")) == "獵重獵獵獵" and not need and fails == [0], (order, need)      # 地圖上沒有 → 重開遊戲再找
+            assert go(money, 9, "2沒有") == "獵重" + rest and len(need) == 1, "不能重開 → 照常進貨、叫醒 AI"
+            fails[0], due[1:] = 0, ["hunt"]
+            assert go(money, 9, "2沒有", (False, "停在更新畫面")) == "獵重" and len(need) == 1 and "回不到豬豬小屋:停在更新畫面" in need[0] and fails == [0], (order, need)
+            assert go(money, 1) == ("獵買買" if not money else "獵獵買"), "活動券打完 → 賺錢號週任務的狩獵、BLUE 週任務的進貨"
+            hold[0], due[1:] = lim[0], []
+            assert go(money, 0) == "" and not need and "空 3 格先留著,等 01-01 12:00" in did[0], (order, did)
+            hold[0] = None
     finally:
         for o, k, v in real:
             setattr(o, k, v)
-    return "留券、先抓沒收過的、標章、找新場地、巡場順序"
+    return "留券、先抓沒收過的、標章、找新場地、兩個帳號的巡場順序"
 
 
 def t_auction():
@@ -1682,6 +1769,9 @@ def t_sows():
         left = lambda n, cnt: (more.__setitem__(0, n), setattr(plaza, "peek_count", lambda: (cnt, 6)), RT.money_keep("豬", dict(no=1)))[2]
         with contextlib.redirect_stdout(io.StringIO()):
             assert left(3, 2) and not left(1, 2) and not left(0, 0) and not left(9, 3)                      # 等著的夠了、任務做完、滿 3 頭 → 出貨
+            more[0] = 3
+            plaza.peek_count = lambda: (2, 6)
+            assert RT.money_keep("豬", dict(no=1, breed=dict(event=False))) and not RT.money_keep("豬", dict(no=1, breed=dict(event=True))) and not RT.money_keep("豬", dict(no=1, sick=True)), "活動豬、病豬不能配種"
         ran = []
         H.run_py = lambda c, a, timeout=900: (ran.append(a[0]), (0, ""))[1]
         for mission, n in ((True, 0), (None, 1)):

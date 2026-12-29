@@ -39,3 +39,9 @@ routine.py ships them automatically. Only if it prints 病豬 自動出貨失敗
 
 ## Poop cleaner
 hourly.py's 清便便 line covers alive/stuck/log, restarts a stale cleaner and clears a stuck flag once routine.py has a clean pen screen. If it still shows 卡住 (as 需要AI): read the stuck file's screenshot, close whatever is open, delete the stuck file, warn line. Look after ONLY your own emulator's cleaner.
+
+## 期間限定狩獵場(兩個帳號;一年一次、只開兩天)
+需要AI「期間限定狩獵場進不去或中途出錯」時(地圖上的位置程式沒看過;巡場每輪會自己再試,你只要告訴它在哪):
+1. 看 `logs\hunt_auto.log`(賺錢號 `logs\hunt_auto_money.log`)最後幾行,和 `captures\hunt\` 檔名有自己帳號(blue / money)、最新的 `*_limited_map.png`(小豬狩獵地圖)、`*_limited.png`(點了之後)、`*_error.png`。
+2. 在地圖上找到「期間限定狩獵」那個圖的中心(900x1600 座標),用 python 改 `hunt_state_blue.json`(賺錢號 `hunt_state_money.json`):加 `"limited_xy": [x, y]`、`"limited_fail": 0`(其他欄位不動)。下一輪巡場就會點那裡;兩個帳號的地圖一樣,填一邊另一邊也會用。
+3. 圖上根本沒有這個場地(程式已經重開過遊戲再找一次)= 活動還沒開或提早結束 → 不改,照實寫。不要自己開狩獵、不要用券、不要改程式。

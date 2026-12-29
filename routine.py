@@ -782,6 +782,8 @@ def money_keep(name, q):
     2026-12-29:滿了之後,週任務「配種出 N 隻」還差的時候照樣放(codex_breed.money_left)。
     配種次數看 account_snapshot.json(日報每天讀一次);頭數現場讀廣場分頁,讀不到或已滿 → 照舊出貨。
     回傳留種說明,None = 出貨。"""
+    if q.get("sick") or (q.get("breed") or {}).get("event"):      # 病豬、活動豬不能配種 → 直接出貨(活動圖鑑也是出貨才登錄,2026-12-29)
+        return None
     import codex_breed
     cap, left = int((_jload("breed_keep.json", {}).get("money") or {}).get("max_plaza", 0)), codex_breed.money_left()
     if left <= 0 or cap <= 0:

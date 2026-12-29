@@ -355,6 +355,15 @@ def ensure(money):
         return dict(msgs=[f"遊戲開多久的檢查沒做成:{e}"], done=None, fail=None)
 
 
+def refresh(money, opened):
+    """期間限定狩獵場開了(opened)、地圖上卻找不到:遊戲是開場前打開的 → 重開一次,讓它重新讀活動資料(2026-12-29,hourly.py 用自己的 lock 呼叫)。
+    回傳 (回到小屋了?, 說明);開場後才打開的、不能重開 → None。"""
+    who, up = "money" if money else "blue", uptime()
+    if _c().DEVICE != DEVICES[who] or up is None or time.time() - up >= opened.timestamp() or not conf()["auto"]:
+        return None
+    return None if recent(who) >= MAX_PER_DAY or outdated(version()) else reopen(money, True)[:2]
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     a = sys.argv[1:]

@@ -626,9 +626,9 @@ SNAIL_POS = (275, 865)
 LASSO_NEXT, LASSO_PREV, LASSO_BADGE = (683, 632), (217, 632), (358, 529)
 
 
-def hunt_state():
+def hunt_state(acc=None):
     try:
-        return json.load(open(os.path.join(HERE, f"hunt_state_{A.account}.json"), encoding="utf-8"))
+        return json.load(open(os.path.join(HERE, f"hunt_state_{acc or A.account}.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -813,15 +813,17 @@ def is_limited(t):
 
 def open_limited(img):
     """點地圖上的期間限定狩獵場(只開兩天,位置沒看過),打開選券視窗;打不開 → raise。
-    先試 hunt_state_<帳號>.json 的 limited_xy(AI 看圖後填的 [x, y]),再找標籤的字(藝術字,讀到「限定」就算),最後試跟平常的地圖比多出來的那一塊。"""
+    先試 hunt_state_<帳號>.json 的 limited_xy(上次點對的,或 AI 看圖後填的 [x, y];兩個帳號的地圖一樣,哪邊找到都能用),
+    再找標籤的字(藝術字,讀到「限定」就算),最後試跟平常的地圖比多出來的那一塊。"""
     shot(img, "limited_map")
     p, new = find_text(ocr(img, MAP_AREA), "期間限定", "限定", "2026年", "2027年", "2028年"), new_on_map(img)
-    told = hunt_state().get("limited_xy")
-    log(f"期間限定狩獵:AI 填的 {told}、標籤 {p}、地圖多出來的 {new}")
-    for x, y in ([told] if told else []) + ([p, (p[0], p[1] - 80)] if p else []) + ([new] if new else []):      # 圖在標籤上面約 80px
+    told = [s["limited_xy"] for s in (hunt_state(), hunt_state("money" if A.account == "blue" else "blue")) if s.get("limited_xy")]
+    log(f"期間限定狩獵:記過的 {told}、標籤 {p}、地圖多出來的 {new}")
+    for x, y in told + ([p, (p[0], p[1] - 80)] if p else []) + ([new] if new else []):      # 圖在標籤上面約 80px
         C.tap(x, y); time.sleep(1.8)
         t = text_of(ocr(screen(), (100, 450, 800, 1200)))
         if is_limited(t):
+            save_state(limited_xy=[int(x), int(y)])
             return
         if "消費" in t or "練習狩獵" in t:                # 開到別的場地 → 關掉,試下一個位置
             C.tap(*DLG_CLOSE); time.sleep(1.2)
@@ -958,6 +960,8 @@ def save_state(**kw):
         st["mushroom_fail"] = 0 if kw["mushroom_fail"] == 0 else st.get("mushroom_fail", 0) + 1
     if "apple_fail" in kw:                    # 用了蘋果卻抓到另一個性別;2 次就不再用(hunt_daily.options)
         st["apple_fail"] = st.get("apple_fail", 0) + 1
+    if "limited_xy" in kw:
+        st["limited_xy"] = kw["limited_xy"]
     if "aids" in kw:                          # 蝸牛/大套索的試用結果 {名稱: ok/bad};bad 要重試就刪掉
         st["aids"] = kw["aids"]
     if kw.get("kept"):
@@ -990,8 +994,7 @@ def hunt(plan):
         back_pen()
     tickets, img = open_ticket_dialog(tbtn)
     log(f"券:{tickets}")
-    if not A.dry:
-        save_state(tickets=tickets)
+    save_state(tickets=tickets)
     if A.dry:
         back_pen()
         return 0, None, f"dry:小屋 {pc} 券 {tickets}"
