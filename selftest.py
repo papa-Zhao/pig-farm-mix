@@ -551,12 +551,17 @@ def t_feed():
     import routine as RT
     C, R = RT.C, RT.R
 
-    def run(pigs, *argv, home=True, wakeable=True, user=False, slow=120, heavy=()):
-        """pigs:{no: (幾分鐘後餓, 在睡?)} → 餵了誰(照順序)、第幾分鐘結束、切頁幾次、代碼、輸出。user:等豬時使用者切到別頁。"""
+    def run(pigs, *argv, home=True, wakeable=True, user=False, slow=120, heavy=(), at={}):
+        """pigs:{no: (幾分鐘後餓, 在睡?)} → 餵了誰(照順序)、第幾分鐘結束、切頁幾次、代碼、輸出。user:等豬時使用者切到別頁。
+        at:{no: 位置,或「過幾秒 → 位置」},沒寫的站得很開。"""
         clk, iv = [1.8e9], 47
         last, asleep, fed, wakes = {n: clk[0] + (d - iv) * 60 for n, (d, _) in pigs.items()}, {n for n, (_, z) in pigs.items() if z}, [], []
 
         class Pen:
+            def pos(self, n):
+                p = at.get(n, (-430 + 180 * n, 1186))
+                return p(clk[0] - 1.8e9) if callable(p) else p
+
             def pigs(self):
                 m = {n: (clk[0] - last[n]) / 60 for n in sorted(pigs)}
                 return [dict(no=n, tex=n, addr=n, x=100 * n, y=900, bType=1, sex="♂", sick=False, status=0, linked=True, shippable=False, weight=0,
@@ -604,6 +609,29 @@ def t_feed():
     assert run(real)[:2] == ([], 0) and run({1: (2, 0)})[0] == [1]                                # 手動/AI 跑:只等 3 分鐘內的
     assert run({1: (-5, 0), 2: (-5, 0), 3: (-5, 0)}, heavy=[3])[0] == [3, 1, 2]                    # 要增重的先餵,免得先搶別頭的雜糧
     assert boars[-1] == [1, 2, 3], boars                                                          # 餵之前先挑好要留哪頭精英 ♂
+    three, far = {n: (-5, 0) for n in (1, 2, 3)}, (800, 1186)
+    assert run(three, heavy=[3], at={1: (450, 850)})[0] == [1, 3, 2]                               # 1 站在飼料的落點:先餵牠免費的,飽了就不會搶 3 的
+    assert run(three, heavy=[3], at={1: (720, 1186), 3: far})[0] == [2, 3, 1]                      # 1 站在 3 旁邊:先餵別頭,再等
+    assert run({1: (-5, 1), 2: (-5, 0), 3: (-5, 0)}, heavy=[3], at={1: (450, 850)})[0][0] == 3     # 睡著的不會搶
+    assert run({1: (30, 0), 2: (-5, 0), 3: (-5, 0)}, heavy=[3], at={1: (450, 850)})[0][0] == 3     # 還沒餓的也不會
+    fed, end, *_ = run(three, heavy=[3], at={1: (450, 850), 3: lambda t: (520, 900) if t < 22 else far})
+    assert fed == [2, 1, 3], fed                                                                  # 兩頭擠在落點:先餵站得遠的,3 走開後先餵 1
+    fed, end, *_ = run(three, heavy=[3], at={1: (450, 850), 3: (520, 900), 2: (400, 820)})
+    assert sorted(fed) == [1, 2, 3] and fed[0] == 3 and 6.9 < end < 7.6, (fed, end)                # 一直不走開:等 1 分鐘就照原本的順序,不會卡住
+    assert run(three, at={1: (450, 850), 2: (460, 850), 3: (440, 850)})[1] == 6                    # 都吃免費的:不用等
+    pig = lambda no, *likes, b=1: dict(no=no, addr=no, bType=b, sick=False, shippable=False, can_eat=True, asleep=False, breed=dict(name="豬", likes=list(likes) or ["不挑食"]))
+    pos, dear, acorn, keep = {1: far, 2: (450, 850)}, pig(1, "高級MIX", b=9), pig(1, "橡子", b=7), RT.weight_food
+    pen, thief = types.SimpleNamespace(pos=pos.get), lambda *likes: RT.rivals(pen, dear, "高級MIX", [dear, pig(2, *likes)])
+    try:
+        RT.weight_food = lambda q: None
+        assert (thief(), thief("高級MIX", "松露"), thief("紅薯")) == ([2], [2], [])                  # 挑食的只搶自己吃的那幾種
+        pos[1] = (-380, 700)
+        assert thief() == [] and pos.update({2: (0, 850)}) is None and thief() == [2]              # 在左頁:落點是左頁的中間
+        line = [(-2, 1, 1, acorn, "橡子"), (0, 0, 2, pig(2), "雜糧")]
+        assert RT.next_to_feed(pen, line, [acorn, line[1][3]]) is line[0]                          # 只能吃橡子的那種還是最先餵
+        assert RT.where(types.SimpleNamespace(), dict(addr=1, x=5, y=6)) == (5, 6)                 # 讀不到位置 → 用剛掃描到的
+    finally:
+        RT.weight_food = keep
     fed, end, _, code, out = run(real, "--stay", "14")
     assert fed == [1, 2, 3, 4, 5, 6] and end < 17 and code == 0 and "等快餓的豬" in out, (fed, end, out)
     fed, end, wakes, *_ = run({1: (-5, 1), 2: (10, 0)}, "--stay", "14")
@@ -714,7 +742,7 @@ def t_meal():
                 clk[0] += 0.6
                 if abs(x - fx) < 45 and abs(y - fy) < 25:                                          # 抓得到才會動
                     g["spot"], g["moved"] = (x2, y2), g["moved"] or clk[0]
-        pen = types.SimpleNamespace(p=1, pos=pos, asleep=lambda a: False, addr_of=lambda *a: scanned(7), sprite_addrs=lambda: scanned([(7, ""), (8, "")]),
+        pen = types.SimpleNamespace(p=1, pos=pos, asleep=lambda a: False, addr_of=lambda *a: scanned(7), mates=lambda a: [], sprite_addrs=lambda: scanned([(7, ""), (8, "")]),
                                     meals_all=lambda: scanned(lambda: {n: 3 + (n == eater and eaten()) for n in (7, 8)}))
         ground = lambda pen, a=None: scanned(lambda: {FOOD: pos(FOOD)} if g["buy"] and clk[0] >= g["buy"] + drop and not eaten() else {})
         fake = types.SimpleNamespace(time=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), strftime=time.strftime, localtime=time.localtime)

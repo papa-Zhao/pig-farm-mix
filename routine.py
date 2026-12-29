@@ -14,6 +14,7 @@ AI 巡場一開始跑它;只有它印出「需要AI」的事才要看畫面處�
 - 餵食:只餵【可餵】的,照飼料價格低 → 高的順序餵,每餵一頭重讀記憶體;看整欄誰吃到(被搶吃會寫出來)。不挑食 → 雜糧。挑食 → 已達最少餵食次數就不餵;喜歡的食物還有沒吃過的先餵(便宜的先),
   都吃過就餵最便宜的喜歡食物。挑食豬絕不給雜糧。
   例外(2026-12-22):伊比利亞豬(橡子餵食)會搶吃雜糧而養成失敗 → 一餓就最先餵橡子,達標後也繼續餵(見 GUARD)。
+  例外(2026-12-29):要體重的先餵;300pt 以上的飼料,落點或牠旁邊 160px 內有別隻醒著又餓的 → 先餵別隻,都餵不了最多等 1 分鐘(見 next_to_feed)。
 - 對話框只點 好(餵食確認)/ 出貨流程的固定按鈕;看到不認得的畫面就停下,存截圖,印「需要AI」。
 結束代碼:0 = 正常(可能有「需要AI」行);2 = 畫面不對/讀記憶體失敗,AI 要看截圖。
 """
@@ -304,8 +305,21 @@ class Pen:
         x, y = struct.unpack("<ff", read(self.p, addr + 0x50, 8))
         return round(M.S * x + M.PEN_DX), round(1600 - M.S * y + M.PEN_DY)
 
+    def mates(self, addr):
+        """和 addr 在同一個圖層的豬(含牠自己)[(位址, 貼圖)]:直接讀圖層的子物件清單,0.1 秒(掃整個記憶體 0.7 秒)。
+        addr 不在清單裡了(小屋重新載入過)、讀不到 → []。"""
+        try:
+            mp = C.mumu_poop
+            layer = struct.unpack("<Q", read(self.p, addr + mp.PARENT_OFF, 8))[0] & mp._PTR
+            hits = [(a, name) for a, vt, _, name in game_layout.look(self.p, game_layout.kids(self.p, layer)) if vt == M.A["pig"]]
+        except (OSError, TypeError, struct.error):
+            return []
+        return hits if any(a == addr for a, _ in hits) else []
+
     def addr_of(self, tex, near=None, addr=None):
         """貼圖 pig{tex} 的 sprite 位址;M.state() 給的 addr 還在就直接用,否則同貼圖取最靠近 near=(x,y) 的。"""
+        if any(a == addr and t.startswith(f"pig{tex:03d}_") for a, t in self.mates(addr)):
+            return addr
         hits = [a for a, t in self.sprite_addrs() if t.startswith(f"pig{tex:03d}_")]     # 貼圖名有補零:pig047_
         if addr in hits:
             return addr
@@ -966,6 +980,46 @@ def snatchers(pigs, food):
             and (g["can_eat"] or g["eat_in_min"] < GUARD_MARGIN)]
 
 
+NEAR = 160                                # px:醒著又餓的豬離飼料這麼近就可能吃掉
+DEAR = 300                                # pt:這個價錢以上的飼料,別隻餓著的豬在旁邊就先不買
+CLEAR_WAIT = 60                           # 秒:一輪最多為了等旁邊的豬走開多花這麼久
+
+
+def would_eat(g, food):
+    """g 現在看到地上的 food 會不會吃:醒著、餓了,而且是牠吃的(挑食的只吃喜歡的;GUARD 那種什麼都吃)。"""
+    return not g.get("asleep") and g["can_eat"] and (g["breed"]["likes"] == ["不挑食"] or food in g["breed"]["likes"] or guarded(g))
+
+
+def where(pen, q):
+    """豬現在的位置(右頁座標);讀不到 → 上次掃描時的。"""
+    try:
+        return pen.pos(q["addr"])
+    except Exception:                     # noqa: BLE001
+        return q["x"], q["y"]
+
+
+def rivals(pen, q, food, pigs):
+    """現在餵 q 這份 food,會被旁邊誰吃錯:貴的被別隻吃掉,或要吃好料的(heavy)吃到這份便宜的。
+    買了的飼料先落在畫面中間(牠那一頁),再拖到牠旁邊 → 兩個地方都看。"""
+    x, y = where(pen, q)
+    spots = (FOOD_DROP[0] - (C.PAGE_SHIFT if x < C.EDGE else 0), FOOD_DROP[1]), (x, y)
+    out = []
+    for g in pigs:
+        if g["no"] != q["no"] and would_eat(g, food) and (PRICE[food] >= DEAR or heavy(g)):
+            gx, gy = where(pen, g)
+            if min((gx - a) ** 2 + (gy - b) ** 2 for a, b in spots) < NEAR ** 2:
+                out.append(g["no"])
+    return out
+
+
+def next_to_feed(pen, line, pigs):
+    """line = 照原本順序排好的 [(…, no, q, food)] → 第一頭旁邊沒有誰會吃錯的;都有 → None(等牠們走開)。
+    2026-12-29:兩份 800pt 的高級MIX 一落地就被旁邊餓著的豬吃掉;先餵旁邊那頭(免費雜糧),牠飽了就不會搶。"""
+    if guarded(line[0][3]) or not any(PRICE[t[4]] >= DEAR or heavy(t[3]) for t in line):
+        return line[0]
+    return next((t for t in line if not rivals(pen, t[3], t[4], pigs)), None)
+
+
 def soon_hungry(pigs, budget, held=()):
     """剩下的等待秒數(budget)內會餓的豬裡,最快那頭還要幾秒;沒有 → 0。在睡的也等(餓了可以切頁叫醒)。
     held:長成了但留著餵滿 10 次的,也等(早點餵滿、早點空出位置)。"""
@@ -1109,10 +1163,12 @@ def foods_on_ground(pen, pig_addr=None):
     if layer and not M.A["food"]:       # 遊戲更新後第一次餵:從圖層的子物件認出飼料是哪一類
         game_layout.learn_food(pen.p, layer)
     # 類別 A["food"]、貼圖 foodNN.png 且掛在小屋圖層上的 = 地上的飼料
-    for a, x, y in mp.census(pen.p, area=(-5000, 5000, -5000, 5000)).get(M.A["food"], []):
-        if (read(pen.p, a + M.TEX_OFF, 4) == b"food"
-                and struct.unpack("<Q", read(pen.p, a + mp.PARENT_OFF, 8))[0] & mp._PTR == layer):
-            out[a] = (round(M.S * x + M.PEN_DX), round(1600 - M.S * y + M.PEN_DY))
+    try:
+        for a, vt, _, name in game_layout.look(pen.p, game_layout.kids(pen.p, layer)) if layer else ():
+            if vt == M.A["food"] and name.startswith("food"):
+                out[a] = pen.pos(a)
+    except (OSError, struct.error):       # 小屋剛好重新載入 → 當作沒看到,呼叫端會再讀
+        pass
     return out
 
 
@@ -1192,7 +1248,8 @@ def feed(pen, pig, food, group):
     stuck = 0                             # 連續幾次拖了沒動(被豬蓋住)
     mp = C.mumu_poop
     layer = (struct.unpack("<Q", read(pen.p, addr + mp.PARENT_OFF, 8))[0] & mp._PTR) if addr else mp.pen_layer(pen.p)
-    other_addrs = [a for a, _ in pen.sprite_addrs() if a != addr]
+    others = lambda: [a for a, _ in pen.mates(addr) or pen.sprite_addrs() if a != addr]
+    other_addrs = others()
     wakes, weights = 0, {}
     bubbles = not bubble_log.done()       # 泡泡對照圖收齊了就不用讀體重(每次多掃一次記憶體)
 
@@ -1225,7 +1282,7 @@ def feed(pen, pig, food, group):
         if not addr:
             return False
         layer = struct.unpack("<Q", read(pen.p, addr + mp.PARENT_OFF, 8))[0] & mp._PTR
-        other_addrs = [a for a, _ in pen.sprite_addrs() if a != addr]
+        other_addrs = others()
         ground = foods_on_ground(pen, addr)
         near = [f for f, (fx, fy) in ground.items() if abs(fx - FOOD_DROP[0]) + abs(fy - FOOD_DROP[1]) < 60]
         mine = (near or list(ground) or [None])[0]     # 飼料會回到落點;疊在一起的分不出來,拖到哪份都一樣
@@ -1243,7 +1300,7 @@ def feed(pen, pig, food, group):
                 mine = next((f for f in foods_on_ground(pen, addr) if f not in had), None)
                 if mine is not None or time.time() > end:
                     break
-                time.sleep(1)
+                time.sleep(0.3)
         if mine is not None:
             pos = still(pen, mine)
         elif attempt == 0:
@@ -1516,6 +1573,7 @@ def _main():
         sleepers, wakes = {}, 0            # 在睡的豬先跳過,其他餵完再切頁叫醒(2026-12-24,以前是等 60 秒)
         guard_wait = 0                     # 2026-12-22:等會搶吃的豬變餓,已等幾次(每次 30 秒)
         hungry_waited = 0                  # 2026-12-22:等快餓的豬,已等幾秒(上限 HUNGRY_WAIT)
+        clear_wait = 0                     # 2026-12-29:等會搶貴飼料的豬走開,已等幾秒(上限 CLEAR_WAIT)
         while True:
             if not DRY:
                 pigs, wood = pen.pigs()
@@ -1569,7 +1627,13 @@ def _main():
             if time.time() > feed_until:
                 say("餵食延後 " + "、".join(f"{t[3]['breed']['name']} no{t[2]}" for t in todo) + ":這輪餵太久了,留到下一輪")
                 break
-            _, _, no, q, food = min(todo, key=lambda t: t[:3])
+            todo.sort(key=lambda t: t[:3])
+            turn = todo[0] if DRY else next_to_feed(pen, todo, known)
+            if turn is None and clear_wait < CLEAR_WAIT:
+                clear_wait += 5
+                time.sleep(5)
+                continue
+            _, _, no, q, food = turn or todo[0]
             if not auto_ok(q, "feed"):
                 say(f"no{no} {q['breed']['name']} 可餵,但同圖的豬分不出是哪頭(下次再餵)")
                 skipped.add(no)
