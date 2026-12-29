@@ -4,12 +4,15 @@ r"""小屋上方的活動看板(出貨活動):每天看一次、到了領獎期�
     python event_board.py [money]            # 看一次:報名了沒、出貨幾頭、活動和領獎期間;在領獎期間就領
     python event_board.py [money] --due      # 只問「現在要不要看」(不碰遊戲):印 DUE=1 / DUE=0
     python event_board.py [money] --in-lock  # hourly.py 在自己的 lock 底下呼叫
+    python event_board.py --hunt "2027-01-01 12:00" "2027-01-03 12:00" 2026   # 手動記一場期間限定狩獵(看板圖上有、程式沒讀到時)
+看板下面的預告也讀(2026-12-29):「期間限定狩獵」= 只開兩天、用活動券、抓得到去年全部月限定豬的場地 → 活動券先留著(hunt_daily.event_option)。
+看板換了內容 → 記 news,日報的 AI 看一次圖。
 看板獎勵不是達標就自動給:活動結束後約 3 天內要點看板領,逾期作廢(2026-12 聖誕活動:12/24 12:00 ~ 12/27 23:59)。
 輸出給 hourly 用的行:「自動:…」寫進紀錄、「需要AI:…」叫醒 AI。
 還沒看過的畫面(領獎、報名)只做這幾件事:按 OK、按寫著「領取」的鈕;畫面有 購買/儲值/pt/影片 就不按。每一步都存截圖。
 狀態檔 event_board.json;截圖 captures\event_<帳號>_*.png(每次覆蓋)。
 """
-import datetime as dt, json, os, re, sys, time
+import datetime as dt, difflib, json, os, re, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "event_board.json")
@@ -40,6 +43,42 @@ def when(s):
         return dt.datetime.strptime(s or "", FMT)
     except ValueError:
         return None
+
+
+def hunts(text, now):
+    """看板預告的期間限定狩獵 → [{from, to, year}];year = 抓得到哪一年的月限定豬。
+    預告的年份是藝術字,常讀壞(2027/1/1 → 202刃1/1)→ 只認月日時間,年份取離現在最近的。"""
+    day = r"(1[0-2]|[1-9])/(\d{1,2})[(（《](\d{1,2})[:：](\d{2})"
+    out = []
+    for m in re.finditer(r"活動期間.{0,20}?" + day + r"[)）]?~" + day, re.sub(r"[〜～~\-－—一]+", "~", text)):
+        about = m.string[max(0, m.start() - 60):m.end() + 150]
+        if not re.search("限定狩獵|限定豬", about):
+            continue
+        g = [int(x) for x in m.groups()]
+        try:
+            a = min((dt.datetime(now.year + k, *g[:4]) for k in (-1, 0, 1)), key=lambda x: abs(x - now))
+            b = dt.datetime(a.year, *g[4:])
+        except ValueError:
+            continue
+        b = b.replace(year=b.year + 1) if b < a else b
+        y = re.search(r"(20\d\d)年.{0,3}(?:月限定|狩獵)", about)
+        if b > now and b - a < dt.timedelta(days=15):
+            out.append(dict([("from", a.strftime(FMT)), ("to", b.strftime(FMT)), ("year", int(y[1]) if y else a.year - 1)]))
+    return out
+
+
+def limited(now=None):
+    """還沒結束、最近的一場期間限定狩獵 (開始, 結束, 哪一年的豬);沒有 → None。兩個帳號哪個讀到都算。"""
+    got = [(when(h.get("from")), when(h.get("to")), h.get("year")) for s in load().values() for h in s.get("hunts") or []]
+    return min((x for x in got if x[0] and x[1] and x[1] > (now or dt.datetime.now())), default=None)
+
+
+def note_hunts(s, new, now):
+    """記進這個帳號的狀態;過期的丟掉。回傳這次才知道的。"""
+    old = [h for h in s.get("hunts") or [] if (when(h.get("to")) or now) > now]
+    fresh = [h for h in new if h not in old]
+    s["hunts"] = old + fresh
+    return fresh
 
 
 def claimable(s, now):
@@ -149,6 +188,10 @@ def run(money):
     else:
         C.tap(*PAGE_X); time.sleep(1.2)
     a, b, ca, cb = periods(page, now)
+    for h in note_hunts(s, hunts(page, now), now):
+        print(f"自動:看板預告 {h['from'][5:]} ~ {h['to'][5:]} 期間限定狩獵(抓得到 {h['year']} 年的月限定豬),活動券先留著")
+    if difflib.SequenceMatcher(None, page[:600], old.get("page") or "").ratio() < 0.7:      # 換了內容(同一頁每天讀到的字差一點點)
+        s["page"], s["news"] = page[:600], now.strftime(FMT)
     if b and b != old.get("end"):               # 換了一個活動 → 重新計
         s.update(claimed=False, tries=0, asked=False)
     for k, v in (("start", a), ("end", b), ("claim_from", ca), ("claim_to", cb)):
@@ -180,6 +223,15 @@ def main():
     acc = "money" if money else "blue"
     if "--due" in sys.argv:
         print("DUE=%d" % due(load().get(acc, {})))
+        return 0
+    if "--hunt" in sys.argv:
+        a, b, y = sys.argv[sys.argv.index("--hunt") + 1:][:3]
+        if not (when(a) and when(b) and when(a) < when(b)):
+            sys.exit("時間要寫成 2027-01-01 12:00")
+        s = load().get(acc, {})
+        note_hunts(s, [{"from": a, "to": b, "year": int(y)}], dt.datetime.now())
+        save(acc, s)
+        print("期間限定狩獵:", s["hunts"])
         return 0
     lock = os.path.join(HERE, "busy_money.lock" if money else "busy.lock")
     mine = "--in-lock" not in sys.argv

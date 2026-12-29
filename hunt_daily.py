@@ -17,7 +17,10 @@ import json, os, re, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPECIAL_DAILY = 2                 # 稀有券每天最多自動用幾次(使用者 2026-12-15)
 EVENT_DAILY = 2                   # 活動券每天最多用幾張(2026-12-22 使用者要求用活動券;一張佔一格約 10~16 小時,不讓它擠掉收圖鑑)
+EVENT_SAVE = 14                   # 期間限定狩獵場(一年一次、開兩天,抓得到去年全部的月限定豬)開始前幾天起,活動券先留著(2026-12-29)
 EVENT_STOP = 2                    # 活動狩獵連續失敗幾次就停用(hunt_state event_fail,修好後改回 0)
+LIMITED_RUN = 5                   # 期間限定狩獵場開著的兩天,一輪最多幾場(平常 PER_RUN)
+LIMITED_STOP = 6                  # 期間限定的只開兩天 → 失敗第 1 次就叫醒 AI,每輪照樣再試,滿這麼多次才改用平常的活動狩獵(limited_fail)
 PER_RUN = 3                       # 每次巡場最多狩獵幾次(每次約 3–6 分鐘,免得一次巡場拖太久)
 NORMAL_PRICE = 500                # 普通券價格(guide;不夠才用 pt 買)
 SPECIAL_PRICE = 10000             # 稀有券價格(2026-12-25 商店實看)
@@ -161,29 +164,35 @@ def note_special_buy(acc="blue", ok=None):
     save_json(path, st)
 
 
-def event_option(acc="blue", done=()):
-    """活動狩獵:手上有 EVENT 券、今天還沒用滿、這輪還沒用過 → 狩獵選項;不能用 → None。只賺點數,不算圖鑑。"""
-    st = load(f"hunt_state_{acc}.json", {})
-    n = (st.get("tickets") or {}).get("EVENT")
-    if acc != "blue" or not n or "EVENT" in done or len(done) >= PER_RUN \
-            or runs_today(acc)["EVENT"] >= EVENT_DAILY or int(st.get("event_fail", 0)) >= EVENT_STOP:
+def event_option(acc="blue", done=(), owned=(), now=None):
+    """活動狩獵:手上有 EVENT 券 → 狩獵選項;不能用 → None。活動圖鑑沒收過的先抓,其次賺點數;不算圖鑑登錄數。
+    平常一天 EVENT_DAILY 張、一輪 1 張。期間限定狩獵場(event_board.limited)快開了 → 券留著;開著的兩天不限張數,排在別的狩獵和進貨前面。"""
+    import datetime as dt
+    import event_board, event_pigs
+    st, now = load(f"hunt_state_{acc}.json", {}), now or dt.datetime.now()
+    n, lim = (st.get("tickets") or {}).get("EVENT"), event_board.limited(now)
+    if acc != "blue" or not n or lim and lim[0] - dt.timedelta(days=EVENT_SAVE) <= now < lim[0]:
         return None
-    import event_pigs
-    plan = event_pigs.plan(acc)
-    best = plan["colors"][0]
-    return dict(kind="hunt", field=event_pigs.FIELD, ticket=event_pigs.TICKET, btn=event_pigs.BTN, buy=False, plan=plan,
-                p=0, new=best["new"], hunt_new=0, life=None,
-                why=f"活動狩獵(免費券,賺點數;每天最多 {EVENT_DAILY} 張):EVENT 券 {n} 張,最好顏色 {best['color']}"
-                    f" 平均淨利約 {best['avg_price']}pt;規則裡的「新圖鑑」= 值得留的活動豬")
+    year = lim[2] if lim and lim[0] <= now and int(st.get("limited_fail", 0)) < LIMITED_STOP else None
+    if len(done) >= (LIMITED_RUN if year else PER_RUN):
+        return None
+    if not year and ("EVENT" in done or runs_today(acc)["EVENT"] >= EVENT_DAILY or int(st.get("event_fail", 0)) >= EVENT_STOP):
+        return None
+    plan = event_pigs.plan(acc, owned, year, now.date())
+    new = sum(c["value"] == 2 for c in plan["candidates"])
+    return dict(kind="hunt", field=plan["field"], ticket=plan["ticket"], btn=plan["ticket_btn"], buy=False, plan=plan, limited=bool(year),
+                p=0, new=new, hunt_new=0, life=None,
+                why=f"{plan['field']}(免費券,{f'只開到 {lim[1]:%m-%d %H:%M},不限張數' if year else f'每天最多 {EVENT_DAILY} 張'}):EVENT 券 {n} 張,"
+                    f"活動豬沒收過的還有 {new}/{len(plan['candidates'])} 種(「新圖鑑」= 這些),先抓;都收過的才比淨利")
 
 
-def event_result(acc="blue", ok=True):
-    """記下活動狩獵成功/失敗;連續失敗 EVENT_STOP 次後 event_option 不再給。回傳連續失敗次數。"""
+def event_result(acc="blue", ok=True, limited=False):
+    """記下活動狩獵成功/失敗;連續失敗 EVENT_STOP(期間限定 LIMITED_STOP)次後 event_option 不再給。回傳連續失敗次數。"""
     path = os.path.join(HERE, f"hunt_state_{acc}.json")
-    st = load(f"hunt_state_{acc}.json", {})
-    st["event_fail"] = 0 if ok else int(st.get("event_fail", 0)) + 1
+    st, k = load(f"hunt_state_{acc}.json", {}), "limited_fail" if limited else "event_fail"
+    st[k] = 0 if ok else int(st.get(k, 0)) + 1
     save_json(path, st)
-    return st["event_fail"]
+    return st[k]
 
 
 def count_run(acc="blue", btn="NORMAL"):

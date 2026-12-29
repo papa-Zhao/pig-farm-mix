@@ -191,10 +191,13 @@ UNIQ = 1.5                    # 地區唯一圖鑑再乘幾倍(使用者:地區�
 PIGS, ROPES = 5, 3            # 一局場上幾隻、幾繩
 
 
+EVENT_NEW = 100               # 沒收過的活動豬當成多值這麼多千 pt(淨利最多 5.3)→ 剩下的都是沒收過的時候才挑淨利高的;月限定的過了就抓不到,再加倍
+
+
 def worth(c, sex=None, uniq=UNIQ):
-    """抓到候選 c 值多少。sex 不知道 → 公母平均;活動豬 = 淨利(千 pt)。"""
+    """抓到候選 c 值多少。sex 不知道 → 公母平均;活動豬 = 淨利(千 pt),沒收過的先(2026-12-29)。"""
     if "net" in c:
-        return max(0, c["net"]) / 1000
+        return max(0, c["net"]) / 1000 + EVENT_NEW * (c["value"] == 2) * (1 + bool(c.get("monthly")))
     f, m = c.get("parent") or (0, 0)
     new = weight(c["pNo"]) * (uniq if c["uniq"] else 1) if c["value"] == 2 else 0
     return new + (f if sex == "♀" else m if sex == "♂" else (f + m) / 2)
@@ -354,7 +357,7 @@ def keep_table(plan):
             stage = {s: next((i for i in (1, 2) if w > 0 and w >= bar[i]), 3) for s, w in mean.items()}
             for s in (["♀♂"] if stage["♀"] == stage["♂"] else "♀♂"):
                 w = mean[s[0]]
-                note = f"{w * 1000:.0f}pt" if plan.get("event") else "配種用" if w and not p else f"{p:.0%}"
+                note = (f"{p:.0%} 沒收過" if p else f"{w * 1000:.0f}pt") if plan.get("event") else "配種用" if w and not p else f"{p:.0%}"
                 row[stage[s[0]]].append(f"★{rare}{picky or ''}{'要放牧' if exer else ''}{'' if len(s) > 1 else s}({note})")
         out.append(row)
     return out
@@ -369,7 +372,7 @@ def keep_lines(plan):
 
 
 def keep_rule(plan):
-    return ("留的條件:這一組平均的價值 ≥ 放生、用剩下的繩子繼續抓的期望值(括號 = " + ("平均淨利" if plan.get("event") else "新圖鑑機率") + ");"
+    return ("留的條件:這一組平均的價值 ≥ 放生、用剩下的繩子繼續抓的期望值(括號 = " + ("沒收過的機率,都收過的寫平均淨利;樣子對不上的新豬一定留" if plan.get("event") else "新圖鑑機率") + ");"
             + ("最後一繩抓到的一律留" if plan["last_keep"] else "最後一繩沒價值也放生"))
 
 
@@ -434,10 +437,11 @@ def rank(plan):
     plan["color_order"] = [o["color"] for o in plan["colors"]]
 
 
-def judge(plan, color, rare, picky, exer, sex=None, rest=(), left=0):
+def judge(plan, color, rare, picky, exer, sex=None, rest=(), left=0, monthly=None):
     """抓到後:畫面讀到的 星數/挑食字樣/放牧/公母 → (要不要留, 新圖鑑機率, 符合的候選, 平均值多少, 放生再抓的期望值)。
-    讀不到的欄位(None)不拿來篩。rest = 場上剩下的顏色(都讀不到 → 用平均的場地)、left = 還有幾繩。"""
-    cs = [c for c in plan["candidates"] if color is None or c["color"] == color]
+    讀不到的欄位(None)不拿來篩。rest = 場上剩下的顏色(都讀不到 → 用平均的場地)、left = 還有幾繩。
+    monthly = 活動狩獵的成功畫面有沒有「當月限定」標章(None = 不看)。"""
+    cs = [c for c in plan["candidates"] if (color is None or c["color"] == color) and (monthly is None or bool(c.get("monthly")) == monthly)]
     def ok(c):
         if rare is not None and c["rare"] != rare:
             return False
@@ -447,8 +451,9 @@ def judge(plan, color, rare, picky, exer, sex=None, rest=(), left=0):
             return False
         return True
     m = [c for c in cs if ok(c)]
-    if not m and plan.get("others"):            # 2026-12-22 活動狩獵:當月限定跟攻略站列的不一樣 → 查全部活動豬
-        m = [c for c in plan["others"] if (color is None or c["color"] == color) and ok(c)]
+    if not m and plan.get("event"):             # 活動豬:樣子對不上任何一種 = 還沒有資料的新豬(12-22~12-29 放生了 4 頭這種的)
+        import event_pigs
+        m = [event_pigs.UNKNOWN]
     m = m or cs                                 # 全部篩掉 = 讀錯或資料有缺 → 退回整個顏色
     p = sum(c.get("prob") or 1 for c in m)
     p_new = sum((c.get("prob") or 1) * (c["value"] == 2) for c in m) / p if m else 0.0

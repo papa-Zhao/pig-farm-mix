@@ -364,6 +364,7 @@ def t_hunt():
         assert P.keep_lines(mom) == ["肉色:第一繩就留 ★2不挑食♀(配種用);最後一繩才留 ★2不挑食♂(0%)、★3不挑食(0%)"], P.keep_lines(mom)
         ev = dict(plan(*[pig(n, "白色", 3) | dict(net=1500 * n, prob=1) for n in (1, 2)]), event=True, color_order=["白色"])
         assert P.keep_lines(ev)[0].endswith("★3不挑食(2250pt)") and "平均淨利" in P.keep_rule(ev), P.keep_lines(ev)
+        ev["candidates"][0]["value"] = 2                                            # 一半沒收過 → 寫機率
         assert says(mom, 2, ["肉色"], 1, "♀") and not says(mom, 2, ["肉色"], 1, "♂")   # 能配出新圖鑑的只要 ♀
         assert P.apple_pick(mom, {"紅蘋果": 1, "青蘋果": 1})[0] == "紅蘋果" and P.apple_pick(mom, {"青蘋果": 1}) is None is P.apple_pick(a, {"紅蘋果": 9})
         both = plan(*[pig(n, "肉色", 2) | dict(parent=(.6, 0.)) for n in range(1, 5)], *[pig(n, "白色", 2, 2 * (n == 5)) for n in range(5, 9)])
@@ -388,7 +389,7 @@ def t_hunt():
             MH.LEVELS = A.orig[1]
 
         # 整場:pens 小屋 → 選券 → 道具 → 場地 → 成功畫面
-        def game(pl, catches, tickets=1, known=1, apple="", field=("肉色",) * 5):
+        def game(pl, catches, tickets=1, known=1, apple="", field=("肉色",) * 5, won="狩獵成功 體重 筆記"):
             """catches = 每一繩抓到的 (顏色, 星, 性別);None = 沒套到。→ (代碼, 紀錄那行, 做了哪些事, 存了什麼)"""
             g, did, saved, clk = dict(page="pen", rope=0, n=tickets), [], {}, [1e6]
 
@@ -416,7 +417,7 @@ def t_hunt():
                 did.append("選券")
                 g["page"] = "dialog"
                 return dict(NORMAL=g["n"]), "dialog"
-            text = dict(pen="飼養頭數 6/7 放牧場", items="使用道具", won="狩獵成功 體重 筆記", map="小豬狩獵 NORMAL SPECIAL", dialog="一次會消費", field="")
+            text = dict(pen="飼養頭數 6/7 放牧場", items="使用道具", won=won, map="小豬狩獵 NORMAL SPECIAL", dialog="一次會消費", field="")
             got = lambda: catches[g["rope"] - 1]
             fake = dict(screen=lambda: g["page"], ocr=lambda i, *a: text[i], text_of=lambda t: t, find_text=lambda *a: None, touch_lock=lambda: None, shot=lambda *a: "圖",
                         btn=lambda i, *n, **k: (1, 1) if i == "items" and "btn_start" in n else (2, 2) if i == "won" and "btn_yes" in n else (3, 3) if i == "won" and "btn_no" in n else None,
@@ -454,6 +455,12 @@ def t_hunt():
         assert "用紅蘋果;留" in line and saved["items"]["紅蘋果"] == 1 and mom.pop("sex") == "♀", (line, saved)
         _, line, did, saved = game(mom, [("肉色", 2, "♂"), ("肉色", 2, "♀")], apple="紅蘋果")
         assert saved["apple_fail"] == 1 and mom["sex"] is None and "放生 肉色★2不挑食" in line, (line, saved)
+        ev = dict(plan(pig(1, "肉色", 2) | dict(net=3000), pig(2, "肉色", 3, 2) | dict(net=1000)), event=True, year=None, have=[1])      # 活動狩獵:★2 收過、★3 沒收過
+        two = [("肉色", 2, "♀"), ("肉色", 3, "♀")]
+        assert "放生 肉色★2不挑食;丟 2 繩" in game(ev, two)[1]
+        assert "丟 1 繩" in game(ev, two, won="狩獵成功 體重 筆記 當月限定豬種獲得!!")[1], "有當月限定標章、又對不上已知的月限定豬 → 新豬,一定留"
+        assert "丟 2 繩" in game(dict(ev, year=2026), two, won="狩獵成功 體重 筆記 當月限定豬種獲得!!")[1], "期間限定狩獵場每種都是月限定,不看標章"
+        assert "(沒收過的活動豬)" in game(dict(ev, have=[]), two)[1]
     finally:
         P.weight = keep
         P._ODDS.clear()
@@ -462,7 +469,135 @@ def t_hunt():
     assert H.pig_sex(img) == "♂"
     img[460:520, 150:230] = (60, 40, 230)
     assert H.pig_sex(img) == "♀" and H.pig_sex(img * 0) is None
-    return "瞄準、留不留、整場流程 8 種"
+    return "瞄準、留不留、整場流程 12 種"
+
+
+def t_event():
+    """活動狩獵(2026-12-29):期間限定狩獵場開始前券留著、開著的兩天排第一;沒收過的先抓;當月限定標章、對不上的新豬都要留。"""
+    import datetime as dt
+    import numpy as np
+    import clean as C
+    import event_board as B
+    import event_new as E
+    import event_pigs as V
+    import hourly as H
+    import hunt_daily as HD
+    import hunt_plan as P
+    import stock_plan
+    import strategy
+    import weekly_goal as W
+    argv, sys.argv = sys.argv, ["hunt_auto.py", "blue", "日本", "普通", "--buy-normal"]      # 和 t_hunt 一樣(只會載入一次)
+    try:
+        import hunt_auto as A
+    finally:
+        sys.argv = argv
+        os.environ["MUMU_DEV"] = "127.0.0.1:1"
+    now, day = dt.datetime(2026, 12, 29, 18, 5), dt.date(2026, 12, 29)
+
+    # 看板預告(兩次真的辨識結果;年份都讀壞了)
+    tail = "可以抓到2026年月限定豬的期間限定狩獵場出現囉!|去年沒有GE刂的場主"
+    want = [{"from": "2027-01-01 12:00", "to": "2027-01-03 12:00", "year": 2026}]
+    for t in ("12/29(12:00)~12/3102:00)|現在只要在活動期間出貨就會特別贈送2張!|一下次活動預告|2026年狩獵|【,活動期間】|202刃1/1(12:00)~1/3(12:00)|" + tail,
+              "12/29《12:00)~12/31《12:00)|只要在活動期間出貨|2026年狩獵|活動期間】|20/1/1(12:00)~1/3(12:00)|" + tail, "【活動期間】2027/1/1(12:00)～1/3(12:00)|" + tail):
+        assert B.hunts(t, now) == want == B.hunts(t, dt.datetime(2027, 1, 2)) and B.hunts(t, dt.datetime(2027, 1, 3, 12, 1)) == [], t
+    assert B.hunts("活動期間|1/1(12:00)~1/3(12:00)|出貨活動", now) == [] == B.hunts("活動日期12/18(12:00)~12/24(12:00)|領取時間12/24(12:00)~12/27(23:59)|限定豬", now)
+
+    # 候選:清單上的月份照年份分,別年的不混進來
+    keep = (B.STATE, E.SHIPPED, E.WEB, E.STATE, HD.HERE)
+    with tempfile.TemporaryDirectory() as d:
+        put = lambda name, x: json.dump(x, open(os.path.join(d, name), "w", encoding="utf-8"), ensure_ascii=False)
+        try:
+            B.STATE, E.SHIPPED, E.WEB, E.STATE, HD.HERE = (os.path.join(d, x) for x in ("board.json", "shipped.json", "web.json", "new.json", ""))
+            row = lambda n, color, place: dict(pNo=n, name=f"新{n}", rare=3, eatable="", eat_times=1, eat_max=None, eatable_time=1, isExer=0, lifespan=8.0, price=3000,
+                                               color=color, event=True, foods_zh=[], place=place, source="table")
+            put("web.json", [row(1224, "灰色", [81]), row(1225, "米色", [98]), row(1221, "灰色", []) | dict(rare=4)])
+            put("new.json", {"1224": {"first": "2027-01-05 00:00"}})
+            put("shipped.json", {"blue": [1186, 1221]})
+            V._cache.pop("rows", None)
+            nos = lambda *a: {r["pNo"] for r, _, _ in V.pool(*a)}
+            dec, jan, all26 = nos(day), nos(dt.date(2027, 1, 5)), nos(None, 2026)
+            assert {1221, 0, 1225, 1186} <= dec and not {1177, 1203, 1224} & dec, dec
+            assert {1224, 1225} <= jan and not {1182, 1221, 0} & jan, jan
+            assert {1182, 1219, 1221, 0} <= all26 and not {1177, 1186, 1224} & all26 and len(all26) == 24, all26
+
+            # 留不留:沒收過的 > 收過的;標章把當月限定分開;對不上的 = 新豬
+            p = V.plan("blue", [1187], now=day)
+            val = {c["pNo"]: c["value"] for c in p["candidates"]}
+            assert (val[1186], val[1187], val[1194], val[0]) == (0, 0, 2, 2), val
+            says = lambda color, rare, picky, exer, badge, rest=("肉色",) * 4, left=2, pl=p: P.judge(pl, color, rare, picky, exer, "♀", list(rest), left, badge)
+            assert says("白色", 3, "不挑食", True, True)[:2] == (True, 1.0) and says("肉色", 3, "不挑食", False, False, ["粉紅色"] * 4)[:2] == (True, 1.0)
+            assert says("灰色", 4, "不挑食", False, True)[:2] == (False, 0.0) and says("粉紅色", 4, "不挑食", False, False)[0] is False      # 收過的:地獄三頭豬、紅茶豬
+            assert says("粉紅色", 4, "不挑食", False, False, left=0)[0] and says("粉紅色", 4, "不挑食", False, True)[:2] == (True, 1.0)        # 有標章的粉紅色:沒資料的新豬
+            assert says("米色", 5, "挑食", True, False)[2][0]["name"] == V.UNKNOWN["name"] and says("米色", 5, "挑食", True, False)[0]
+            assert [c for c, _ in P.odds(p).order(["粉紅色", "白色", "灰色"], 1)] == ["白色", "粉紅色", "灰色"] and "沒收過" in P.keep_rule(p) and "% 沒收過" in "".join(P.keep_lines(p))
+            y = V.plan("blue", [], 2026)
+            assert (y["field"], y["ticket_btn"], len(y["candidates"])) == ("期間限定狩獵", "EVENT", 24) and says("灰色", 4, "不挑食", False, None, pl=y)[1] == .667      # 三種長一樣,一種收過
+
+            # 什麼時候用券
+            st = lambda n=17, today=0, **k: put("hunt_state_blue.json", dict(tickets=dict(EVENT=n), auto_runs=dict(date=time.strftime("%Y-%m-%d"), n=today, EVENT=today), **k))
+            HD.HERE = d
+            opt = lambda t, done=(): (lambda o: o and (o["field"], o["limited"]))(HD.event_option("blue", done, (), t))
+            st()
+            assert opt(now) == ("活動狩獵", False) and opt(now, ["EVENT"]) is None, "沒有預告 → 照平常"
+            put("board.json", {"money": {"hunts": want}, "blue": {}})
+            on = dt.datetime(2027, 1, 2, 0, 30)
+            assert B.limited(now)[2] == 2026 and B.limited(dt.datetime(2027, 1, 3, 12, 1)) is None
+            assert opt(now) is None is opt(dt.datetime(2027, 1, 1, 11, 59)) and opt(dt.datetime(2026, 12, 10)) == ("活動狩獵", False), "快開了 → 券留著"
+            st(today=9)
+            assert opt(on) == ("期間限定狩獵", True) == opt(on, ["EVENT"] * 4) and opt(on, ["EVENT"] * 5) is None and opt(dt.datetime(2027, 1, 3, 12, 1)) is None
+            st(limited_fail=5)
+            assert opt(on) == ("期間限定狩獵", True) and HD.event_result("blue", False, True) == 6 and opt(on) == ("活動狩獵", False), "一直進不去 → 改用平常的場地"
+            assert HD.event_result("blue", True, True) == 0 == json.load(open(os.path.join(d, "hunt_state_blue.json"), encoding="utf-8"))["limited_fail"]
+            st(n=0)
+            assert opt(on) is None and HD.event_option("money", (), (), on) is None
+        finally:
+            B.STATE, E.SHIPPED, E.WEB, E.STATE, HD.HERE = keep
+            V._cache.pop("rows", None)
+            P._ODDS.clear()
+
+    # 地圖上多出來的那一塊;選券視窗是不是期間限定
+    base = C.imread(os.path.join(C.TPL, "hunt_map.png"))
+    img = np.full((1600, 900, 3), 200, np.uint8)
+    img[400:1300] = np.repeat(np.repeat(base, 2, 0), 2, 1)
+    assert A.new_on_map(img) is None
+    img[1160:1280, 60:220] = (60, 40, 200)
+    assert max(abs(a - b) for a, b in zip(A.new_on_map(img), (140, 1220))) < 6
+    assert A.is_limited("期間限定狩獵|會出現月限定豬|一次會消費一張") and A.is_limited("2026年狩獵|消費") and not A.is_limited("特別活動狩獵|會出現月限定豬和特別活動豬的|一次會消費一張")
+
+    # 巡場:開著的兩天先用券、再輪到週任務的進貨;進不去 → 這輪照常進貨,而且叫醒 AI
+    order, need = [], []
+    names = [(H, k) for k in ("run_py", "run_hunt", "record", "hunt_plan_lines", "stock_order_lines", "test_pick")] + [(HD, k) for k in (
+        "event_option", "event_result", "backfill", "kept_since")] + [(stock_plan, "rank"), (stock_plan, "best_buy"), (strategy, "get"), (W, "due")]
+    real = [(o, k, getattr(o, k)) for o, k in names]
+    try:
+        H.record, H.hunt_plan_lines, H.stock_order_lines, H.test_pick = lambda *a, **k: None, lambda x: [], lambda x: [], lambda *a: None
+        H.run_py = lambda c, args, timeout=900: (0, (order.append("買"), "進貨 A級 第 1 頭 OK(小屋 7 頭)\n現況:\n點數 8900\n")[1] if args[0] == "buy.py" else "現況:\n點數 8000\n")
+        HD.backfill, HD.kept_since, strategy.get = lambda a: [], lambda *a: set(), lambda a: dict(buy_grade="A", reserve_pt=0)
+        stock_plan.rank, stock_plan.best_buy = lambda acc, pt, hunted, own: ([dict(kind="buy", grade="A", price=2000)], None), lambda o: o[0]
+        left, rc, fails = [2], ["0"], [0]
+        HD.event_option = lambda acc, done, own: dict(btn="EVENT", field="期間限定狩獵", limited=True, why="只開到 01-03 12:00,不限") if left[0] > 0 else None
+        HD.event_result = lambda acc, ok, lim: fails.__setitem__(0, 0 if ok else fails[0] + 1) or fails[0]
+
+        def run_hunt(c, o, did, need):
+            order.append("獵")
+            left[0], o["rc"] = left[0] - 1, rc[0]
+            return rc[0] == "0", 0, rc[0] == "0"
+        H.run_hunt, W.due = run_hunt, lambda acc, kind, t=None: kind == "buy"
+
+        def go():
+            order.clear(), need.clear()
+            st = {"equipment": {"小屋上限": 7, "木屑地板到期": "2099-01-01 00:00", "放牧場": True, "廣場上限": 6}}
+            with contextlib.redirect_stdout(io.StringIO()):
+                H.auto_steps(False, H.cfg(False), "現況:\n點數 9000\n", st, 4, [], need, auto=True, fed=[])
+            return "".join(order)
+        assert go() == "獵獵買" and not need, order
+        left[0], rc[0] = 9, "2"
+        assert go() == "獵買買買" and len(need) == 1 and "01-03 12:00" in need[0], (order, need)
+        assert go() == "獵買買買" and not need, "只在第一次失敗叫醒,之後照樣每輪再試"
+    finally:
+        for o, k, v in real:
+            setattr(o, k, v)
+    return "留券、先抓沒收過的、標章、找新場地、巡場順序"
 
 
 def t_auction():
@@ -1469,7 +1604,7 @@ def t_weekly():
     return "母豬、進貨、狩獵、160kg 都照還差的做"
 
 
-TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, sows=t_sows)
+TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, event=t_event, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, sows=t_sows)
 
 
 def main():

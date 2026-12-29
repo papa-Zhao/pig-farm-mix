@@ -5,6 +5,7 @@ r"""小豬狩獵自動化(真實狩獵場,用券):依 hunt_plan.py 的計畫選�
     python hunt_auto.py money 山林 稀有           # 賺錢號(自動設 MUMU_DEV=127.0.0.1:16416)
     python hunt_auto.py blue 草原 普通 --dry      # 只走到選券畫面前、讀券數和小屋頭數,不用券
     python hunt_auto.py blue 歐洲 稀有            # 全球狩獵(場主 4 級):歐洲/亞洲/大洋洲/日本/美洲和西印度群島
+    python hunt_auto.py blue 活動狩獵 一般        # 活動券;期間限定狩獵 一般 = 一年一次只開兩天的場地(位置在地圖上找)
 選項:--no-last-keep(最後一次抓到不合也放生)、--wait-lock 10(分鐘)
 結束代碼:0 完成  1 遊戲被占用(別人的 lock)  2 畫面認不得/中途出錯(已存截圖,lock 已刪)
           3 小屋已滿(遊戲不讓狩獵,不扣券)  4 沒有該券(不自動買券)
@@ -55,6 +56,7 @@ else:
 import cv2                                  # noqa: E402
 import numpy as np                          # noqa: E402
 import clean as C                           # noqa: E402
+import event_pigs                           # noqa: E402
 import hunt_plan                            # noqa: E402
 
 HERE = C.HERE
@@ -789,6 +791,44 @@ def open_global_region(region):
     raise RuntimeError(f"全球狩獵地圖找不到「{region}」")
 
 
+MAP_AREA = (0, 400, 900, 1300)                        # 小豬狩獵地圖(標題和下面的券不算)
+
+
+def new_on_map(img):
+    """跟平常的地圖(templates\\hunt_map.png,縮一半)比,多出來最大那一塊的中心;沒有 → None。"""
+    base, (x0, y0, x1, y1) = C.imread(os.path.join(C.TPL, "hunt_map.png")), MAP_AREA
+    now = cv2.resize(img[y0:y1, x0:x1], None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    if base is None or base.shape != now.shape:
+        return None
+    d = cv2.morphologyEx((cv2.absdiff(now, base).max(axis=2) > 40).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((13, 13), np.uint8))
+    n, _, st, mid = cv2.connectedComponentsWithStats(d)
+    i = max(range(1, n), key=lambda k: st[k][4], default=0)
+    return (x0 + int(mid[i][0] * 2), y0 + int(mid[i][1] * 2)) if i and st[i][4] >= 1500 else None      # 小的是旗子、驚嘆號
+
+
+def is_limited(t):
+    """選券視窗的字是不是期間限定狩獵場。平常的活動狩獵也寫「會出現月限定豬」,不能算。"""
+    return "消費" in t and bool(re.search(r"限定|20\d\d年", t.replace("月限定", "")))
+
+
+def open_limited(img):
+    """點地圖上的期間限定狩獵場(只開兩天,位置沒看過),打開選券視窗;打不開 → raise。
+    先試 hunt_state_<帳號>.json 的 limited_xy(AI 看圖後填的 [x, y]),再找標籤的字(藝術字,讀到「限定」就算),最後試跟平常的地圖比多出來的那一塊。"""
+    shot(img, "limited_map")
+    p, new = find_text(ocr(img, MAP_AREA), "期間限定", "限定", "2026年", "2027年", "2028年"), new_on_map(img)
+    told = hunt_state().get("limited_xy")
+    log(f"期間限定狩獵:AI 填的 {told}、標籤 {p}、地圖多出來的 {new}")
+    for x, y in ([told] if told else []) + ([p, (p[0], p[1] - 80)] if p else []) + ([new] if new else []):      # 圖在標籤上面約 80px
+        C.tap(x, y); time.sleep(1.8)
+        t = text_of(ocr(screen(), (100, 450, 800, 1200)))
+        if is_limited(t):
+            return
+        if "消費" in t or "練習狩獵" in t:                # 開到別的場地 → 關掉,試下一個位置
+            C.tap(*DLG_CLOSE); time.sleep(1.2)
+    shot(screen(), "limited")
+    raise RuntimeError("期間限定狩獵場的選券視窗打不開" if told or p or new else "地圖上找不到期間限定狩獵場")
+
+
 def open_ticket_dialog(btn):
     """小屋 → 養殖中心 → 進貨小豬 → 小豬狩獵 → 場地 → 選券視窗。回傳 (券數 dict, 畫面) 或 raise。"""
     # 2026-12-21:買完券關商店後直接點 BTN_STOCK 曾點進「拍賣」(畫面還在切換)→ OCR 找「進貨小豬」再點,不對就關掉重試一次
@@ -812,6 +852,9 @@ def open_ticket_dialog(btn):
         shot(img, "nav2")
         raise RuntimeError("沒進到小豬狩獵地圖")
     tickets = {k: badge_count(img, cx) for k, cx in BADGE_CX.items()}
+    if A.field == event_pigs.LIMITED:
+        open_limited(img)
+        return tickets, screen()
     if A.field in GLOBAL_ORDER:
         open_global_region(A.field)
     else:
@@ -823,6 +866,12 @@ def open_ticket_dialog(btn):
         shot(img, "nav3")
         raise RuntimeError(f"沒看到{A.field}狩獵的選券視窗:{t[:80]}")
     return tickets, img
+
+
+def ticket_at(img, kind):
+    """選券視窗裡那張券的位置。期間限定的視窗沒看過,說明長短不同券會上下移 → 用券的圖找;找不到用平常的位置。"""
+    p = btn(img[500:1250], "ticket_event") if A.field == event_pigs.LIMITED else None
+    return (p[0], p[1] + 500) if p else TICKET_POS[kind]
 
 
 # 道具設備 → 狩獵 分頁 → 狩獵券(NORMAL)(2026-12-15 BLUE 實測;按「購買」直接扣 500pt,沒有確認視窗)
@@ -950,7 +999,7 @@ def hunt(plan):
         n_t = tickets.get(tbtn)
         need_buy = n_t == 0
         if not need_buy:
-            C.tap(*TICKET_POS[tbtn]); time.sleep(2)
+            C.tap(*ticket_at(img, tbtn)); time.sleep(2)
             img = screen(); t = text_of(ocr(img, (100, 450, 800, 1200)))     # 只看視窗區(上方 pt 列不算)
             if "小屋已滿" in t:
                 C.tap(*(btn(img, "btn_ok") or (450, 895))); time.sleep(1.2)
@@ -1047,8 +1096,9 @@ def hunt(plan):
                 last, rest = left == 0, list(aim.colors)
                 if color in rest:
                     rest.remove(color)
-                keep, p_new, m, w, again = hunt_plan.judge(plan, color, res["rare"], res["picky"], res["exer"], res["sex"], rest, left)
-                why = f"{color} ★{res['rare']} {res['picky']} 放牧{res['exer']} {res['sex']} → 新圖鑑機率 {p_new:.0%}(候選 {'、'.join('#%d%s' % (c['pNo'], c['name']) for c in m[:6])})"
+                badge = "當月" in t if plan.get("event") and not plan["year"] else None      # 右上角的「當月限定豬種獲得!!」
+                keep, p_new, m, w, again = hunt_plan.judge(plan, color, res["rare"], res["picky"], res["exer"], res["sex"], rest, left, badge)
+                why = f"{color} ★{res['rare']} {res['picky']} 放牧{res['exer']} {res['sex']}{' 當月限定' if badge else ''} → 新圖鑑機率 {p_new:.0%}(候選 {'、'.join('#%d%s' % (c['pNo'], c['name']) for c in m[:6])})"
                 why += f";值 {w:.2f}," + ("最後一次" if last else f"放生再抓平均 {again:.2f}(還有 {left} 繩)")
                 if forced_release and not last:
                     if p_new == 0:
@@ -1164,8 +1214,9 @@ def hunt(plan):
         save_state(kept=dict(field=A.field, ticket=A.ticket, bType=kept.get("bType"), name=kept.get("name"),
                              color=kept.get("color"), rare=kept.get("rare"), **({"no": kept["no"]} if kept.get("no") else {})))
         nm = f"#{kept.get('bType')} {kept.get('name')}" if kept.get("bType") else f"{kept['color']}豬"
-        new = kept.get("bType") and not plan.get("event") and kept["bType"] not in hunt_plan.collected(A.account)[0]
-        parts.append(f"留 {nm}★{kept['rare']}" + ("(新圖鑑)" if new else ""))
+        have = plan["have"] if plan.get("event") else hunt_plan.collected(A.account)[0]
+        new = kept.get("bType") and kept["bType"] not in have
+        parts.append(f"留 {nm}★{kept['rare']}" + (("(沒收過的活動豬)" if plan.get("event") else "(新圖鑑)") if new else ""))
     if released:
         parts.append("放生 " + "、".join(f"{r['color']}★{r['rare']}{r['picky'] or ''}" for r in released))
     if not kept and not released:
@@ -1225,9 +1276,11 @@ def _main():
                 log(f"補讀品種失敗:{e}")
         except Exception as e:              # noqa: BLE001
             log(f"讀小屋品種失敗(計畫不扣掉在養的):{e}")
-        if A.field == "活動狩獵":               # 2026-12-22:活動豬不算圖鑑 → 顏色和留/放生照淨利(event_pigs.py)
-            import event_pigs
-            plan = event_pigs.plan(A.account)
+        if A.field in (event_pigs.FIELD, event_pigs.LIMITED):      # 活動豬不算圖鑑登錄數 → 顏色和留/放生照 event_pigs.py
+            import event_board
+            lim = event_board.limited()
+            year = (lim[2] if lim else time.localtime().tm_year - 1) if A.field == event_pigs.LIMITED else None
+            plan = event_pigs.plan(A.account, owned, year)
         else:
             plan = hunt_plan.build(A.account, A.field, A.ticket, owned, not A.no_last_keep)
         json.dump(plan, open(os.path.join(HERE, f"hunt_plan_{A.account}.json"), "w", encoding="utf-8"),

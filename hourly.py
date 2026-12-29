@@ -527,32 +527,43 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
                 print(f"補讀狩獵品種:{t} 留下的是 no{no} {nm}")
         except Exception as e:                  # noqa: BLE001
             print(f"補讀狩獵品種失敗:{str(e)[:60]}")
-        hunted, can_hunt, first = [], True, True
+        hunted, can_hunt, first, later = [], True, True, []      # later = 要叫醒 AI、但不擋這輪進貨的事
         t0, hunt_kept = time.strftime("%Y-%m-%d %H:%M"), set()
         # 2026-12-22:在養的品種看這一輪的現況(買到新豬會更新),不用狀態檔裡早就離開的豬
         # 2026-12-26:現況不含這一輪狩獵剛留下的豬 → 另外加(hunt_kept),同一輪第二次狩獵才不會再瞄同一種
         owned = lambda: {int(x) for x in re.findall(r"^  no\d+ \S+ .+?★\d p(\d+) ", out, re.M)} | hunt_kept
+        ev_ok = True                            # 活動場這輪出過錯 → 這輪不再試
         while slots() > 0 and not st.get("user_here"):
-            if buy_mission():
-                continue
-            # 2026-12-22 使用者:用活動狩獵券(每天最多 2 張,一輪最多 1 張)。沒留下豬 → 下一圈照平常的排序補那一格
+            # 2026-12-22 使用者:用活動狩獵券(平常每天最多 2 張,一輪 1 張)。沒留下豬 → 下一圈照平常的排序補那一格
+            # 2026-12-29:期間限定狩獵場只開兩天 → 那兩天排第一,連週任務的進貨都等它
             ev = None
             try:
-                ev = hunt_daily.event_option("blue", hunted) if can_hunt else None
+                ev = hunt_daily.event_option("blue", hunted, owned()) if can_hunt and ev_ok else None
             except Exception as e:              # noqa: BLE001
                 print(f"活動狩獵判斷失敗,略過:{str(e)[:60]}")
-                hunted.append("EVENT")
+                ev_ok = False
+            if not (ev and ev["limited"]) and buy_mission():
+                continue
             if ev:
                 print("\n".join(hunt_plan_lines(ev)))
                 hunted.append(ev["btn"])
                 kept, _, can_hunt = run_hunt(c, ev, did, need)
-                if ev.get("rc") in ("0", "2") and hunt_daily.event_result("blue", ev["rc"] == "0") >= hunt_daily.EVENT_STOP:
-                    did.append("活動狩獵連續失敗 2 次,先停用(hunt_state_blue.json event_fail)")
+                if ev.get("rc") in ("0", "2"):
+                    fails = hunt_daily.event_result("blue", ev["rc"] == "0", ev["limited"])
+                    if ev["limited"] and fails == 1:
+                        later.append(f"期間限定狩獵場進不去或中途出錯,只開到 {ev['why'].partition('只開到 ')[2][:11]}(照 wake_blue.md「期間限定狩獵場」做)")
+                    elif fails == (hunt_daily.LIMITED_STOP if ev["limited"] else hunt_daily.EVENT_STOP):
+                        did.append(f"{ev['field']}連續失敗 {fails} 次,先停用")
                 can_hunt = can_hunt or ev.get("rc") in ("2", "4")      # 活動場出問題不影響平常的狩獵
+                ev_ok = ev.get("rc") == "0"
                 if kept:
                     pen_n, fresh = pen_n + 1, fresh + 1
-                if need:
-                    break                       # 回不到小屋
+                    try:                        # 同一輪的下一場別再抓同一種
+                        hunt_kept |= hunt_daily.kept_since("blue", t0) if ev["limited"] and slots() > 0 else set()
+                    except Exception as e:      # noqa: BLE001
+                        print(f"讀剛留下的豬品種失敗:{str(e)[:60]}")
+                if any("回不到" in x for x in need):
+                    break
                 continue
             try:
                 opts, _ = stock_plan.rank("blue", free(), hunted if can_hunt else ["x"] * 99, owned())
@@ -603,6 +614,7 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
             print(f"狩獵沒留下豬 → 改買 {fb['grade']}級 1 頭")
             if buy(fb["grade"], 1) < 1:
                 break
+        need += later
     if legacy:                                  # 賺錢號 / 非 --auto / 排序失敗:舊規則(strategy buy_grade 為上限,A→B→C)
         if money and auto and slots() > 0:
             hunt_mission()
