@@ -586,7 +586,8 @@ def t_feed():
         patch = [(RT, "Pen", Pen), (RT, "layout_ok", lambda pen: True), (RT, "to_pen", to_pen), (RT, "feed", feed), (RT, "wake_pen", wake), (RT, "time", fake), (RT, "DRY", False),
                  (RT, "load_state", dict), (RT, "IS_BLUE", False), (RT, "shot", lambda: np.zeros((1600, 900, 3), np.uint8)), (R, "owned", lambda: False),
                  (R, "ranch_pigs", list), (C, "subprocess", types.SimpleNamespace(run=lambda *a, **k: None)), (RT, "user_here", lambda img: user),
-                 (RT, "weight_food", lambda q: "玉米" if q["no"] in heavy else None), (sys, "argv", ["routine.py", *argv])]
+                 (RT, "weight_food", lambda q: "玉米" if q["no"] in heavy else None), (RT, "pick_boar", lambda qs: boars.append([q["no"] for q in qs])),
+                 (sys, "argv", ["routine.py", *argv])]
         keep = [(o, k, getattr(o, k)) for o, k, _ in patch]
         try:
             for o, k, v in patch:
@@ -598,10 +599,11 @@ def t_feed():
                 setattr(o, k, v)
         return fed, (clk[0] - t0) / 60, len(wakes), code, buf.getvalue()
 
-    backs = []                                                                                    # 回小屋幾次(會動到畫面)
+    backs, boars = [], []                                                                         # 回小屋幾次(會動到畫面)、挑精英 ♂ 時看的豬
     real = {1: (4, 0), 2: (6, 0), 3: (6, 0), 4: (8, 0), 5: (9, 0), 6: (11, 0), 7: (47, 0)}        # BLUE 2026-12-28 22:57 那輪的實況
     assert run(real)[:2] == ([], 0) and run({1: (2, 0)})[0] == [1]                                # 手動/AI 跑:只等 3 分鐘內的
     assert run({1: (-5, 0), 2: (-5, 0), 3: (-5, 0)}, heavy=[3])[0] == [3, 1, 2]                    # 要增重的先餵,免得先搶別頭的雜糧
+    assert boars[-1] == [1, 2, 3], boars                                                          # 餵之前先挑好要留哪頭精英 ♂
     fed, end, _, code, out = run(real, "--stay", "14")
     assert fed == [1, 2, 3, 4, 5, 6] and end < 17 and code == 0 and "等快餓的豬" in out, (fed, end, out)
     fed, end, wakes, *_ = run({1: (-5, 1), 2: (10, 0)}, "--stay", "14")
@@ -1184,6 +1186,46 @@ def t_breed():
     return "路線、接手、公母、手上有的不重複"
 
 
+def t_boar():
+    """精英豬收集過之後:♀ 不限飼料錢;♂ 只留一頭等 ♀(差價 + 省下的租金),第二頭只值差價;還沒收集的照舊不限。"""
+    import codex_watch, hunt_plan, routine as RT
+    pig = lambda no, kg, sex="♂", h=25, b=143, grown=False: dict(no=no, bType=b, sex=sex, weight=str(kg - 120), shippable=grown, foods=["雜糧"],
+                                                           breed=dict(name=f"豬{no}", likes=["不挑食"], fed_ok=1, need=10, interval_min=48, lifespan_h=26,
+                                                                      grown_eta=(RT.dt.datetime.now() + RT.dt.timedelta(hours=h)).strftime("%m-%d %H:%M")))
+    got, herd, a, b = {143, 142}, [], pig(350, 156.7, h=8), pig(360, 121.7)
+    patch = [(RT, "IS_BLUE", True), (hunt_plan, "collected", lambda acc: (got, None)), (codex_watch, "plaza_herd", lambda: herd), (RT.grow_weight, "fail_for", lambda p: None)]
+    keep = [(o, k, getattr(o, k)) for o, k, _ in patch]
+    try:
+        for o, k, v in patch:
+            setattr(o, k, v)
+
+        def food(q, *pen):
+            RT._WANT.clear()
+            RT.pick_boar(pen or (q,))
+            return RT.pick_food(q)
+        did = food(a, a, b), food(b, a, b), set(RT.BOAR)
+        assert did == ("玉米", "雜糧", {350}), did                                                      # 2026-12-29 的實況:no360 不再花約 16000pt
+        assert RT.weight_cap(a) == 2000 + RT.RENT and RT.weight_cap(b) == 2000
+        assert food(b) == "雜糧" and RT.BOAR == {360}                                                  # 只有一頭,但差 38kg:借公豬比較便宜
+        assert food(pig(5, 121.7, "♀")) == "高級MIX"                                                   # ♀ 借不到,花多少都養
+        herd = [(143, "♂")]
+        assert food(a, a) == "玉米" and not RT.BOAR and RT.weight_cap(a) == 2000                       # 廣場已經有一頭:快到的還是養完(剩下的比差價少)
+        assert food(pig(6, 145), pig(6, 145)) == "雜糧"
+        herd = [(143, "♀")]
+        assert food(a, pig(7, 158), a) == "玉米" and RT.BOAR == {7}
+        got = {142}
+        assert food(b, a, b) == "高級MIX" and RT.weight_cap(b) is None                                 # 精英豬還沒收集:不限
+        got = {142, 143, 163}
+        assert RT._WANT.clear() or RT.weight_cap(a) == 2000 and RT.weight_cap(pig(5, 150, "♀")) == 2000   # 純種豬也有了:只看差價
+        RT.IS_BLUE = False
+        assert food(b, a, b) == "雜糧" and not RT.BOAR and RT.weight_cap(b) == 2000                     # 賺錢號照舊
+    finally:
+        for o, k, v in keep:
+            setattr(o, k, v)
+        RT._WANT.clear(), RT.BOAR.clear()
+    return "第二頭精英 ♂ 不再花大錢養重"
+
+
 def t_heavy():
     """週任務要 160kg 的豬(跑真正的 routine._main):長成了還不夠重就留著吃雜糧,快截止才餵玉米;夠了從小屋直接出貨、不進廣場;其他豬照常賣。"""
     import datetime as dt
@@ -1399,7 +1441,7 @@ def t_weekly():
     return "母豬、進貨、狩獵、160kg 都照還差的做"
 
 
-TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, sows=t_sows)
+TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, sows=t_sows)
 
 
 def main():

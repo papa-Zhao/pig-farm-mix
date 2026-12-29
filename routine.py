@@ -980,22 +980,45 @@ def soon_hungry(pigs, budget, held=()):
 
 
 _WANT = {}
+ELITE, PURE = 143, 163                    # 精英豬 × 精英豬 → 純種豬
+RENT = 4000                               # pt:借一頭精英 ♂ 的租金(2026-12-25 借過)
+BOAR = set()                              # 這輪要留著等精英 ♀ 的那頭精英 ♂(pick_boar)
 
 
-def weight_cap(pno):
-    """為了體重最多花多少飼料錢:BLUE 還沒收集的不限(None);其他 = 養成比養失敗多賣的錢(基數差)。"""
+def pick_boar(pigs):
+    """精英 ♂ 只要一頭在廣場等精英 ♀(breed_routes.male_pair:已經有一頭就不再留)。廣場還沒有 → 小屋裡最重的那頭。
+    其他精英 ♂ 養到 160kg 只多賣差價。2026-12-29:no350 快好了,又生了 no360 ♂,本來要再花約 16000pt。"""
+    BOAR.clear()
+    boys = [q for q in pigs if q.get("bType") == ELITE and q.get("sex") == "♂" and "no" in q]
+    if not IS_BLUE or not boys:
+        return
+    try:
+        import codex_watch
+        here = codex_watch.plaza_herd()   # 上次到廣場時記的,自己的、還能配的
+    except Exception:                     # noqa: BLE001  讀不到廣場 → 當作沒有
+        here = []
+    if (ELITE, "♂") not in here:
+        BOAR.add(max(boys, key=lambda q: (bool(q["shippable"]), grow_weight.kg(q) or 0))["no"])
+
+
+def weight_cap(pig):
+    """為了體重最多花多少飼料錢:BLUE 還沒收集的不限(None);其他 = 養成比養失敗多賣的錢(基數差)。
+    精英豬收集過之後還要配純種豬:♀ 不限(借不到);♂ 留一頭(pick_boar)= 差價 + 省下的租金,第二頭起 = 差價。"""
+    pno = pig["bType"]
     if pno not in _WANT:
         try:
             import hunt_plan
             got = hunt_plan.collected("blue" if IS_BLUE else "money")[0]
         except Exception:                 # noqa: BLE001  讀不到圖鑑 → 當作收集過,不亂花錢
-            got = {pno, 163}
-        if IS_BLUE and (pno not in got or (pno == 143 and 163 not in got)):   # 精英豬之後還要留來配純種豬 #163
-            _WANT[pno] = None
-        else:
-            bd, fail = M.breeds(), grow_weight.LIMIT[pno][2]
-            _WANT[pno] = max(0, (bd.get(pno) or {}).get("price", 0) - (bd.get(fail) or {}).get("price", 0)) if fail else 0
-    return _WANT[pno]
+            got = {pno, PURE}
+        bd, fail = M.breeds(), grow_weight.LIMIT[pno][2]
+        _WANT[pno] = got, max(0, (bd.get(pno) or {}).get("price", 0) - (bd.get(fail) or {}).get("price", 0)) if fail else 0
+    got, more = _WANT[pno]
+    if IS_BLUE and pno not in got:
+        return None
+    if IS_BLUE and pno == ELITE and PURE not in got:
+        return more + (RENT if pig.get("no") in BOAR else 0) if pig.get("sex") == "♂" else None
+    return more
 
 
 ACCOUNT = "blue" if IS_BLUE else "money"
@@ -1046,7 +1069,7 @@ def weight_plan(pig):
     b, now = pig["breed"], dt.datetime.now()
     foods = eats(pig)
     times = max(1, int((feed10.eta(b, now) - now).total_seconds() / 60 // feed10.cadence(b)) + 1)
-    return grow_weight.plan(pig, foods, PRICE, times, weight_cap(pig["bType"]))
+    return grow_weight.plan(pig, foods, PRICE, times, weight_cap(pig))
 
 
 def weight_food(pig):
@@ -1451,6 +1474,7 @@ def _main():
                     ai(late)
         except Exception as e:            # noqa: BLE001
             say(f"養老豬狀態更新失敗:{str(e)[:80]}")
+    pick_boar(known + ranch)
     pick_heavy(known, parents)
     tried = {q["no"] for q in known if q["shippable"]}
     if not a.no_ship:
