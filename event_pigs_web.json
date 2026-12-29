@@ -42,5 +42,56 @@
   "foods_zh": [],
   "place": [],
   "source": "game"
+ },
+ {
+  "pNo": 1222,
+  "name": "漢堡豬",
+  "rare": 3,
+  "eatable": "12",
+  "eat_times": 2,
+  "eat_max": null,
+  "eatable_time": 0.9666666666666667,
+  "isExer": 0,
+  "lifespan": 10.0,
+  "no_young": "",
+  "list": "0 0 0",
+  "price": 3000,
+  "rank": "",
+  "color": "米色",
+  "special": 0,
+  "event": true,
+  "foods_zh": [
+   "雜糧",
+   "素食MIX"
+  ],
+  "place": [
+   98
+  ],
+  "source": "table"
+ },
+ {
+  "pNo": 1223,
+  "name": "薯條豬",
+  "rare": 3,
+  "eatable": "3",
+  "eat_times": 1,
+  "eat_max": null,
+  "eatable_time": 0.9666666666666667,
+  "isExer": 0,
+  "lifespan": 10.0,
+  "no_young": "",
+  "list": "0 0 0",
+  "price": 3000,
+  "rank": "",
+  "color": "",
+  "special": 0,
+  "event": true,
+  "foods_zh": [
+   "紅薯"
+  ],
+  "place": [
+   98
+  ],
+  "source": "table"
  }
 ]

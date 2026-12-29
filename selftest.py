@@ -867,6 +867,74 @@ def t_hunger():
     return f"58 分的豬木屑地板 {M.hunger_min(58)} 分餓"
 
 
+def t_table():
+    """攻略站還沒收錄的新活動豬:養法從遊戲自己的資料表讀(2026-12-29 #1222 兩次只餵雜糧都養失敗);要吃兩種的,兩種都吃過才算夠。"""
+    import struct
+    import tempfile
+    import event_new as E
+    import event_pigs as V
+    import mumu_pig_state as M
+    import pig_table as T
+    import routine as RT
+
+    def cell(vals):                                 # 照 SQLite 的格式包成一列
+        kinds, body = bytearray(), b""
+        for v in vals:
+            if isinstance(v, str):
+                x = v.encode()
+                t = 13 + 2 * len(x)
+                kinds += bytes([t] if t < 128 else [t >> 7 | 128, t & 127])
+                body += x
+            elif isinstance(v, float):
+                kinds.append(7)
+                body += struct.pack(">d", v)
+            elif v in (None, 0, 1):
+                kinds.append({None: 0, 0: 8, 1: 9}[v])
+            else:
+                kinds.append(1 if v < 128 else 2)
+                body += v.to_bytes(kinds[-1], "big")
+        return bytes([len(kinds) + 1]) + bytes(kinds) + body
+    raw = lambda no, name, foods, times, hint: [None, no, "", name, "", foods, 0, times, 0, 0, hint, "說明文字" * 12, 3, 3000, 2000, "708-711", 10, "98",
+                                                100, 3, 45.3, 0, "2026-11-30 16:00:00", "2030-12-31 23:59:59"]
+    burger, secret = raw(1222, "漢堡豬", "1 2", 2, "有點挑食。"), raw(1300, "神秘豬", "", 1, "養成方法不明。")
+    data = cell(burger)
+    assert list(T.rows_in(b"\x1a\x00\x02abc" * 50 + data + os.urandom(300))) == [burger]
+    assert not list(T.rows_in(data[:-30] + bytes(300))) and not list(T.rows_in(data[:40])), "被蓋掉一半的列不能用"
+    b = T.row(burger)
+    assert (b["foods_zh"], b["eat_times"], b["color"], b["place"], b["source"]) == (["雜糧", "素食MIX"], 2, "米色", [98], "table") and T.row(secret) is None
+    assert T.row(raw(1301, "兩種豬", "3 8", 1, "有點挑食。"))["eat_times"] == 2, "兩種都要吃,最少就是兩次"
+
+    keep = (T.find, E.WEB, E.STATE)
+    with tempfile.TemporaryDirectory() as d:
+        E.WEB, E.STATE = os.path.join(d, "web.json"), os.path.join(d, "state.json")
+        V._cache.pop("rows", None)
+        old = {"first": "2026-12-23 11:49", "acct": {"blue": {}}}
+        try:
+            E._save(E.STATE, {"1222": dict(old), "1300": dict(old), "1400": dict(old)})
+            T.find = lambda nos, sec: {n: r for n, r in ((1222, burger), (1300, secret)) if n in nos}
+            assert [E.guess(n) for n in (1222, 1300, 14, 1216)] == [True, True, False, False], "一般豬、已有資料的活動豬不用讀"
+            RT.out_lines.clear()
+            assert RT.learn_new([dict(bType=n) for n in (1222, 1300, 1400, 14)]) and not RT.learn_new([dict(bType=1222), dict(bType=1400, shippable=True)])
+            assert RT.out_lines == ["新豬資料:#1222 = 漢堡豬,雜糧+素食MIX 共 2 次,不用放牧,10 小時(遊戲自己的資料表)"], RT.out_lines
+            assert [E.guess(n) for n in (1222, 1300, 1400)] == [False, False, True]
+            assert M.breeds()[1222]["foods"] == ["雜糧", "素食MIX"] and "x.pNo>1222" not in E.js()
+            assert E.todo()[0] == [1300, 1400], "攻略站只要再查讀不到的"
+            assert E.seen(1400, "blue"), "試了很久還讀不到 → 叫 AI 上攻略站查"
+            E._save(E.STATE, {"1400": dict(first=E.now()), "1300": dict(first=E.now(), hidden=E.now())})
+            assert [E.seen(n, "blue") for n in (1400, 1300)] == [False, True], "剛看到、還讀不到的先不叫 AI;遊戲沒寫明的馬上叫"
+        finally:
+            RT.out_lines.clear()
+            T.find, E.WEB, E.STATE = keep
+            V._cache.pop("rows", None)
+    two, one, free = dict(eatable="12", eat_times=2), dict(eatable="4", eat_times=3), dict(eatable="", eat_times=4)
+    got = [M.fed_ok(two, x) for x in ("", "1", "111", "12", "1112")] + [M.fed_ok(one, x) for x in ("1", "14", "4444")] + [M.fed_ok(free, "11111")]
+    assert got == [0, 1, 1, 2, 4, 0, 1, 4, 5], got
+    pig = dict(no=9, bType=1222, sex="♂", shippable=False, can_eat=True, weight="10", foods=["雜糧"] * 3,
+               breed=dict(name="漢堡豬", likes=["雜糧", "素食MIX"], need=2, fed_ok=1, rare=3, exer=False, eat_max=None, lifespan_h=10, interval_min=47))
+    assert RT.pick_food(pig) == "素食MIX", "搶吃了兩次雜糧,第二種還是要餵"
+    return "資料列讀得出來、壞的不收;兩種都吃過才停"
+
+
 def t_breeds():
     """程式和圖鑑網站的品種資料要一樣(2026-12-29:24 種 ★5~6 活動豬的餵食間距程式用猜的,會只餵到一半的次數;#1016 的放牧也不同)。"""
     import mumu_pig_state as M
@@ -1189,7 +1257,7 @@ def t_weekly():
     return "母豬、進貨、狩獵、160kg 都照還差的做"
 
 
-TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, sows=t_sows)
+TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, table=t_table, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, sows=t_sows)
 
 
 def main():

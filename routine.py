@@ -349,12 +349,27 @@ def note_codex_pending(pno):
         json.dump(cur + [pno], open(path, "w", encoding="utf-8"))
 
 
+def learn_new(pigs):
+    """小屋裡有養法還是猜的新活動豬 → 從遊戲自己的資料表讀(2026-12-29)。讀到了 → True,重讀一次小屋就會用新的養法。"""
+    try:
+        import event_new
+        import pig_table
+        nos = sorted({q["bType"] for q in pigs if q.get("bType") and not q.get("shippable") and event_new.guess(q["bType"])})
+        got = event_new.learn(nos) if nos else []
+        for b in got:
+            say(f"新豬資料:#{b['pNo']} = {b['name']},{pig_table.text(b)}(遊戲自己的資料表)")
+        return bool(got)
+    except Exception as e:                    # noqa: BLE001  讀不到就照預設值養
+        say(f"新豬資料讀取失敗:{str(e)[:80]}")
+        return False
+
+
 def new_event_pig(q):
     """2026-12-23(使用者要求):攻略資料沒有的新活動豬 → 每個編號每帳號叫醒 AI 查一次(之後由日報每天查)。"""
     try:
         import event_new
         if event_new.seen(q["bType"], "blue" if IS_BLUE else "money", q.get("nType")):
-            ai(f"{event_new.WHY}{q['bType']} no{q['no']}:攻略資料沒有這隻,上 pigfarmmix.net 查(已先用預設值養)")
+            ai(f"{event_new.WHY}{q['bType']} no{q['no']}:攻略資料和遊戲的資料表都查不到養法,上 pigfarmmix.net 查(已先用預設值養)")
     except Exception as e:                    # noqa: BLE001  登記失敗不影響巡場
         say(f"新活動豬登記失敗:{str(e)[:80]}")
 
@@ -1355,6 +1370,8 @@ def _main():
     for q in pigs:
         if q.get("status_odd"):
             ai(f"no{q['no']} 的 status={q['status']}(沒見過的值,可能是生病前兆或別的狀態)→ 開面板看一下,記到歷史紀錄")
+    if not DRY and learn_new(pigs):
+        pigs, wood = pen.pigs()
     groups = {}
     for q in pigs:
         if "no" not in q:
@@ -1570,6 +1587,8 @@ def _main():
                 break
             to_pen()
             time.sleep(3)
+            pigs, wood = pen.pigs()
+        if learn_new(pigs):               # 開頭沒讀到的,巡完再試一次(剛餵過、剛回小屋,遊戲多半才查過那幾種豬)
             pigs, wood = pen.pigs()
     if R.owned() or ranch:
         say(f"放牧場 {len(ranch)} 頭" + "".join(f";{R.name(q)} {R.label(q)}" for q in ranch))

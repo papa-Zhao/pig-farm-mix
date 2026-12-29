@@ -132,6 +132,14 @@ def breeds():
     return out
 
 
+def fed_ok(b, eaten):
+    """吃過的裡面算數的次數(eaten = 飼料代號)。要吃兩種以上的豬,還有一種沒吃到就不會到「夠了」:
+    2026-12-29 以前只數次數,搶吃別頭的雜糧也算 → 最少 2 次的豬吃了兩次雜糧就停,第二種一直沒餵,長成雜種豬。"""
+    liked = set(b["eatable"])
+    n, left = sum(1 for f in eaten if not liked or f in liked), len(liked - set(eaten))
+    return min(n, b["eat_times"] - left) if left else n
+
+
 KIDS_OFF = 0x178              # cocos Node children 向量(begin, end, cap)
 ZZZ_VPTR = 0x400022a31890     # 子節點的類別(一般 Node)
 
@@ -330,9 +338,7 @@ def state():
                     b = event_pigs.unknown(item["bType"])
             if b:
                 arr = local(r["arrival"])
-                eaten = (r["food"] or "").split()
-                liked = set(b["eatable"])
-                ok_eats = sum(1 for f in eaten if not liked or f in liked)
+                ok_eats = fed_ok(b, (r["food"] or "").split())
                 iv = hunger_min(b["interval_min"], wood_now)          # 目前地板下的餵食間距
                 item["breed"] = {
                     "name": b["name"], "rare": b["rare"], "likes": b["foods"], "need": b["eat_times"],

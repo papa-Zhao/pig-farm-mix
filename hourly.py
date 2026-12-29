@@ -910,7 +910,7 @@ def start(money, auto=False):
            + ("出貨 " + "、".join(sold) + ";" if sold else "") + gain
            + (f"點數少了 {gap}(紀錄裡沒有對應支出);" if gap else "")
            + ("餵 " + "、".join(fed) + ";" if fed else "")
-           + ("".join(x + ";" for x in re.findall(r"^((?:放牧|拉回小屋|留著再餵|\S*延後) .+)$", out, re.M)))
+           + ("".join(x + ";" for x in re.findall(r"^((?:放牧|拉回小屋|留著再餵|\S*延後) .+|新豬資料:.+)$", out, re.M)))
            + ("".join(x + ";" for x in did))
            + ("使用者在用遊戲,這輪提早收手;" if user else "")
            + f"小屋 {pen_n}" + (f";{pt}pt" if pt is not None else "")

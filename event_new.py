@@ -1,6 +1,7 @@
 r"""新活動豬(攻略資料沒有的編號)從抓到到登上圖鑑網站的流程(2026-12-23 使用者要求)。
 
-  1 routine.py 看到沒資料的編號 → seen() 登記 → 需要AI「新活動豬 #N」→ wake_ai.py 叫醒 AI 上 pigfarmmix.net 查(每個編號每帳號叫一次)
+  1 routine.py 看到沒資料的編號 → learn() 從遊戲自己的資料表讀(pig_table.py,2026-12-29),讀到就存進 event_pigs_web.json,這一輪就照著養
+    遊戲寫「養成方法不明」、或 1.5 小時還讀不到 → 需要AI「新活動豬 #N」→ wake_ai.py 叫醒 AI 上 pigfarmmix.net 查(每個編號每帳號叫一次)
   2 查到 → add 存進 event_pigs_web.json,下一輪巡場就照攻略餵/放牧;查不到 → 先用保守預設值養,日報每天再查
   3 長成出貨後 → 遊戲「豬豬圖鑑 → Event」才有這隻 → game 讀名字/星數/飼料/放牧/時數並裁圖 → page 產生圖鑑網站的修改內容
 
@@ -31,6 +32,7 @@ COLORS = {"肉色": "肉色", "灰色": "灰色", "米色": "米色", "粉紅": 
 YOUNG = {700: "肉色", 704: "灰色", 708: "米色", 712: "粉紅色", 716: "白色", 720: "野色"}     # 小豬貼圖每 4 號一色
 PRICE_GUESS = {4: 4500, 5: 8000, 6: 10000}     # 遊戲不寫售價基數;同星數活動豬的常見值,只給狩獵算淨利用,不寫進網站
 WHY = "新活動豬 #"
+ASK_AFTER = 90 * 60        # 秒:遊戲自己的資料表試這麼久都讀不到,才叫 AI(巡場 48 分一輪,每輪試兩次)
 
 
 def _load(path, default):
@@ -56,15 +58,46 @@ def now():
 
 
 # ---- 巡場 / 叫醒用 ----
+def full(e):
+    """養法查到了(攻略站,或遊戲自己的資料表)。"""
+    return e.get("site") or e.get("table")
+
+
+def guess(pno):
+    """這種豬的養法還是猜的,值得從遊戲的資料表讀 → True。遊戲寫「養成方法不明」的再讀也沒用。"""
+    import event_pigs
+    if int(pno) <= 0 or not event_pigs.is_event(pno) or state().get(str(int(pno)), {}).get("hidden"):
+        return False
+    b = next((r for r in event_pigs.rows() if r["pNo"] == int(pno)), None)
+    return b is None or b.get("source") == "game" or (b.get("source") == "table" and not b["color"])
+
+
+def learn(nos, sec=15):
+    """從遊戲自己的資料表讀這幾種豬的養法 → 存起來,回傳讀到的 [品種]。攻略站之後查到的會蓋過去。"""
+    import pig_table
+    got, st = pig_table.find(nos, sec), state()
+    new = {n: pig_table.row(r) for n, r in got.items()}
+    for n in new:
+        st.setdefault(str(n), {"first": now()})["table" if new[n] else "hidden"] = now()
+    if new:
+        _save(STATE, st)
+    good = [b for b in new.values() if b]
+    if good:
+        put_rows(good)
+    return good
+
+
 def seen(pno, acct, tex=None):
-    """登記這個編號;這個帳號還沒為牠叫過 AI → True(叫醒成功由 mark_asked 記,被冷卻擋掉的下一輪會再叫)。"""
+    """登記這個編號;該為牠叫 AI 了 → True:這個帳號還沒叫過(叫醒成功由 mark_asked 記,被冷卻擋掉的下一輪會再叫),
+    而且遊戲自己的資料表沒寫明,或試了 ASK_AFTER 還讀不到。"""
     st = state()
     e = st.setdefault(str(int(pno)), {"first": now()})
     a = e.setdefault("acct", {}).setdefault(acct, {})
     if not e.get("color") and tex is not None:
         e["color"] = YOUNG.get(700 + (int(tex) - 700) // 4 * 4)
     _save(STATE, st)
-    return not a.get("asked")
+    tried = time.time() - time.mktime(time.strptime(e["first"], "%Y-%m-%d %H:%M"))
+    return not a.get("asked") and bool(e.get("hidden") or tried >= ASK_AFTER)
 
 
 def mark_asked(why, acct):
@@ -93,8 +126,9 @@ def shipped(pno, acct):
     if n not in st and on_page(pno):
         return
     e = st.setdefault(n, {"first": now()})
-    if any(r["pNo"] == int(pno) and r.get("source") == "site" for r in web_rows()):
-        e.setdefault("site", now())
+    for r in web_rows():
+        if r["pNo"] == int(pno) and r.get("source") in ("site", "table"):
+            e.setdefault(r["source"], now())
     e.setdefault("acct", {}).setdefault(acct, {}).setdefault("shipped", now())
     _save(STATE, st)
 
@@ -112,12 +146,12 @@ def known():
 
 def todo():
     st, today = state(), time.strftime("%Y-%m-%d")
-    site = [int(n) for n, e in st.items() if not e.get("site") and e.get("checked") != today]
+    site = [int(n) for n, e in st.items() if not full(e) and e.get("checked") != today]
     game = {a: [int(n) for n, e in st.items() if not e.get("game") and e.get("acct", {}).get(a, {}).get("shipped")] for a in ("blue", "money")}
     game["money"] = [n for n in game["money"] if n not in game["blue"]]
     # 第一次登上網站要有遊戲圖鑑的圖;之後攻略站才收錄的,再補一次最少餵食次數、售價
     # 首頁登了、v3 還沒有的也算
-    page = [int(n) for n, e in st.items() if e.get("game") and (not e.get("page") or (e["page"] == "game" and e.get("site"))
+    page = [int(n) for n, e in st.items() if e.get("game") and (not e.get("page") or (e["page"] == "game" and full(e))
                                                                 or (os.path.exists(SITE_V3) and not on_page(n, SITE_V3)))]
     return site, game, page
 
@@ -125,7 +159,7 @@ def todo():
 def js():
     st = state()
     nos = sorted(int(n) for n, e in st.items() if not e.get("site"))
-    top = max([n for n, b in known().items() if (b.get("source") != "game")] or [0])
+    top = max([n for n, b in known().items() if b.get("source") not in ("game", "table")] or [0])
     return ("(()=>{const t=document.querySelector('table'),L=t&&angular.element(t).scope().pigListOriginal;"
             "if(!L||L.length<600)return 'NOT_READY';"
             f"const w={json.dumps(nos)};"
@@ -155,6 +189,8 @@ def put_rows(new):
     rows = {r["pNo"]: r for r in web_rows()}
     rows.update({r["pNo"]: r for r in new})
     _save(WEB, [rows[k] for k in sorted(rows)])
+    import event_pigs
+    event_pigs._cache.pop("rows", None)             # 同一支程式接著就要用新的養法
 
 
 def cmd_add(path):
@@ -180,7 +216,7 @@ def cmd_add(path):
             e["checked"] = time.strftime("%Y-%m-%d")
     _save(STATE, st)
     print("攻略站有資料:" + ("、".join(f"#{r['pNo']}{r['name']}" for r in good) or "沒有新的"))
-    print("還沒收錄(明天日報再查):" + ("、".join("#" + n for n, e in st.items() if not e.get("site")) or "無"))
+    print("還沒收錄(明天日報再查):" + ("、".join("#" + n for n, e in st.items() if not full(e)) or "無"))
     return 0
 
 
@@ -356,7 +392,7 @@ def save_game_rows():
     new = []
     for n, e in state().items():
         g = e.get("game")
-        if not g or e.get("site") or None in (g.get("name"), g.get("rare"), g.get("foods"), g.get("graze"), g.get("hours")):
+        if not g or full(e) or None in (g.get("name"), g.get("rare"), g.get("foods"), g.get("graze"), g.get("hours")):
             continue
         new.append(dict(pNo=int(n), name=g["name"], rare=g["rare"], eatable="".join(CODE[f] for f in g["foods"]),
                         eat_times=event_pigs.UNKNOWN_MEALS, eat_max=None, eatable_time=58 / 60, isExer=int(g["graze"]), lifespan=g["hours"],
@@ -389,7 +425,7 @@ def cmd_set(args):
 # ---- 圖鑑網站 ----
 def entry(n, e):
     """網站清單的一筆 {"n":名,"s":星,"t":時數,"f":飼料,"g":放牧,"c":最少餵食,"w":取得,"col":顏色,"no":編號}。攻略站有的以攻略站為準。"""
-    b = {r["pNo"]: r for r in web_rows()}.get(n) if e.get("site") else None
+    b = {r["pNo"]: r for r in web_rows()}.get(n) if full(e) else None
     g = e["game"]
     foods = b["foods_zh"] if b else g.get("foods")
     color = (b and b["color"]) or e.get("color")
@@ -558,7 +594,7 @@ def cmd_paged(nos):
         for p, html in new.items():
             with open(p, "w", encoding="utf-8", newline="") as f:
                 f.write(html)
-        e["page"] = "site" if e.get("site") else "game"
+        e["page"] = "site" if full(e) else "game"
         e["page_name"] = entry(int(n), e)[0]["n"]
     _save(STATE, st)
     pics = _load(PICS, {})

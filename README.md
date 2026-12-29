@@ -103,7 +103,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `strategy.py`:策略設定與進出貨紀錄;`stock_plan.py`:BLUE 每一格要進貨還是狩獵
 - `weekly_goal.py`:每週任務能自動解的都解(2026-12-29):還差幾頭,巡場要多餵哪頭、多配幾次、先進貨還是先狩獵;`python weekly_goal.py` 印現況
 - `breed.py`、`breed_routes.py`、`codex_breed.py`:自動配種與留種路線
-- `event_pigs.py`:活動豬資料;`event_new.py`:攻略還沒收錄的新活動豬(查攻略、讀遊戲 Event 圖鑑、登上圖鑑網站),網站的豬圖換成遊戲裁圖
+- `event_pigs.py`:活動豬資料;`event_new.py`:攻略還沒收錄的新活動豬(先讀遊戲自己的資料表 `pig_table.py`、再查攻略,讀遊戲 Event 圖鑑、登上圖鑑網站),網站的豬圖換成遊戲裁圖
 
 **狩獵**
 - `hunt_auto.py`、`hunt_plan.py`、`hunt_daily.py`、`hunt_test_report.py`
