@@ -121,7 +121,7 @@ def wake_skips(key, hours=24):
 
 
 def codex_todo(key="blue"):
-    """BLUE:同 hourly.codex_todo,codex_pending.json 裡還沒有 codex_img 的 pNo。
+    """BLUE:codex_pending.json 裡還沒有 codex_img 的 pNo。
     賺錢號(2026-12-15 起):codex_pending_money.json 裡不在 codex_done_money.json 的 pNo
     (done 檔還沒有 → 以 codex_money.json 已收錄當作做過)。
     2026-12-24:兩帳號都再加上圖鑑已收錄但沒有圖的(手動出貨、拍賣的豬沒登記到)。"""
