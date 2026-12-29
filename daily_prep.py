@@ -2,20 +2,19 @@
 
 日報不再自己巡場(進出貨、餵食、進貨每 48 分鐘由自動巡場做)。這支只做 hourly.py 原本替日報做、而自動巡場做不了的事:
   python daily_prep.py            檢查兩個帳號:自動巡場是否正常、有沒有待 AI 處理的事,印出結論。
-  python daily_prep.py codex [money] [pNo ...] [--dry-run]   (2026-12-15 起加 money = 賺錢號,用 busy_money.lock)
-                                  BLUE 圖鑑:有待處理 pNo(或手動指定)才做。等自動巡場結束 → 建 busy.lock →
-                                  codex_sync.py → 刪 lock。結尾仍是 CODEX_NEW=<json>,之後 AI 做 db_write / publish_files。
+  python daily_prep.py site       圖鑑網站要用的(2026-12-29):兩個帳號同時補裁圖鑑圖(codex_sync.py)、讀獎章和活動豬(codex_medal.py),
+                                  最後把網頁改好(event_new.py page),印 SITE_CHECK、SITE_PUBLISH。等自動巡場結束才開始,lock 自己拿、自己還。
+  python daily_prep.py codex [money] [pNo ...] [--dry-run]   只補裁圖鑑圖
 
 檢查結果的關鍵字(日報 SKILL 照這些做):
   FALLBACK_HOURLY=blue|money  → 該帳號最近一次自動巡場帶「需要AI」、停擺超過 2 小時或 STOP:
                                  改走舊流程(hourly.py [money] → FULL 規則 → --done),不要略過。
   BUSY=blue|money             → 另一個 AI(CLI 叫醒)正在處理該帳號,日報不碰它。
-  CODEX_TODO=[...]            → 要跑 daily_prep.py codex。
 結束代碼:0 = 檢查完成(不代表沒事,看關鍵字);codex 子命令:0 = 成功或沒事做、1 = 被占用 / 有格子失敗、2 = 不在遊戲。
 """
-import datetime, json, os, re, subprocess, sys, time
+import concurrent.futures, datetime, json, os, re, subprocess, sys, time
 
-import codex_missing
+import codex_missing, event_board, gamelock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
@@ -187,10 +186,8 @@ def cmd_check():
             print(f"FALLBACK_HOURLY={key}  原因:" + "、".join(fallback))
         else:
             print(f"OK={key}  不用跑 hourly.py")
-    todo = codex_todo()
-    print(f"CODEX_TODO={json.dumps(todo)}" + ("  → 跑 daily_prep.py codex" if todo else ""))
-    todo = codex_todo("money")
-    print(f"CODEX_TODO_money={json.dumps(todo)}" + ("  → 跑 daily_prep.py codex money" if todo else ""))
+    for x in event_board.news():
+        print(x)
     return 0
 
 
@@ -201,19 +198,11 @@ def cmd_codex(args):
     todo = codex_todo(key)
     if not todo and not nos:
         print(f"{c['name']} 圖鑑沒有待處理的 pNo,不用跑。")
-        print("CODEX_NEW=[]")
         return 0
-    for _ in range(60):                         # 自動巡場還在跑 → 等它(最多 10 分鐘),同 rank_info
-        info = lock_info(c["lock"])
-        if not (info and "(自動)" in info[0]):
-            break
-        time.sleep(10)
-    info = lock_info(c["lock"])
-    if info:
-        print(f"BUSY={key}  lock 存在({info[0]},{int(info[1])} 分鐘前),這次不跑圖鑑,留給下次。")
+    path, me = os.path.join(HERE, c["lock"]), "日報圖鑑(自動)"
+    if (who := gamelock.take(path, me, wait=600)) is not None:      # 自動巡場還在跑 → 等它(最多 10 分鐘)
+        print(f"{c['name']}:{who} 在用遊戲,這次不裁圖,留給下次。")
         return 1
-    path = os.path.join(HERE, c["lock"])
-    open(path, "w", encoding="utf-8").write("AI巡場(日報圖鑑)")
     env = dict(os.environ)
     if key == "money":
         env["MUMU_DEV"] = "127.0.0.1:16416"
@@ -224,13 +213,24 @@ def cmd_codex(args):
                + [a for a in args if a.isdigit() or a.startswith("--")])
         return subprocess.run(cmd, cwd=HERE, env=env).returncode
     finally:
-        try:
-            if "日報圖鑑" in open(path, encoding="utf-8").read():
-                os.remove(path)
-        except OSError:
-            pass
+        gamelock.drop(path, me)
+
+
+def cmd_site():
+    """兩台各自:補裁圖鑑圖 → 讀獎章、活動豬;兩台都好了才改網頁。被占用、讀不到的明天會再做。"""
+    def one(key):
+        out = []
+        for cmd in (["daily_prep.py", "codex"] + ["money"] * (key == "money"), ["codex_medal.py", key]):
+            r = subprocess.run([sys.executable, *cmd], cwd=HERE, capture_output=True, encoding="utf-8", errors="replace")
+            out += [x for x in (r.stdout + r.stderr[-600:]).splitlines() if x.strip() and "不用跑" not in x]
+        return out
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        for key, out in zip(ACC, pool.map(one, ACC)):
+            print("\n".join(f"[{ACC[key]['name']}] {x}" for x in out))
+    import event_new
+    return event_new.cmd_page()
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    sys.exit(cmd_codex(a[1:]) if a and a[0] == "codex" else cmd_check())
+    sys.exit(cmd_codex(a[1:]) if a and a[0] == "codex" else cmd_site() if a and a[0] == "site" else cmd_check())

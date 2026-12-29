@@ -103,15 +103,15 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `strategy.py`:策略設定與進出貨紀錄;`stock_plan.py`:BLUE 每一格要進貨還是狩獵
 - `weekly_goal.py`:每週任務能自動解的都解(2026-12-29):還差幾頭,巡場要多餵哪頭、多配幾次、先進貨還是先狩獵;`python weekly_goal.py` 印現況
 - `breed.py`、`breed_routes.py`、`codex_breed.py`:自動配種與留種路線
-- `event_pigs.py`:活動豬資料;`event_new.py`:攻略還沒收錄的新活動豬(先讀遊戲自己的資料表 `pig_table.py`、再查攻略,讀遊戲 Event 圖鑑、登上圖鑑網站),網站的豬圖換成遊戲裁圖
+- `event_pigs.py`:活動豬資料;`event_new.py`:攻略還沒收錄的新活動豬(先讀遊戲自己的資料表 `pig_table.py`、再查攻略),和圖鑑網站的更新(新豬、換成遊戲裁圖;兩頁改好、一次傳完)
 
 **狩獵**
 - `hunt_auto.py`、`hunt_plan.py`、`hunt_daily.py`、`hunt_test_report.py`
 - `mumu_hunt.py`、`hunt.py`:狩獵練習場(`hunt.py` 是 BlueStacks 舊版,仍被其他程式引用)
 
 **圖鑑、日報、帳號狀態**
-- `codex_scan.py`、`codex_sync.py`、`codex_web_sync.py`、`codex_missing.py`(已收錄但缺圖的,自動補裁)、`codex_medal.py`(重量小章/大章,寫到圖鑑網站)、`codex_crop.ps1`
-- `daily_prep.py`、`daily_report.py`、`account_state.py`、`rank_info.py`
+- `codex_scan.py`、`codex_sync.py`、`codex_web_sync.py`、`codex_missing.py`(已收錄但缺圖的,自動補裁)、`codex_medal.py`(重量小章/大章;活動豬順便裁圖)、`codex_crop.ps1`
+- `daily_prep.py`(`site` = 圖鑑網站每天要更新的都在這一支)、`daily_report.py`、`account_state.py`、`rank_info.py`
 
 **讀遊戲畫面和記憶體(只讀)**
 - `game_layout.py`:遊戲物件在記憶體裡的類別位址(豬、固定物件、飼料)。遊戲每次更新位址都會變,巡場開頭看到安裝路徑換了就自動重找(約 1 秒,不靠舊位址),結果存 `game_layout.json`;找不到 → 需要AI、那輪不動豬。手動檢查:`python game_layout.py [money]`
@@ -132,7 +132,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `sim_forced.py`、`sim_multi.py`、`sim_predict.py`
 - `memscan.py`、`mumu_calib.py`、`mumu_calib2.py`、`mumu_diag.py`、`mumu_dump.py`、`mumu_fit.py`、`mumu_node.py`、`mumu_nodecheck.py`、`mumu_pigs.py`、`mumu_scan.py`、`mumu_test_touch.py`、`mumu_track.py`、`mumu_vptr.py`
 
-`圖鑑網站/` 是圖鑑網頁的本機副本:首頁 `index.html`、V3 整合版 `v3.html`、`farm.svg`(豬的圖片只在線上)。線上版以 Claude artifact 為準:改網頁先把線上的抓下來,`python event_new.py sync 檔案…` 蓋掉本機的,從那份改,改完兩邊同步(豬名會被 `codex_web_sync.py` 用到)。兩頁各存一份豬的資料,新豬要兩頁都加(`event_new.py page` 會一起產生)。豬圖也由 `event_new.py page` 比對:`codex_img/` 的遊戲裁圖和網站上那張(記在 `site_pics.json`)不同就列出來上傳,不要用「網站已經有圖」判斷。改之前可以在 Claude 用 `.claude/launch.json` 的「圖鑑網站本機預覽」先看。
+`圖鑑網站/` 是圖鑑網頁的本機副本:首頁 `index.html`、V3 整合版 `v3.html`、`farm.svg`(豬的圖片只在線上)。線上版以 Claude artifact 為準:改網頁先把線上的抓下來,`python event_new.py sync index.html v3.html 版本` 蓋掉本機的,從那份改,傳上去之後再 sync 一次新版本(本機是哪一版記在 `site_pics.json`,日報靠它判斷線上有沒有被改過;豬名是收集紀錄的鍵,不要改)。兩頁各存一份豬的資料,新豬要兩頁都加(`event_new.py page` 會一起改)。豬圖也由它比對:`codex_img/` 的遊戲裁圖和網站上那張不同就上傳,不要用「網站已經有圖」判斷。改之前可以在 Claude 用 `.claude/launch.json` 的「圖鑑網站本機預覽」先看。
 
 ## 資料檔
 

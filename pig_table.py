@@ -7,12 +7,12 @@ r"""從遊戲記憶體讀豬種資料表(pig_about):吃什麼、最少幾次、�
 
     python pig_table.py [money] 1222 1223     # 印出養法;不寫編號 = 現在讀得到的全部
 """
-import os, re, struct, sys, time
+import datetime, os, re, struct, sys, time
 
 # SQLite 的一列:標頭長度、24 欄的型別、內容。開頭固定是 空、編號、空字串、名字 … 飼料、間隔、次數、兩種、放牧
 HEAD = re.compile(rb"[\x19-\x20]\x00[\x01\x02][\x00\x0d-\x4f][\x13-\x7f][\x00\x0d-\x4f][\x00\x0d-\x4f][\x00\x01\x08\x09]{4}")
 SIZE = (0, 1, 2, 3, 4, 6, 8, 8, 0, 0)                   # 型別 0~9 的內容各占幾個位元組(7 = 小數,8、9 = 直接就是 0、1)
-NO, NAME, FOODS, GAP, TIMES, GRAZE, HINT, STAR, PRICE, YOUNG, HOURS, PLACE, START, END = 1, 3, 5, 6, 7, 9, 10, 12, 13, 15, 16, 17, 22, 23
+NO, NAME, FOODS, GAP, TIMES, GRAZE, HINT, STAR, PRICE, LOW, YOUNG, HOURS, PLACE, BIG, SMALL, START, END = 1, 3, 5, 6, 7, 9, 10, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23
 DATE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d")
 
 
@@ -62,7 +62,8 @@ def find(nos=(), sec=15):
 
 
 def row(r):
-    """一列 → event_pigs.rows() 的格式;遊戲沒寫明養法 → None。要吃兩種的,最少次數至少兩次。"""
+    """一列 → event_pigs.rows() 的格式;遊戲沒寫明養法 → None。要吃兩種的,最少次數至少兩次。
+    more = 圖鑑網站才用的:餵食間距(0 = 58 分)、[小章上限, 大章下限] 公斤、最低行情、到貨提示、登場年月。"""
     import event_new
     if "不明" in (r[HINT] or ""):
         return None
@@ -70,7 +71,10 @@ def row(r):
     x = dict(pNo=r[NO], name=r[NAME], rare=r[STAR], color=event_new.YOUNG.get(young, "特別" if young > 723 else ""), eatable="".join(foods),
              eat_times=max(r[TIMES] or 1, len(foods)), graze=r[GRAZE], eatable_time=r[GAP], lifespan=r[HOURS], price=r[PRICE],
              place=(r[PLACE] or "").split())
-    return dict(event_new.convert(x), source="table")
+    since = datetime.datetime.strptime(r[START], "%Y-%m-%d %H:%M:%S") + datetime.timedelta(hours=8)      # 表裡是 UTC
+    more = dict(gap=r[GAP] or 0, medal=[round(120 + r[SMALL], 1), round(120 + r[BIG], 1)] if r[SMALL] and r[BIG] else [], low=r[LOW] or 0,
+                hint=(r[HINT] or "").strip("。").replace(",", "・").replace("，", "・"), since=f"{since:%Y-%m}" if since.year > 2019 else "")
+    return dict(event_new.convert(x), source="table", more=more)
 
 
 def text(b):

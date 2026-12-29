@@ -1,18 +1,17 @@
 ﻿r"""圖鑑自動化(2026-12-09,省 AI token;2026-12-15 起賺錢號也用:--acct money + MUMU_DEV=127.0.0.1:16416)。
 
-做 blue_full.md 步驟 9 的機械部分:對每個「剛出貨、還沒有圖」的 pNo,
+對每個「剛出貨、還沒有圖」的 pNo:
   開 豬豬圖鑑 → 點卷標 → 翻頁 → 點該格再按 X(清掉 NEW)→ 截圖 → 裁成透明背景 PNG → 存 codex_img\<pNo>.png → 回小屋。
-AI 之後只要做 步驟 9a(db_get / db_write)和 9b和一次 publish_files(圖已經在 codex_img\ 裡)。
+平常由日報的 daily_prep.py site 跑(兩帳號、lock 都由它處理);傳上網站是 event_new.py page,勾「已收集」是 codex_web_sync.py(2026-12-29)。
 
 用法(在遊戲資料夾;記得先有 busy.lock):
     python codex_sync.py            處理 codex_pending.json 裡還沒有圖的 pNo(routine.py 出貨成功時會自動記)
     python codex_sync.py 140 901    手動指定 pNo(例如手動出貨的病豬 901)
     --dry-run                       只印每個 pNo 的 卷/頁/格,不點
 
-「已經有圖」= farm_state.json 的 codex_img 有它(AI 做完 9a/9b 後要把 pNo 加進 codex_img,之後就不會再處理)。
+做完的 pNo 自己記進 farm_state.json 的 codex_img(賺錢號:codex_done_money.json),之後不再處理。
 圖鑑已收錄(codex_scan.py)但 codex_img\ 沒有圖的豬也會一起補裁(codex_missing.py,2026-12-24)。
 結束代碼:0 = 全部成功(或沒事做);1 = 有失敗的格子(畫面印原因);2 = 不在遊戲/回不到小屋。
-最後一行固定是 `CODEX_NEW=<json>`,內容 [{pNo,name,vol,page,slot,img}],AI 直接拿去做 db_write 和 publish_files。
 """
 import argparse, json, os, sys, time
 import cv2
@@ -61,6 +60,19 @@ def load_json(path, default):
         return default
 
 
+def note_done(money, nos):
+    """裁好的記下來。BLUE 記在巡場的狀態檔(呼叫時有 lock,巡場不會同時寫)。"""
+    if money:
+        json.dump(sorted(nos), open(MONEY_DONE, "w", encoding="utf-8"))
+        json.dump([p for p in load_json(MONEY_PENDING, []) if int(p) not in nos], open(MONEY_PENDING, "w", encoding="utf-8"))
+        return
+    import hourly
+    st = load_json(STATE, None)
+    if st:                                             # 讀不到就不寫:整份狀態比這個名單重要
+        st["codex_img"] = [*st.get("codex_img", []), *sorted(nos - set(st.get("codex_img", [])))]
+        hourly.dump_state(STATE, st)
+
+
 def pig_table():
     about = load_json(ABOUT, {})
     cols = about.get("cols", [])
@@ -106,12 +118,14 @@ def star_mask(box, bg, up):
 def crop_slot(img, slot, tol=40):
     """切 345x222 的格子,從四邊洪水填掉背景色(格子左上 (3,3) 那色),裁到豬的範圍,回傳 BGRA。
     2026-12-22:高帽子會超出格子上緣(#117 妖精豬帽頂被切平)→ 往上多看 up 像素,
-    只留跟格子內連在一起的東西(上一排的星星、豬腳不算)。codex_crop.ps1 沒改,手動裁高帽子的豬會被切到。"""
+    只留跟格子內連在一起的東西(上一排的星星、豬腳不算)。codex_crop.ps1 沒改,手動裁高帽子的豬會被切到。
+    2026-12-29:寬的豬會超出左右(#1221 三個頭:鼻子被切平,鼻尖還跑進隔壁 #1215 的圖)→ 左右各多看 side 像素,大半在格子外的不要。"""
     col, row = (slot - 1) % 2, (slot - 1) // 2
     up = 30 if row == 0 else 55                        # 第 1 排上面是標題列(y≈335),只能多看 30
-    x0, y0 = SLOT_XS[col], SLOT_YS[row]
-    box = img[y0 - up:y0 + 222, x0:x0 + 345].astype(int)
-    bg = box[up + 3, 3]
+    side = 24
+    x0, y0 = SLOT_XS[col] - side, SLOT_YS[row]
+    box = img[y0 - up:y0 + 222, x0:x0 + 345 + 2 * side].astype(int)
+    bg = box[up + 3, side + 3]
     near = (np.abs(box - bg).sum(axis=2) <= tol).astype(np.uint8)
     _, lab = cv2.connectedComponents(near, connectivity=4)
     edge = set(lab[0, :]) | set(lab[-1, :]) | set(lab[:, 0]) | set(lab[:, -1])
@@ -119,8 +133,10 @@ def crop_slot(img, slot, tol=40):
     is_bg = np.isin(lab, list(edge)) & (near == 1)
     if row:                                            # 高帽子會碰到上一排的星星(#210 廚師豬)→ 先拿掉星星
         is_bg |= star_mask(box, bg, up)
-    _, obj = cv2.connectedComponents((~is_bg).astype(np.uint8), connectivity=8)
+    n, obj = cv2.connectedComponents((~is_bg).astype(np.uint8), connectivity=8)
     is_bg |= ~np.isin(obj, np.unique(obj[up:]))        # 整塊都在格子上面的不是這隻豬
+    size, own = (np.bincount(x.ravel(), minlength=n) for x in (obj, obj[:, side:side + 345]))
+    is_bg |= (own * 2 < size)[obj]                     # 大半在格子左右外面的是隔壁的豬或翻頁箭頭
     alpha = np.where(is_bg, 0, 255).astype(np.uint8)
     ys, xs = np.where(~is_bg)
     out = np.dstack([box.astype(np.uint8), alpha])
@@ -216,7 +232,7 @@ def shoot_slot(vol, page, slot):
 
 
 def main():
-    global OUTDIR
+    global OUTDIR, SHOT
     ap = argparse.ArgumentParser()
     ap.add_argument("pnos", nargs="*", type=int)
     ap.add_argument("--dry-run", action="store_true")
@@ -226,9 +242,10 @@ def main():
     a = ap.parse_args()
     OUTDIR = a.out_dir
     money = a.acct == "money"
+    if money:                                          # 日報兩台一起跑,截圖不要互相蓋掉
+        SHOT = SHOT.replace("codex_sync", "codex_sync_money")
     if money != (C.DEVICE == "127.0.0.1:16416"):
         print(f"需要AI:--acct {a.acct} 和裝置 {C.DEVICE} 對不起來(賺錢號要設 MUMU_DEV=127.0.0.1:16416)")
-        print("CODEX_NEW=[]")
         return 2
     C.subprocess.run([C.ADB, "connect", C.DEVICE], capture_output=True, timeout=20)
 
@@ -247,7 +264,6 @@ def main():
             todo.append(no)
     if not todo:
         print("圖鑑:沒有要處理的新豬。")
-        print("CODEX_NEW=[]")
         return 0
 
     table = pig_table()
@@ -280,28 +296,24 @@ def main():
         out = os.path.join(OUTDIR, f"{no}.png")
         if money and os.path.exists(out):              # 網站已有這張圖(BLUE 做過)→ 只清 NEW、記完成
             print(f"圖鑑(賺錢號){name} pNo{no}:第{vol}卷{page}頁第{slot}格 已收錄,圖已存在不重裁")
-            done.append({"pNo": no, "name": name, "vol": vol, "page": page, "slot": slot, "img": None})
+            done.append(no)
             continue
         os.makedirs(OUTDIR, exist_ok=True)
         cv2.imencode(".png", bgra)[1].tofile(out)
         print(f"圖鑑 {name} pNo{no}:第{vol}卷{page}頁第{slot}格 → {out} ({bgra.shape[1]}x{bgra.shape[0]})")
-        done.append({"pNo": no, "name": name, "vol": vol, "page": page, "slot": slot, "img": f"img/{no}.png"})
+        done.append(no)
 
     img = C.goto_tab("pen")   # 回豬豬小屋(路上的彈窗會關掉)
     ok_pen = img is not None
     img = img if ok_pen else C.screen()
     if img is not None:
         C.imwrite(SHOT, img)
-    if money and a.out_dir == os.path.join(HERE, "codex_img"):     # 測試用 --out-dir 不記
-        all_done = have | {d["pNo"] for d in done}
-        json.dump(sorted(all_done), open(MONEY_DONE, "w", encoding="utf-8"))
-        left = [p for p in load_json(MONEY_PENDING, []) if int(p) not in all_done]
-        json.dump(left, open(MONEY_PENDING, "w", encoding="utf-8"))
+    if done and a.out_dir == os.path.join(HERE, "codex_img"):      # 測試用 --out-dir 不記
+        note_done(money, have | set(done))
     for b in bad:
         print("需要AI:" + b)
     if not ok_pen:
         print(f"需要AI:圖鑑處理完回不到小屋 → 看 {SHOT}")
-    print("CODEX_NEW=" + json.dumps(done, ensure_ascii=False))
     return 2 if not ok_pen else (1 if bad else 0)
 
 

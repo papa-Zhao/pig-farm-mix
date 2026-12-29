@@ -6,7 +6,7 @@ r"""小屋上方的活動看板(出貨活動):每天看一次、到了領獎期�
     python event_board.py [money] --in-lock  # hourly.py 在自己的 lock 底下呼叫
     python event_board.py --hunt "2027-01-01 12:00" "2027-01-03 12:00" 2026   # 手動記一場期間限定狩獵(看板圖上有、程式沒讀到時)
 看板下面的預告也讀(2026-12-29):「期間限定狩獵」= 只開兩天、用活動券、抓得到去年全部月限定豬的場地 → 活動券先留著(hunt_daily.event_option)。
-看板換了內容 → 記 news,日報的 AI 看一次圖。
+看板換了內容 → 記 news、整頁存成 captures\event_<帳號>_board.png,日報的 AI 看一次(daily_prep.py 會印)。
 看板獎勵不是達標就自動給:活動結束後約 3 天內要點看板領,逾期作廢(2026-12 聖誕活動:12/24 12:00 ~ 12/27 23:59)。
 輸出給 hourly 用的行:「自動:…」寫進紀錄、「需要AI:…」叫醒 AI。
 還沒看過的畫面(領獎、報名)只做這幾件事:按 OK、按寫著「領取」的鈕;畫面有 購買/儲值/pt/影片 就不按。每一步都存截圖。
@@ -74,11 +74,22 @@ def limited(now=None):
 
 
 def note_hunts(s, new, now):
-    """記進這個帳號的狀態;過期的丟掉。回傳這次才知道的。"""
+    """記進這個帳號的狀態;過期的丟掉,時間重疊的當成同一場(先記的為準,才不會蓋掉手動改的)。回傳這次才知道的。"""
     old = [h for h in s.get("hunts") or [] if (when(h.get("to")) or now) > now]
-    fresh = [h for h in new if h not in old]
+    fresh = [h for h in new if not any(h["from"] < o["to"] and o["from"] < h["to"] for o in old)]
     s["hunts"] = old + fresh
     return fresh
+
+
+def news(now=None):
+    """看板 24 小時內換過內容 → 給日報 AI 的一行。程式只認得字,一年一次的活動讀漏了就沒了 → 換內容時圖也看一次。"""
+    now = now or dt.datetime.now()
+    for acc, s in load().items():
+        if (t := when(s.get("news"))) and now - t < dt.timedelta(hours=24):
+            had = "、".join(f"{h['from']} ~ {h['to']}" for h in s.get("hunts") or []) or "沒有"
+            return [f"活動看板換了內容 → 看一次 captures\\event_{acc}_board.png 有沒有預告「期間限定狩獵」(程式讀到的:{had});"
+                    "有、但程式沒讀到或時間不對 → python event_board.py --hunt \"2027-01-01 12:00\" \"2027-01-03 12:00\" 2026(開始、結束、哪一年的豬)"]
+    return []
 
 
 def claimable(s, now):
@@ -170,7 +181,7 @@ def run(money):
             break
         got.append(t[:150])
         C.tap(*(ok or (hit[0] + hit[2] // 2, hit[1] + hit[3] // 2))); time.sleep(2)
-    prev = None
+    prev, whole = None, []
     for i in range(9):                          # 往下捲、讀日期
         img = H.screen()
         t = H.text_of(H.ocr(img, (0, 130, 900, 1400), 1))
@@ -179,6 +190,7 @@ def run(money):
         if t == prev:
             break
         prev, page = t, page + "|" + t
+        whole.append(C.cv2.resize(img[130:1400], None, fx=.5, fy=.5, interpolation=C.cv2.INTER_AREA))
         if "領取時間" in t and periods(page, now)[3]:
             break
         C.adb("shell", "input", "swipe", "450", "1300", "450", "600", "900"); time.sleep(1.3)
@@ -192,6 +204,7 @@ def run(money):
         print(f"自動:看板預告 {h['from'][5:]} ~ {h['to'][5:]} 期間限定狩獵(抓得到 {h['year']} 年的月限定豬),活動券先留著")
     if difflib.SequenceMatcher(None, page[:600], old.get("page") or "").ratio() < 0.7:      # 換了內容(同一頁每天讀到的字差一點點)
         s["page"], s["news"] = page[:600], now.strftime(FMT)
+        shot(C.np.hstack(whole[:4]), "board")
     if b and b != old.get("end"):               # 換了一個活動 → 重新計
         s.update(claimed=False, tries=0, asked=False)
     for k, v in (("start", a), ("end", b), ("claim_from", ca), ("claim_to", cb)):
@@ -228,10 +241,9 @@ def main():
         a, b, y = sys.argv[sys.argv.index("--hunt") + 1:][:3]
         if not (when(a) and when(b) and when(a) < when(b)):
             sys.exit("時間要寫成 2027-01-01 12:00")
-        s = load().get(acc, {})
-        note_hunts(s, [{"from": a, "to": b, "year": int(y)}], dt.datetime.now())
-        save(acc, s)
-        print("期間限定狩獵:", s["hunts"])
+        for who in ("blue", "money"):           # 兩個帳號都改:limited 是哪個讀到都算
+            save(who, dict(load().get(who, {}), hunts=[{"from": a, "to": b, "year": int(y)}]))
+        print("期間限定狩獵:", limited())
         return 0
     lock = os.path.join(HERE, "busy_money.lock" if money else "busy.lock")
     mine = "--in-lock" not in sys.argv

@@ -3,7 +3,7 @@
 開頭(AI 巡場):  python hourly.py [money]
   建 lock → routine.py(出貨、病豬自動出貨、餵食)→ 清便便狀態(過期自動重啟)
   → 更新狀態檔 → 存頂部截圖 captures\\top_ai.png / top_money.png(450x200)
-  → 印出 自動巡場紀錄、摘要、「到期步驟」、報告頁 base_version 和建議的報告條目。
+  → 印出 自動巡場紀錄、摘要、報告頁 base_version 和建議的報告條目。
   最後一行 MODE=QUICK / FULL / STOP(routine 失敗,lock 保留)/ WAIT(遊戲強制更新,等使用者更新;什麼都不用做)。
 自動(Windows 工作排程器每 48 分,不用 AI):  pythonw hourly.py [money] --auto
   同上,但不印到螢幕(寫 logs\\hourly_auto*.log),結束直接收尾刪 lock,
@@ -15,7 +15,6 @@
 """
 import argparse, datetime, json, os, re, subprocess, sys, time
 
-import codex_missing
 import gamelock
 import strategy
 import weekly_goal
@@ -689,12 +688,6 @@ def buy_sow_floor(c, money, st, pt, did, more_ai):
     return int(m.group(3))
 
 
-def codex_todo():
-    have = {int(x) for x in load("farm_state.json", {}).get("codex_img", [])}
-    todo = [int(p) for p in load("codex_pending.json", []) if int(p) not in have]
-    return todo + [n for n in codex_missing.missing("blue") if n not in todo]     # 手動出貨、拍賣的豬沒登記到
-
-
 def lock_owner(c):
     """lock 的內容(誰在用遊戲);沒有 lock 或已超過 30 分鐘(殘留)→ None。"""
     try:
@@ -914,10 +907,6 @@ def start(money, auto=False):
     st["equipment"] = st2.get("equipment", st.get("equipment"))
     dump_state(c["state"], st)
 
-    # 到期步驟:只剩圖鑑(要 artifact 工具)。不急 → 自動巡場不為它叫醒 AI,等下一次 AI 巡場一起做
-    due = []
-    if not money and codex_todo():
-        due.append(f"9 圖鑑(codex_sync.py;待處理 pNo {codex_todo()})")
     if cwarn:
         need_ai.append(cs)
 
@@ -930,8 +919,8 @@ def start(money, auto=False):
            + ("使用者在用遊戲,這輪提早收手;" if user else "")
            + f"小屋 {pen_n}" + (f";{pt}pt" if pt is not None else "")
            + (";需要AI:" + " / ".join(need_ai) if need_ai else ""))
-    return dict(mode="FULL" if need_ai or due else "QUICK", time=now, shipped=shipped, fed=fed, did=did,
-                need_ai=need_ai, due=due, log=log, pt=pt, wake=bool(need_ai), rescan=lost, user=user, slow=slow)
+    return dict(mode="FULL" if need_ai else "QUICK", time=now, shipped=shipped, fed=fed, did=did,
+                need_ai=need_ai, log=log, pt=pt, wake=bool(need_ai), rescan=lost, user=user, slow=slow)
 
 
 def entries(runs, pt_now):
@@ -1001,7 +990,6 @@ def main_start(money):
             os.path.join("captures", c["top"]))
     json.dump({"log": r["log"]}, open(c["last"], "w", encoding="utf-8"), ensure_ascii=False)
     print(f"頂部截圖 captures\\{c['top']}(450x200,點數/任務標記;座標 ×2)")
-    print("到期步驟:" + ("、".join(r["due"]) if r["due"] else "無"))
     print(f"點數 {r.get('pt')}(腳本辨識)")
     print(f"報告頁 base_version={st.get('report_version')}(None → 先 get_artifact)")
     print("建議條目(新的在上,整段放在 <!--NEW--> 後" + (";把 {pt} 換成點數" if r.get("pt") is None else "") + "):")
@@ -1131,8 +1119,7 @@ def main_auto(money):
         except Exception as e:              # noqa: BLE001
             print(f"重掃圖鑑失敗:{str(e)[:80]}")
     print(f"MODE={r['mode']}(自動,已收尾)")
-    if r["mode"] == "STOP" or r.get("wake"):   # 真的需要 AI 才叫醒(圖鑑等不急的留給下次 AI 巡場)
-        # 2026-12-15:到期步驟(圖鑑)CLI 做不了上傳,不放進叫醒原因,留給 08:15 日報
+    if r["mode"] == "STOP" or r.get("wake"):   # 真的需要 AI 才叫醒
         why = " / ".join(r.get("need_ai") or [])[:300]
         subprocess.run([PY, "wake_ai.py"] + (["money"] if money else []) + ["--why", why],
                        cwd=HERE, creationflags=NO_WINDOW)

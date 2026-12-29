@@ -90,6 +90,7 @@ def t_json():
 def t_pages():
     """圖鑑網站兩頁的豬清單一樣;新活動豬插得進去、插兩次不會重複。"""
     import event_new as E
+    import event_pigs
     text = {p: open(p, encoding="utf-8").read() for p in E.pages()}
     pigs = {p: {x["no"]: x for x in json.loads(re.search(r"^const D=(\{.*\});$", t, re.M).group(1))["p"]} for p, t in text.items()}
     a = next(iter(pigs.values()))
@@ -97,10 +98,30 @@ def t_pages():
         diff = [n for n in a.keys() | x.keys() if a.get(n) != x.get(n)]
         assert not diff, f"{os.path.basename(p)} 和首頁不一樣的編號:{diff}"
     e = {"game": {"name": "測試豬", "rare": 5, "foods": ["雜糧", "玉米"], "graze": True, "hours": 12.5}, "color": "米色"}
-    for t in text.values():
-        t2 = E.apply(t, E.edits_for(t, 1999, e))
-        assert t2.count('"no":1999}') == 1 and E.edits_for(t2, 1999, e) == []
-    return f"{len(text)} 頁、{len(a)} 隻"
+    more = dict(gap=1, medal=[123.9, 165.3], low=2000, hint="有點挑食", since="2026-12")
+    full = dict(pNo=1998, name="全資料豬", rare=3, color="灰色", foods_zh=["紅薯"], eat_times=2, isExer=0, lifespan=10.0, price=3000, place=[98], source="table", more=more)
+    keep = event_pigs.rows
+    event_pigs.rows = lambda: keep() + [full]
+    try:
+        for t in text.values():
+            t2 = E.put_pig(t, 1999, e)
+            assert t2.count('"no":1999}') == 1 and E.put_pig(t2, 1999, e) == t2
+            t3 = E.put_pig(t2, 1998, {})
+            row = lambda name: (E.table(t3, name) or [{}])[0]
+            p = next(p for p in row("D")["p"] if p["no"] == 1998)
+            assert p == {"n": "全資料豬", "s": 3, "t": 10, "f": "紅薯", "g": False, "c": 2, "w": "", "col": "灰", "no": 1998}, p
+            assert (row("PR")["1998"], row("XT")["1998"], row("LOW")["1998"]) == (3000, [1, 123.9, 165.3], 2000)
+            assert 1998 in row("TIP")["有點挑食"] and row("DEB")["2026-12"] == [1998]
+            if "const DATA=" in t:
+                assert row("DATA")[-2:] == [[1999, "測試豬", 5, 1, [0, 0, 0], {}, [99]], [1998, "全資料豬", 3, 1, [0, 0, 0], {}, [98]]]
+            else:
+                assert row("ACQ")["1998"] == {"h": {"98": 0}}
+            t4 = E.put_pig(t, 400, {"game": e["game"], "color": "白色"})          # 網站只有名字的舊活動豬:用網站的寫法(名字是收集紀錄的鍵)
+            assert '{"n":"埃及豬后","s":5,"t":12.5,' in t4 and "測試豬" not in t4
+            assert E.put_pig(t, 1186, {}) == t, "網站本來就有整列的不動"
+    finally:
+        event_pigs.rows = keep
+    return f"{len(text)} 頁、{len(a)} 隻;新豬每張表都寫、寫兩次不變"
 
 
 def t_lock():
@@ -500,6 +521,8 @@ def t_event():
     for t in ("12/29(12:00)~12/3102:00)|現在只要在活動期間出貨就會特別贈送2張!|一下次活動預告|2026年狩獵|【,活動期間】|202刃1/1(12:00)~1/3(12:00)|" + tail,
               "12/29《12:00)~12/31《12:00)|只要在活動期間出貨|2026年狩獵|活動期間】|20/1/1(12:00)~1/3(12:00)|" + tail, "【活動期間】2027/1/1(12:00)～1/3(12:00)|" + tail):
         assert B.hunts(t, now) == want == B.hunts(t, dt.datetime(2027, 1, 2)) and B.hunts(t, dt.datetime(2027, 1, 3, 12, 1)) == [], t
+    s, twin = {"hunts": [{"from": "2026-12-01 12:00", "to": "2026-12-03 12:00", "year": 2025}]}, dict(want[0], to="2027-01-03 11:00")
+    assert B.note_hunts(s, want, now) == want and B.note_hunts(s, [twin], now) == [] and s["hunts"] == want, "過期的丟掉、同一場不記兩次"
     assert B.hunts("活動期間|1/1(12:00)~1/3(12:00)|出貨活動", now) == [] == B.hunts("活動日期12/18(12:00)~12/24(12:00)|領取時間12/24(12:00)~12/27(23:59)|限定豬", now)
 
     # 候選:清單上的月份照年份分,別年的不混進來
@@ -539,7 +562,8 @@ def t_event():
             opt = lambda t, done=(): (lambda o: o and (o["field"], o["limited"]))(HD.event_option("blue", done, (), t))
             st()
             assert opt(now) == ("活動狩獵", False) and opt(now, ["EVENT"]) is None, "沒有預告 → 照平常"
-            put("board.json", {"money": {"hunts": want}, "blue": {}})
+            put("board.json", {"money": {"hunts": want, "news": "2026-12-28 19:00"}, "blue": {"news": "2026-12-27 19:00"}})
+            assert "event_money_board.png" in B.news(now)[0] and "2027-01-01 12:00" in B.news(now)[0] and B.news(now + dt.timedelta(days=1)) == [], "換過內容 24 小時內請日報看一次圖"
             on = dt.datetime(2027, 1, 2, 0, 30)
             assert B.limited(now)[2] == 2026 and B.limited(dt.datetime(2027, 1, 3, 12, 1)) is None
             assert opt(now) is None is opt(dt.datetime(2027, 1, 1, 11, 59)) and opt(dt.datetime(2026, 12, 10)) == ("活動狩獵", False), "快開了 → 券留著"
@@ -1029,48 +1053,209 @@ def t_first():
 
 
 def t_pics():
-    """圖鑑網站的豬圖:和網站不同的才列;確認後不再列,中途又重裁的下次再列;v3 的兩份名單跟著改。"""
+    """上圖鑑網站(2026-12-29 併成傳一次):page 把兩頁改好、列要傳的圖;確認後本機跟著換、不再列;中途又重裁的下次再列;版本對不上就以網站為準。"""
     import contextlib, io, shutil, tempfile
+    import cv2
+    import numpy as np
     import event_new as E
-    keep = {k: getattr(E, k) for k in ("IMG", "PICS", "STATE", "SITE_HTML", "SITE_V3")}
+    import event_pigs
+    names = ("IMG", "PICS", "STATE", "SITE_HTML", "SITE_V3", "SHIPPED", "WEB", "OUT")
+    keep = {k: getattr(E, k) for k in names}
     read = lambda p: open(p, encoding="utf-8", newline="").read()
 
     def write(p, t):
         with open(p, "w", encoding="utf-8", newline="") as f:
             f.write(t)
 
-    def page():
+    def crop(n, v):
+        cv2.imencode(".png", np.full((40, 30, 4), v, np.uint8))[1].tofile(os.path.join(E.IMG, f"{n}.png"))
+
+    def say(fn, *a):
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            E.cmd_page()
-        got = {k: json.loads(v) for k, v in re.findall(r"^(\w+)=(.*)$", out.getvalue(), re.M)}
-        assert got["PAGE_NOS"] == got["PAGE_EDITS"] == [], got
-        return [x["as"] for x in got["PAGE_FILES"]], [(x["old_text"], x["new_text"]) for x in got["V3_EDITS"]]
+            fn(*a)
+        return out.getvalue()
+
+    def page():
+        got = json.loads(re.search(r"^SITE_PUBLISH=(.*)$", say(E.cmd_page), re.M)[1])
+        assert not got or (got["base_version"], got["shared_live"]) == ("v1", "public"), got
+        return [x["as"] for x in got.get("files", [])]
     with tempfile.TemporaryDirectory() as d:
         try:
-            for k, f in dict(IMG="img", PICS="pics.json", STATE="st.json", SITE_HTML="index.html", SITE_V3="v3.html").items():
+            for k, f in zip(names, ("img", "pics.json", "st.json", "index.html", "v3.html", "shipped.json", "web.json", "out")):
                 setattr(E, k, os.path.join(d, f))
             os.mkdir(E.IMG)
+            event_pigs._cache.pop("rows", None)
             shutil.copy(keep["SITE_HTML"], E.SITE_HTML)
             v3 = re.sub(r"const piglets=\{[^}]*\}", "const piglets={30:708,77:712,632:720}", read(keep["SITE_V3"]))
             v3 = re.sub(r"const pictures=new Set\(\[[\d, ]+\]", "const pictures=new Set([1, 30]", v3)
             write(E.SITE_V3, v3)
+            say(E.cmd_sync, [E.SITE_HTML, E.SITE_V3, "v1"])
             for n in (30, 77, 9999):                          # 9999 不在網站清單上
-                write(os.path.join(E.IMG, f"{n}.png"), f"圖 {n}")
-            files, eds = page()
-            assert files == ["img/30.png", "img/77.png"], files
-            want = E.apply(v3, eds)
-            assert "const piglets={632:720}" in want and "const pictures=new Set([77, 1, 30]" in want, eds
-            write(os.path.join(E.IMG, "30.png"), "傳到一半又重裁")
-            with contextlib.redirect_stdout(io.StringIO()):
-                E.cmd_paged([])
-            assert read(E.SITE_V3) == want
-            assert page() == (["img/30.png"], []), page()
-            write(E.STATE, json.dumps({"1999": {"game": {"name": "測試豬"}, "color": "米色"}}))      # 新豬還沒有圖 → 先不登,其他照常
-            assert page() == (["img/30.png"], []), page()
+                crop(n, n % 200)
+            assert page() == ["v3.html", "img/30.png", "img/77.png"], page()
+            assert read(E.SITE_V3) == v3, "還沒傳好,本機不能先改"
+            crop(30, 99)                                      # 傳到一半又重裁
+            say(E.cmd_paged, "v1")
+            assert "const piglets={632:720}" in read(E.SITE_V3) and "const pictures=new Set([77, 1, 30])" in read(E.SITE_V3)
+            assert page() == ["img/30.png"] and "圖 1 張" in say(E.cmd_paged, "v1") and page() == [] and "沒有等著" in say(E.cmd_paged, "v1")
+            # 新豬:還沒有圖 → 先不登;有圖 → 兩頁和圖一次傳;之後資料變多 → 再補一次;網站本來就有的豬只換圖
+            E._save(E.SHIPPED, {"blue": [1186, 1997]})
+            e = {"game": {"name": "測試豬", "rare": 3, "foods": [], "graze": False, "hours": 8.0}, "color": "米色"}
+            E._save(E.STATE, {"1997": e})
+            assert page() == [] and E.missing("blue") == [1186, 1997]
+            crop(1997, 50), crop(1186, 60)
+            assert page() == ["index.html", "v3.html", "img/1186.png", "img/1997.png"], page()
+            say(E.cmd_paged, "v1")
+            assert E.on_page(1997) and E.on_page(1997, E.SITE_V3) and not E.missing("blue") and page() == [] and E.collected("ai") == [(1186, None), (1997, None)]
+            E._save(E.WEB, [dict(pNo=1997, name="改名豬", rare=3, color="米色", foods_zh=["紅薯"], eat_times=3, isExer=0, lifespan=8.0, price=3000, place=[98], source="table",
+                                 more=dict(gap=0, medal=[], low=2500, hint="挑食", since=""))])
+            event_pigs._cache.pop("rows", None)
+            assert page() == ["index.html", "v3.html"] and '{"n":"測試豬","s":3,"t":8,"f":"紅薯","g":false,"c":3,' in read(os.path.join(E.OUT, "index.html")), "登上之後不改名"
+            say(E.cmd_paged, "v1")
+            assert page() == []
+            # 只有一頁有牠 → 另一頁自己補上
+            both = read(E.SITE_V3)
+            write(E.SITE_V3, E.change(both, "D", lambda v: v["p"].remove(next(p for p in v["p"] if p["no"] == 1186))))
+            assert not E.on_page(1186, E.SITE_V3) and page() == ["v3.html"] and '"no":1186}' in read(os.path.join(E.OUT, "v3.html"))
+            write(E.SITE_V3, both)
+            # 線上被改過:以網站為準;抓錯檔、只有一頁都不收
+            mine = read(E.SITE_HTML)
+            write(os.path.join(d, "live.html"), mine.replace("測試豬", "線上改的豬"))
+            write(os.path.join(d, "half.html"), mine[:9000])
+            say(E.cmd_sync, [os.path.join(d, "half.html"), E.SITE_V3, "v2"])
+            assert read(E.SITE_HTML) == mine and E._load(E.PICS, {})["version"] == "v1"
+            say(E.cmd_sync, [os.path.join(d, "live.html"), E.SITE_V3, "v2"])
+            assert "線上改的豬" in read(E.SITE_HTML) and E._load(E.PICS, {})["version"] == "v2"
         finally:
+            event_pigs._cache.pop("rows", None)
             for k, v in keep.items():
                 setattr(E, k, v)
-    return "只列不同的、確認後不再列"
+    return "一次傳完、確認後不再列、線上改過以網站為準"
+
+
+def t_codex():
+    """遊戲的 Event 圖鑑(2026-12-29 併進 codex_medal.py):認得出是哪一隻、前面的格子不開、灰色剪影跳過、順便裁圖;名字認錯、完全沒資料的也對得到。"""
+    import tempfile
+    import numpy as np
+    import codex_medal as K
+    import event_new as E
+    pig = lambda name, rare, hours: dict(name=name, rare=rare, lifespan=hours)
+    known = {1: pig("紅茶豬", 4, 10), 2: pig("咖啡豬", 4, 10), 3: pig("珍豬奶茶", 3, 14), 4: pig("豬花", 3, 14), 5: pig("地獄三頭豬", 4, 24), 7: pig("漢堡豬", 3, 10)}
+    seen = lambda name, rare, hours: dict(name=name, rare=rare, hours=float(hours), foods=[], graze=False)
+    # 圖鑑裡的格子(None = 系統圖的灰色剪影);6 = 完全沒有資料的新豬
+    book = [seen("紅茶豬", 4, 10), None, seen("咖啡豬", 4, 10), seen("珍豬奶茶", 3, 14), None, seen("豬花", 3, 14), None, seen("地獄豬", 4, 24), seen("白豬", 3, 12), seen("氵堡", 3, 10)]
+    at, opened, log = [0], [], []
+    screen = np.zeros((1600, 900, 3), np.uint8)
+    screen[320, 450] = (20, 20, 200)
+
+    def turn(shot, tap, tries=3):
+        if (at[0] + 1) * 6 >= len(book):
+            return False
+        at[0] += 1
+        return True
+    C = types.SimpleNamespace(DEVICE="127.0.0.1:16384", goto_tab=lambda t: screen, screen=lambda: screen)
+    S = types.SimpleNamespace(TAB_Y=0, NEXT_PAGE=(0, 0), swipe=lambda *a: None, tap=lambda *a: None, turn_page=turn, crop_slot=lambda img, s: at[0] * 6 + s - 1,
+                              looks_collected=lambda c: c < len(book) and book[c] is not None)
+    keep = {k: getattr(E, k) for k in ("known", "ocr", "parse_detail", "keep", "cell_xy", "IMG")}
+
+    def go(want, shipped, pics=()):
+        at[0] = 0
+        opened.clear(), log.clear()
+        read, bad = [], []
+
+        def read_open(xy, no, name, who):
+            opened.append(xy)
+            got = who(xy)
+            if got:
+                read.append(got[0])
+            return screen
+        with tempfile.TemporaryDirectory() as d:
+            E.IMG = d
+            for n in pics:
+                open(os.path.join(d, f"{n}.png"), "w").close()
+            K.read_events(C, S, want, shipped, read_open, lambda img, no, name: read.append(no), bad)
+        return sorted(read), sorted(log), list(opened), bad
+    try:
+        E.known, E.ocr, E.parse_detail = (lambda: known), (lambda img, f: None), (lambda img, _: book[img])
+        E.cell_xy = lambda k: at[0] * 6 + k
+        E.keep = lambda n, d, pic, img: log.append((n, pic, img)) or True
+        every = [1, 2, 3, 4, 5, 6, 7]
+        assert go({1, 4}, every, pics=(4,)) == ([1, 4], [(1, 0, 0)], [0, 3, 5], []), "已經有圖的只讀獎章"
+        assert go({5}, every) == ([5], [(5, 7, 7)], [5, 7], []), "第 5 隻不會在第 5 格前面 → 前面的不開"
+        assert go({7}, every) == ([7], [(7, 9, 9)], [7, 8, 9], []), "名字認錯:星數、時數一樣的就是牠"
+        assert go({6, 7}, every) == ([6, 7], [(6, 8, 8), (7, 9, 9)], [5, 7, 8, 9], []), "完全沒資料的 → 剩下的那一格"
+        assert go({9}, every + [9])[3] == ["#9 在活動圖鑑對不到"], "圖鑑裡沒有的要說,不能亂配"
+    finally:
+        for k, v in keep.items():
+            setattr(E, k, v)
+
+    # 裁圖:寬的豬超出格子也要整隻,而且不能跑進隔壁那張;上一排的豬腳、右邊的翻頁箭頭不要;空格 = 空的
+    import codex_sync as R
+    img = np.full((1600, 900, 3), (217, 243, 250), np.uint8)
+    for (y0, y1, x0, x1), c in (((560, 640, 480, 700), (90, 160, 120)), ((634, 864, 138, 428), (40, 90, 200)), ((650, 864, 457, 805), (150, 140, 140)), ((715, 829, 812, 870), (60, 190, 240))):
+        R.cv2.ellipse(img, ((x0 + x1) // 2, (y0 + y1) // 2), ((x1 - x0) // 2, (y1 - y0) // 2), 0, 0, 360, c, -1)
+        R.cv2.ellipse(img, ((x0 + x1) // 2, (y0 + y1) // 2), ((x1 - x0) // 4, (y1 - y0) // 4), 0, 0, 360, (20, 30, 40), -1)
+    a, b, c = (R.crop_slot(img, s) for s in (3, 4, 5))
+    assert a.shape[:2] == (231, 291) and b.shape[:2] == (215, 349) and not (c[:, :, 3] > 0).any(), (a.shape, b.shape)
+    assert R.looks_collected(a) and R.looks_collected(b) and not R.looks_collected(c) and not R.covered(a)
+
+    # 裁好的記下來:BLUE 記在巡場的狀態檔(別的欄位不動)、賺錢號另外記,待辦清掉
+    names = {k: getattr(R, k) for k in ("STATE", "MONEY_DONE", "MONEY_PENDING")}
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            for k in names:
+                setattr(R, k, os.path.join(d, k + ".json"))
+            R.note_done(False, {5})
+            assert not os.path.exists(R.STATE), "狀態檔讀不到 → 不能寫一份空的蓋掉"
+            json.dump(dict(pt=123, codex_img=[7, 3]), open(R.STATE, "w", encoding="utf-8"))
+            json.dump([3, 9], open(R.MONEY_PENDING, "w", encoding="utf-8"))
+            R.note_done(False, {3, 5}), R.note_done(True, {3, 4})
+            got = json.load(open(R.STATE, encoding="utf-8"))
+            assert (got["pt"], got["codex_img"]) == (123, [7, 3, 5]) and R.money_done() == {3, 4} and json.load(open(R.MONEY_PENDING, encoding="utf-8")) == [9], got
+        finally:
+            for k, v in names.items():
+                setattr(R, k, v)
+    return "認豬、跳過不用開的格子、整隻裁下來、對不到的不亂配"
+
+
+def t_ticks():
+    """圖鑑網站的「已收集」和獎章(2026-12-29 改成每天直接跟網站比):只補缺的、只加不減;使用者那份只讀。"""
+    import contextlib, io, tempfile
+    import codex_web_sync as W
+    keep = {k: getattr(W, k) for k in ("collected", "J", "OUT", "stale", "save_mine")}
+    argv, mine = sys.argv, []
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            files = {}
+            for i, data in (("pig-farm-ai", dict(got={"撲滿": True, "特別的 雜種豬(米色)": True}, st={}, md={"撲滿": [1, 0, 5]})), ("pig-farm-money", dict(got={"撲滿": True, "金撲滿": True})),
+                            ("pig-farm", dict(got={"撲滿": True}))):
+                files[i] = os.path.join(d, i + ".txt")
+                open(files[i], "w", encoding="utf-8").write("說明文字\n" + json.dumps(dict(id=i, version=7, data=data), ensure_ascii=False) + "\n")
+            by_no = {n: x for x, n in re.findall(r'"n":"(撲滿|金撲滿)"[^{}]*?"no":(\d+)\}', open(os.path.join(HERE, "圖鑑網站", "index.html"), encoding="utf-8").read())}
+            a, b = (int(next(k for k, v in by_no.items() if v == x)) for x in ("撲滿", "金撲滿"))
+            W.OUT, W.stale, W.save_mine = d, lambda acct: None, mine.append
+            W.collected = lambda acct: [(a, "撲滿"), (b, "金撲滿"), (99999, "沒有的豬")] if acct == "ai" else [(a, "撲滿"), (b, None)]
+            W.J = lambda n, dflt: {"pigs": {str(a): dict(s=1, l=1), str(b): dict(s=0, l=0)}} if n == "codex_medal_blue.json" else dflt
+            sys.argv = ["x", files["pig-farm"], files["pig-farm-money"], files["pig-farm-ai"]]
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                assert W.main() == 0
+            got = json.loads(re.search(r"^SITE_TICKS=(.*)$", out.getvalue(), re.M)[1])
+            assert len(got) == 1 and (got[0]["op"], got[0]["ifVersion"], got[0]["path"].rsplit("/", 1)[1]) == ("merge", 7, "pig-farm-ai"), got
+            put = json.load(open(got[0]["file_path"], encoding="utf-8"))
+            assert put["got"] == {"金撲滿": True} and put["st"]["金撲滿"][0] == 1 and put["md"]["撲滿"][:2] == [1, 1] and list(put["md"]) == ["撲滿"], put
+            assert mine == [dict(got={"撲滿": True})] and "#99999 沒有的豬" in out.getvalue()
+            sys.argv = ["x", os.path.join(d, "壞檔")]
+            open(sys.argv[1], "w", encoding="utf-8").write("not found")
+            try:
+                W.main()
+                raise AssertionError("壞檔要停下來")
+            except SystemExit as e:
+                assert "找不到 got" in str(e)
+        finally:
+            sys.argv = argv
+            for k, v in keep.items():
+                setattr(W, k, v)
+    return "只補缺的、使用者那份只讀、壞檔就停"
 
 
 def t_hunger():
@@ -1210,6 +1395,8 @@ def t_table():
     b = T.row(burger)
     assert (b["foods_zh"], b["eat_times"], b["color"], b["place"], b["source"]) == (["雜糧", "素食MIX"], 2, "米色", [98], "table") and T.row(secret) is None
     assert T.row(raw(1301, "兩種豬", "3 8", 1, "有點挑食。"))["eat_times"] == 2, "兩種都要吃,最少就是兩次"
+    assert b["more"] == dict(gap=0, medal=[], low=2000, hint="有點挑食", since="2026-12")
+    assert T.row(burger[:21] + [3.9] + burger[22:])["more"]["medal"] == [123.9, 165.3], "網站寫的是 [小章上限, 大章下限]"
 
     keep = (T.find, E.WEB, E.STATE)
     with tempfile.TemporaryDirectory() as d:
@@ -1604,7 +1791,7 @@ def t_weekly():
     return "母豬、進貨、狩獵、160kg 都照還差的做"
 
 
-TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, event=t_event, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, sows=t_sows)
+TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, event=t_event, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, codex=t_codex, ticks=t_ticks, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, sows=t_sows)
 
 
 def main():

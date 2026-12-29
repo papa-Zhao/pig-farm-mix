@@ -29,7 +29,7 @@
   "eatable": "",
   "eat_times": 4,
   "eat_max": null,
-  "eatable_time": 1,
+  "eatable_time": 0.9666666666666667,
   "isExer": 0,
   "lifespan": 24.0,
   "no_young": "",
