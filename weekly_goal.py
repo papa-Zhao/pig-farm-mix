@@ -116,10 +116,10 @@ def due(acc, kind, now=None):
 
 
 def pregnant(acc):
-    """腳本配的、還沒生的 ♀ 幾頭。"""
+    """腳本配的、還沒生的 ♀ 幾頭。已經不在廣場的(使用者自己接了小豬)不算。"""
     pigs = jl("codex_breed_state_money.json" if acc == "money" else "codex_breed_state.json", {}).get("pigs", [])
     pigs = pigs + (jl("breed_state.json", {}).get("pigs", []) if acc == "blue" else [])
-    return sum(p.get("sex") == "♀" and bool(p.get("paired")) and not p.get("born") for p in pigs)
+    return sum(p.get("sex") == "♀" and bool(p.get("paired")) and not p.get("born") and not p.get("missing") for p in pigs)
 
 
 def sows(acc, now=None):

@@ -1076,7 +1076,8 @@ def t_weekly():
             W.shipped("money", dict(no=5, weight="40.2", breed=dict(name="豬")), now)
             W.shipped("money", dict(no=6, weight="39.8", breed=dict(name="豬")), now)
             put("codex_breed_state_money.json", dict(log=["2026-12-29 20:00 甲 生了小豬,已排隊", "2026-12-30 08:00 乙 生了小豬,已排隊"],
-                                                     pigs=[dict(sex="♀", paired="2026-12-30 08:30"), dict(sex="♂", paired="2026-12-30 08:30"), dict(sex="♀", paired="x", born=True)]))
+                                                     pigs=[dict(sex="♀", paired="2026-12-30 08:30"), dict(sex="♂", paired="2026-12-30 08:30"), dict(sex="♀", paired="x", born=True),
+                                                           dict(sex="♀", paired="x", missing="2026-12-30 08:40")]))      # 最後這頭使用者自己接了小豬
             put("breed_keep.json", dict(money=dict(breed_until=25)))
             put("account_snapshot.json", {"賺錢號": dict(breed=26)})
             assert (left("money", "kg"), left("money", "breed"), W.sows("money", now)) == (1, 6, 5)
