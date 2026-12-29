@@ -5,7 +5,7 @@ r"""遊戲開太久會自己當掉 → 巡場開頭檢查,太久就先重開、�
 
 用法(在養豬場資料夾):
     python game_guard.py [money]             只看:開了幾小時、設定、會不會重開(不動遊戲)
-    python game_guard.py [money] --restart   現在就重開一次(自己建/刪 lock;有別人的 lock 就不做)
+    python game_guard.py [money] --restart   現在就重開一次(自己建/刪 lock;有別人的 lock 就不做;有新版本還沒更新時不做,除非加 --force)
     python game_guard.py --on / --off        自動重開 開 / 關(兩帳號一起;關掉時模擬器沒開也不會自己開)
 hourly.py 每輪在 routine.py 之前呼叫 ensure()(lock 已經是巡場自己的,所以不會撞到狩獵或週任務)。
 
@@ -15,7 +15,11 @@ hourly.py 每輪在 routine.py 之前呼叫 ensure()(lock 已經是巡場自己�
      hard_hours = 畫面不在小屋(可能使用者正在用)時先不重開,最晚到幾小時還是要重開。
 安全:只會 force-stop / 開啟這一個遊戲;只點標題「開始」、公告 ×、「不好」、內容是領獎/公告的 OK、
      「有 N MB 的更新數據,你要下載嗎?」的「好」(2026-12-25 使用者同意)。
-     出現登入、驗證、其他更新(商店/App 版本)、維護、帳號名稱不對 → 停手、存截圖、交給 AI,不亂點。24 小時內最多重開 MAX_PER_DAY 次。
+     出現登入、驗證、維護、帳號名稱不對 → 停手、存截圖、交給 AI,不亂點。24 小時內最多重開 MAX_PER_DAY 次。
+
+強制更新(2026-12-29):遊戲出新版後,一重開就只剩「有新版本,請更新 [去商店]」,只有使用者能更新。
+     第一次看到 → 叫醒 AI 通知使用者一次;之後每輪只記「等使用者更新遊戲」,不碰畫面、不再叫醒。
+     另一台還在遊戲裡 → 更新前不重開(重開就進不去了)。裝了新版(versionCode 變大)下一輪自己接手。
 """
 import json, os, re, subprocess, sys, time
 
@@ -30,6 +34,9 @@ ENTER_WAIT = 150                          # 秒:從啟動到回小屋最多等�
 MUMU = r"C:\Program Files\Netease\MuMuPlayer\nx_main\MuMuManager.exe"
 BOOT_WAIT, BOOT_REST = 240, 15            # 秒:開模擬器最多等多久;Android 開好後再等一下才開遊戲
 BAD = ("登入", "驗證", "密碼", "更新", "維護", "儲值", "購買", "評價")      # 視窗有這些字就不點
+STORE = "停在「有新版本,請更新」"           # enter() 看到強制更新的說明文字
+STORE_HOW = {"blue": "在 BLUE 模擬器按「去商店」→ 更新",
+             "money": "賺錢號的商店沒有登入帳號 → 先更新 BLUE,再把 BLUE 的安裝檔複製過去(2026-12-09 就是這樣裝的,可以請 AI 做)"}
 GOOD = ("獲得", "獎勵", "贈", "領取", "登入獎勵", "公告", "活動", "恭喜")    # 只有 OK 的視窗要有這些字才點
 
 
@@ -106,6 +113,13 @@ def uptime():
     raise RuntimeError("連不上模擬器")
 
 
+def version():
+    """裝著的遊戲版本(versionCode,例如 18.2 版 = 207);讀不到 → None。"""
+    t = _c().adb("shell", f"dumpsys package {PKG} | grep -m1 versionCode").stdout.decode("utf-8", "ignore")
+    m = re.search(r"versionCode=(\d+)", t)
+    return int(m.group(1)) if m else None
+
+
 def in_front():
     t = _c().adb("shell", "dumpsys activity activities | grep -E 'ResumedActivity'").stdout.decode("utf-8", "ignore")
     return PKG in t
@@ -148,6 +162,8 @@ def enter(money, wait=ENTER_WAIT):
         img = C.screen()
         if img is None:
             time.sleep(2); continue
+        if C.store_update(img):
+            return False, STORE, seen
         if C.pen_tab(img):
             if C.popup(img) is not None:
                 seen.append(ocr_text(img)[:120])
@@ -201,6 +217,32 @@ def load_state():
         return {}
 
 
+def save_state(st):
+    json.dump(st, open(STATE, "w", encoding="utf-8"), ensure_ascii=False)
+
+
+def store_pending(who):
+    """這台正在等使用者更新遊戲 → 從什麼時候開始(字串);沒有 → None。只讀狀態檔,不碰遊戲(週任務、拍賣、健康檢查用)。"""
+    return (load_state().get("store", {}).get(who) or {}).get("since")
+
+
+def outdated(code):
+    """這個版本已經有哪一台看過「有新版本,請更新」→ 什麼時候看到的;沒有 → None。"""
+    return next((x["since"] for x in load_state().get("store", {}).values() if code and code <= x["code"]), None)
+
+
+def store_seen(who, code):
+    """停在強制更新畫面。這一版第一次看到 → fail(叫醒 AI 通知使用者);之後 → wait(安靜等)。"""
+    st = load_state()
+    old = st.get("store", {}).get(who)
+    if not old or (code and code > old["code"]):
+        st.setdefault("store", {})[who] = old = dict(code=code or 0, since=time.strftime("%Y-%m-%d %H:%M"))
+        save_state(st)
+        return dict(msgs=[], done=None, fail=f"遊戲強制更新(畫面只有「有新版本,請更新 [去商店]」),只有使用者能更新:{STORE_HOW[who]}。"
+                                             "不要點畫面、不要重跑 hourly.py,只要通知使用者;更新完下一輪巡場會自己接手")
+    return dict(msgs=[], done=None, fail=None, wait=f"等使用者更新遊戲({old['since'][5:]} 起停在「有新版本,請更新」)")
+
+
 def recent(who):
     return sum(1 for t in load_state().get(who, []) if time.time() - t < 86400)
 
@@ -208,7 +250,7 @@ def recent(who):
 def note(who):
     st = load_state()
     st[who] = [t for t in st.get(who, []) if time.time() - t < 7 * 86400] + [int(time.time())]
-    json.dump(st, open(STATE, "w", encoding="utf-8"))
+    save_state(st)
 
 
 def vm(who, *cmd):
@@ -265,7 +307,8 @@ def reopen(money, stop):
 
 
 def ensure(money):
-    """巡場開頭用。回傳 dict(msgs=[要印的], done=做了什麼(寫進紀錄)或 None, fail=要叫 AI 的原因或 None)。"""
+    """巡場開頭用。回傳 dict(msgs=[要印的], done=做了什麼(寫進紀錄)或 None, fail=要叫 AI 的原因或 None);
+    有 wait = 等使用者更新遊戲,這一輪不要巡。"""
     who = "money" if money else "blue"
     cf = conf()
     try:
@@ -278,18 +321,36 @@ def ensure(money):
             return dict(msgs=[], done=None, fail=b[1])
         up = uptime()
         img = C.screen() if up is not None else None
+        front, code, new = up is not None and in_front(), version(), []
+        if img is not None and front and C.store_update(img):
+            return store_seen(who, code)
+        if store_pending(who):
+            st = load_state()
+            if code and code > st["store"][who]["code"]:       # 使用者更新好了 → 照平常開回來(今天重開過幾次不算)
+                new = [f"遊戲已更新(版本 {st['store'][who]['code']} → {code})"]
+                st[who] = []
+            elif not (front and img is not None and C.pen_tab(img)):
+                return store_seen(who, code)                   # 還沒更新(使用者可能正在商店裡按)→ 不要把遊戲叫到前面來
+            st["store"].pop(who)                               # 沒更新卻已經在小屋(舊版又能用了)也一樣解除
+            save_state(st)
         clean_pen = img is not None and C.pen_tab(img) and C.popup(img) is None
-        act, why = plan(up, up is not None and in_front(), clean_pen, cf, recent(who))
+        act, why = plan(up, front, clean_pen, cf, recent(who))
+        if act == "restart" and (since := outdated(code)):
+            return dict(msgs=[f"{why},但有新版本還沒更新({since[5:]} 起):重開會停在更新畫面 → 更新前先不重開"], done=None, fail=None)
         if act == "ok" and up is not None and img is not None and (on_title(img) or C.update_yes(img)):
             ok, how, seen = enter(money)          # 2026-12-25:停在標題或資料更新視窗 → 直接點進小屋,不用再重開
-            return dict(msgs=[f"遊戲停在標題/資料更新畫面 → {how}"] + [f"開啟時的視窗:{t}" for t in seen],
+            if how == STORE:
+                return store_seen(who, code)
+            return dict(msgs=new + [f"遊戲停在標題/資料更新畫面 → {how}"] + [f"開啟時的視窗:{t}" for t in seen],
                         done="從標題畫面回到小屋" if ok else None, fail=None if ok else f"遊戲停在標題畫面,進不去:{how}")
         if act == "ok":
-            return dict(msgs=[why] if why else [], done=None, fail=None)
+            return dict(msgs=new + ([why] if why else []), done=None, fail=None)
         if act == "fail":
             return dict(msgs=[], done=None, fail=why)
         ok, how, seen = reopen(money, act == "restart")
-        msgs = ([b[1]] if b else []) + [f"{why} → 重開遊戲:{how}"] + [f"開啟時的視窗:{t}" for t in seen]
+        if how == STORE:
+            return store_seen(who, code)
+        msgs = new + ([b[1]] if b else []) + [f"{why} → 重開遊戲:{how}"] + [f"開啟時的視窗:{t}" for t in seen]
         return dict(msgs=msgs, done=f"重開遊戲({'模擬器沒開' if b else why})" if ok else None, fail=None if ok else f"{why},重開沒成功:{how}")
     except Exception as e:                        # noqa: BLE001  檢查失敗不能擋住巡場
         return dict(msgs=[f"遊戲開多久的檢查沒做成:{e}"], done=None, fail=None)
@@ -313,8 +374,13 @@ def main():
     up, cf = uptime(), conf()
     print(("賺錢號" if money else "BLUE") + (f" 遊戲開了 {up / 3600:.1f} 小時" if up is not None else " 遊戲沒開"), cf,
           "24 小時內重開", recent("money" if money else "blue"), "次")
+    if since := store_pending("money" if money else "blue"):
+        print(f"等使用者更新遊戲({since} 起):{STORE_HOW['money' if money else 'blue']}")
     if "--restart" not in a:
         return 0
+    if outdated(version()) and "--force" not in a:
+        print("有新版本還沒更新:重開會停在更新畫面,進不去。真的要重開加 --force")
+        return 1
     if os.path.exists(C.LOCK) and time.time() - os.path.getmtime(C.LOCK) < C.LOCK_FRESH:
         print("遊戲使用中:", open(C.LOCK, encoding="utf-8").read())
         return 1

@@ -455,6 +455,10 @@ def wait_lock():
 def main():
     os.chdir(HERE)
     os.makedirs(CAP, exist_ok=True)
+    import game_guard
+    if since := game_guard.store_pending("money" if MONEY else "blue"):      # 2026-12-29:停在強制更新畫面,進不去遊戲
+        print(f"等使用者更新遊戲({since} 起),週任務這次不做")
+        return 0
     C.subprocess.run([C.ADB, "connect", C.DEVICE], capture_output=True, timeout=20)
     tpl_get_path = os.path.join(C.TPL, "btn_get.png")
     if not os.path.exists(tpl_get_path):

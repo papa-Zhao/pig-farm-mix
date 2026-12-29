@@ -184,6 +184,13 @@ def t_hourly():
             assert woke == ["新活動豬 #1"]
             case("連續第 3 輪 → 叫 AI 查", [res("FULL", left)], wakes=1)
             case("不是畫面問題 → 照舊叫 AI", [res("FULL", "routine 失敗(代碼 1)")], wakes=1)
+            case("等使用者更新遊戲 → 只記一行", [dict(res("QUICK"), mode="WAIT", log="2026-12-29 12:38 (自動)等使用者更新遊戲,這輪沒巡")], mode="WAIT")
+            H.start = keep[3]                                                                         # 真的 start():不碰畫面、不跑 routine
+            game_guard.ensure = lambda m: dict(msgs=[], done=None, fail=None, wait="等使用者更新遊戲(12-29 11:52 起)")
+            H.run_routine, run = None, H.run_routine
+            r = H.start(False, auto=True)
+            H.run_routine = run
+            assert r["mode"] == "WAIT" and r["need_ai"] == [] and r["log"].endswith("這輪沒巡"), r
         finally:
             H.HERE, H.subprocess, H.check_other, H.start, H.run_py, game_guard.ensure, soft_retry.PATH = keep[:-1]
             os.chdir(keep[-1])
@@ -262,7 +269,61 @@ def t_guard():
             assert len(sent) == n + more, (auto, sent)
     finally:
         G.vm, G.time, G.recent, G.note, G.root, G.conf, G._c = keep
-    return "模擬器沒開才開"
+    return "模擬器沒開才開;" + store_wait()
+
+
+def store_wait():
+    """遊戲強制更新(2026-12-29):只通知一次、之後安靜等、另一台不重開、使用者在商店裡不打擾、更新好自己接手。"""
+    import clean as C, game_guard as G, health
+    keep = {k: getattr(G, k) for k in ("STATE", "vm", "conf", "_c", "uptime", "in_front", "version", "reopen")}
+    pen, store, other = "小屋", "更新", "商店 App"
+    now = dict(img=store, up=600.0, front=True, code=207)
+    opened = []
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            G.STATE = os.path.join(d, "s.json")
+            json.dump({"money": [1]}, open(G.STATE, "w"))
+            G.vm, G.conf = (lambda w, *c: {"is_process_started": True}), (lambda: {**G.DEFAULT, "auto": True})
+            G._c = lambda: types.SimpleNamespace(DEVICE=now["dev"], screen=lambda: now["img"], store_update=lambda i: i == store, pen_tab=lambda i: i == pen,
+                                                 popup=lambda i: None, update_yes=lambda i: None)
+            G.uptime, G.in_front, G.version = (lambda: now["up"]), (lambda: now["front"]), (lambda: now["code"])
+            title, G.on_title = G.on_title, lambda i: False
+
+            def reopen(money, stop):
+                opened.append((money, stop))
+                return (False, G.STORE, []) if now["code"] == 207 else (True, "回到小屋", [])
+            G.reopen = reopen
+
+            def go(who, **k):
+                now.update(k, dev=G.DEVICES[who])
+                r = G.ensure(who == "money")
+                return "wait" if r.get("wait") else "fail" if r["fail"] else r["done"] or "ok"
+            assert not health.game(None)[0]
+            assert go("blue", up=49 * 3600, img=pen) == "fail" and opened == [(False, True)]       # 重開後停在更新畫面 → 通知
+            assert go("blue", up=600, img=store) == "wait" and go("blue", front=False, img=other) == "wait" and len(opened) == 1      # 不再叫醒;使用者在商店裡也不搶
+            assert go("money", up=49 * 3600, img=pen, front=True) == "ok" and len(opened) == 1     # 另一台:滿 48 小時也先不重開
+            assert G.store_pending("blue") and not G.store_pending("money") and len(health.game(None)[0]) == 2
+            assert go("money", up=None, img=None, front=False) == "fail" and go("money") == "wait"  # 它自己當掉 → 也只通知一次
+            assert go("blue", code=208, up=None, img=None, front=False).startswith("重開遊戲") and not G.store_pending("blue")          # 更新好了 → 自己開回來
+            assert go("blue", up=600, img=pen, front=True) == "ok" and len(health.game(None)[0]) == 2
+            assert go("money", code=208, up=60, img=pen, front=True) == "ok" and not health.game(None)[0]
+            assert G.outdated(207) is None and go("money", up=49 * 3600) .startswith("重開遊戲")
+        finally:
+            for k, v in keep.items():
+                setattr(G, k, v)
+            G.on_title = title
+    seen = [f for f in ("tab_pen.png", "btn_no.png", "update_ask.png") if C.store_update(np_pad(C.imread(os.path.join(C.TPL, f))))]
+    assert not seen and C.store_update(np_pad(C.imread(os.path.join(C.TPL, "store_update.png"))))
+    return "強制更新只通知一次、更新好自己接手"
+
+
+def np_pad(img):
+    """把樣板放進一張 900x1600 的空白畫面中間。"""
+    import numpy as np
+    out = np.full((1600, 900, 3), 200, np.uint8)
+    h, w = min(img.shape[0], 440), min(img.shape[1], 390)
+    out[565:565 + h, 255:255 + w] = img[:h, :w]
+    return out
 
 
 def t_hunt():

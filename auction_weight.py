@@ -28,6 +28,7 @@ r"""拍賣場找「快結束、拿得到小章或體重特別重」的小豬(使
 """
 import argparse, datetime as dt, json, os, subprocess, sys, threading, time
 
+import game_guard
 import patrol_times
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -368,6 +369,9 @@ def main():
     def watch(who):
         """等這台有空 → 看一次,沒看成再看一次。got[who] = 結果或 None。"""
         acc = ACCOUNTS[who]
+        if since := game_guard.store_pending(who):
+            print(f"{acc['name']} 等使用者更新遊戲({since} 起),這次只看另一台")
+            return
         path = os.path.join(HERE, acc["lock"])
         for again in (",再看一次", ""):
             while not patrol_times.clear(who, MARGIN) or not take_lock(path):

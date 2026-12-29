@@ -161,6 +161,18 @@ def update_yes(img):
     return at[2] if at[2][0] < 450 else None      # 「好」一定在左半邊,免得對到「不好」
 
 
+TPL_STORE = None            # 「有新版本 / 請更新 / 去商店」視窗中間那塊
+
+
+def store_update(img):
+    """畫面是「有新版本 請更新 [去商店]」= 遊戲強制更新,不更新進不去(2026-12-29,18.2 版第一次遇到)。
+    只有使用者能去商店更新 → 程式只認得它,絕不點。"""
+    global TPL_STORE
+    if TPL_STORE is None:
+        TPL_STORE = imread(os.path.join(TPL, "store_update.png"))
+    return cv2.minMaxLoc(cv2.matchTemplate(img[560:1010, 250:650], TPL_STORE, cv2.TM_CCOEFF_NORMED))[1] >= 0.9
+
+
 def popup(img):
     """回傳 ("update", x, y) = 遊戲資料更新的對話框(座標是「好」);("no", x, y) = 有「不好」按鈕的對話框;("panel", x, y) = 豬資料面板開著;
     ("ok", x, y) = 只有 OK 的通知視窗;None = 都沒有。

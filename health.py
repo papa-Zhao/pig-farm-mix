@@ -4,6 +4,7 @@ r"""系統健康檢查(2026-12-28):每天日報跑一次,平常全部正常;有�
 
 看什麼:
 - Claude CLI 登入期限:過期後叫醒 AI、拍賣提醒、行事曆通知全部停,只有使用者能登入 → 提早 7 天放進「今天要你做的」
+- 遊戲有沒有停在強制更新(只有使用者能去商店更新,game_guard.py)
 - 兩台巡場:24 小時內跑幾輪、有沒有中斷、跳過、跑太久、畫面卡住自己恢復幾次(hourly.py 每輪記一行 logs\patrol_runs.jsonl)
 - 餵食準時率:餓了有沒有當輪就吃到
 - Windows 排程:有沒有被停用、不見、太久沒跑、上次結果不是 0,設定和 windows_tasks.ps1 的定義一不一樣
@@ -49,6 +50,17 @@ def login(now):
     return [], [], [f"Claude CLI 登入到 {end:%Y-%m-%d}"]
 
 
+def game(now):
+    """遊戲出新版 → 停在更新畫面的那台不能巡場;另一台更新前不能重開,連開約 75 小時會自己當掉。"""
+    import game_guard as G
+    wait = {w: G.store_pending(w) for w in ("blue", "money")}
+    names = {"blue": "BLUE", "money": "賺錢號"}
+    if not any(wait.values()):
+        return [], [], []
+    return [f"{names[w]} 的遊戲要更新才能進去({t[5:]} 起停住,更新前不會巡場):{G.STORE_HOW[w]}" if t else
+            f"{names[w]} 也要更新遊戲(現在還能玩,但一重開或當掉就進不去,連開約 75 小時會當掉):{G.STORE_HOW[w]}" for w, t in wait.items()], [], []
+
+
 def patrols(now):
     since = now - datetime.timedelta(hours=24)
     rows = []
@@ -82,6 +94,7 @@ def patrols(now):
         info.append(f"{name} 24 小時 {len(done)} 輪" + (f",一輪中位數 {mins[len(mins) // 2]:.0f} 分、最久 {mins[-1]:.0f} 分" if mins else "")
                     + (f",跳過 {len(skip)} 輪({'、'.join(sorted({r.get('why', '?') for r in skip}))})" if skip else "")
                     + (f",畫面卡住自己恢復 {len(healed)} 次({'、'.join(sorted({r['healed'][:40] for r in healed}))})" if healed else "")
+                    + (f",等使用者更新遊戲、沒巡 {n} 輪" if (n := sum(r["mode"] == "WAIT" for r in done)) else "")
                     + (f",使用者在用、提早收手 {n} 輪" if (n := sum(bool(r.get("user")) for r in done)) else ""))
     return [], warn, info
 
@@ -185,7 +198,7 @@ def code(now):
 def check(now=None):
     now = now or datetime.datetime.now()
     todo, warn, info = [], [], []
-    for name, f in (("Claude 登入", login), ("巡場", patrols), ("餵食", feeding), ("Windows 排程", tasks), ("通知", notices), ("硬碟", disk), ("圖鑑網站", site), ("程式", code)):
+    for name, f in (("Claude 登入", login), ("遊戲更新", game), ("巡場", patrols), ("餵食", feeding), ("Windows 排程", tasks), ("通知", notices), ("硬碟", disk), ("圖鑑網站", site), ("程式", code)):
         try:
             a, b, c = f(now)
             todo += a

@@ -4,7 +4,7 @@
   建 lock → routine.py(出貨、病豬自動出貨、餵食)→ 清便便狀態(過期自動重啟)
   → 更新狀態檔 → 存頂部截圖 captures\\top_ai.png / top_money.png(450x200)
   → 印出 自動巡場紀錄、摘要、「到期步驟」、報告頁 base_version 和建議的報告條目。
-  最後一行 MODE=QUICK / FULL / STOP(routine 失敗,lock 保留)。
+  最後一行 MODE=QUICK / FULL / STOP(routine 失敗,lock 保留)/ WAIT(遊戲強制更新,等使用者更新;什麼都不用做)。
 自動(Windows 工作排程器每 48 分,不用 AI):  pythonw hourly.py [money] --auto
   同上,但不印到螢幕(寫 logs\\hourly_auto*.log),結束直接收尾刪 lock,
   把這次的結果存進 pending_*.json,下次 AI 巡場一起寫進報告。AI 巡場正在跑(lock 30 分鐘內)就跳過。
@@ -726,6 +726,9 @@ def start(money, auto=False):
     g = game_guard.ensure(money)
     for x in g["msgs"]:
         print("遊戲:" + x)
+    if g.get("wait"):                       # 2026-12-29:遊戲強制更新 → 更新前每輪只留一行,不碰畫面、不叫醒 AI
+        return dict(mode="WAIT", time=time.strftime("%m/%d %H:%M"), shipped=[], fed=[], need_ai=[],
+                    log=f"{time.strftime('%Y-%m-%d %H:%M')} " + ("(自動)" if auto else "") + g["wait"] + ",這輪沒巡")
     if g["fail"]:
         return dict(mode="STOP", time=time.strftime("%m/%d %H:%M"), shipped=[], fed=[], need_ai=[g["fail"]],
                     log=f"{time.strftime('%Y-%m-%d %H:%M')} " + ("(自動)" if auto else "") + g["fail"])
@@ -959,6 +962,11 @@ def main_start(money):
     if r["mode"] == "BUSY":
         print(f"遊戲被「{r['who']}」占用超過 10 分鐘,這次不搶")
         print("MODE=BUSY")
+        return
+    if r["mode"] == "WAIT":                # 遊戲要更新才能進去:只有使用者能做,這裡沒事可做
+        print(r["log"])
+        print(unlock(c))
+        print("MODE=WAIT")
         return
     if r["mode"] == "STOP":
         with open(c["hist"], "a", encoding="utf-8") as f:
