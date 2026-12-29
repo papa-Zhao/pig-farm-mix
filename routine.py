@@ -1593,7 +1593,8 @@ def _main():
             b = q["breed"]
             base = min((PRICE[f] for f in b["likes"] if f in PRICE), default=0) * max(0, b["need"] - b["fed_ok"])
             say(f"體重目標 {b['name']} no{q['no']}{'(週任務)' if q['no'] in HEAVY else ''}:{t['kg']:.1f}/{t['need']}kg,"
-                + (f"餵{t['food']},還要約 {max(0, t.get('pt', t['cost']) - base)}pt" if t["food"] else f"不追了({t['why']})"))
+                + (f"餵{t['food']},還要約 {max(0, t.get('pt', t['cost']) - base)}pt" + (f",長成後約再留 {t['stay']:.0f} 小時" if t.get("stay") else "")
+                   if t["food"] else f"不追了({t['why']})"))
     if user:
         say("點數 讀不出(使用者在用)")
     elif not DRY:

@@ -2,7 +2,7 @@ r"""每週任務能自動解的都解(2026-12-29 使用者:「兩條都加, 之�
 weekly_missions.py(每週一 08:00、每天 21:00、日報開始時)把任務頁讀進 weekly_blue.json / weekly_money.json;
 這裡把每個任務換成「還差幾頭」,巡場的程式來問現在該做什麼。這支不碰遊戲。
 
-  出貨 N 隻 160kg 以上    routine.py:挑最便宜就養得到的豬多餵玉米;長成了還差一點就留著繼續餵,夠重了從小屋直接出貨
+  出貨 N 隻 160kg 以上    routine.py:挑最省就養得到的豬,先餵免費雜糧,長成了不夠重就留著繼續餵;截止前 2 天還不夠才用玉米;夠重了從小屋直接出貨
   配種出 N 隻             還差幾頭就再配幾次:賺錢號(平常配滿 breed_until 次就停)、BLUE(平常只配新圖鑑和雜種豬)都借最便宜的公豬
   從養殖中心進貨 N 隻      BLUE 平常空位都拿去狩獵 → 照剩下的天數,每天先用幾格進貨;賺錢號平常就會滿
   從小豬狩獵中獲取 N 隻    賺錢號平常不狩獵 → 照天數每天幾次,只用普通券(沒券用 500pt 買;稀有券、活動券留給使用者);BLUE 平常就會滿
@@ -22,15 +22,16 @@ T = "%Y-%m-%d %H:%M"
 KINDS = (("kg", r"^出貨\d+.?(\d{2,3})(?:kg|公斤)以上"), ("sow", r"^出貨\d+.?母豬?$"), ("boar", r"^出貨\d+.?公豬?$"),
          ("pt", r"^累積出貨點數"), ("ship", r"^出貨\d+.?豬?$"), ("hunt", r"^從小豬狩獵中獲取\d+.?小?豬?$"),
          ("buy", r"^從養殖中心進貨\d+.?小?豬?$"), ("breed", r"^配種出\d+.?小?豬?$"), ("bid", r"^在拍賣中成功競拍\d+.?小?豬?$"))
-HOW = {"kg": "巡場挑豬多餵玉米,養到夠重才出貨", "breed": "巡場放母豬進廣場、借公豬配", "bid": "要跟別的玩家出價,程式不會做 → 使用者競拍",
+HOW = {"kg": "巡場挑豬留久一點吃雜糧,夠重才出貨(截止前 2 天還不夠才餵玉米)", "breed": "巡場放母豬進廣場、借公豬配", "bid": "要跟別的玩家出價,程式不會做 → 使用者競拍",
        "buy": "巡場進貨", "hunt": "巡場狩獵(賺錢號只用普通券)", "ship": "平常的出貨就會滿", "sow": "平常的出貨就會滿",
        "boar": "平常的出貨就會滿", "pt": "平常的出貨就會滿"}
 # ---- 養到 160kg ----
 SAFE = 0.1                  # 多養一點點,免得四捨五入後差一點沒算到
-SLOT_PT = 260               # 長成後多佔小屋一小時算多少(實際約值 200;算貴一點 = 差不多貴時選早點養到的)
+SLOT_PT = 176               # 長成後多佔小屋一小時少賺多少(賺錢號 12-22~28 平均一天賺 29,550pt ÷ 7 格 ÷ 24;BLUE 差不多)。要超過 250 玉米才比雜糧划算
 STAY_H = 36                 # 長成後最多留幾小時(48 小時會變老豬)
 LAST_H = 1.0                # 截止前幾小時就要出貨
-WAIT_DAYS, WAIT_PT, MAX_PT = 3, 3000, 9000      # 一頭最多花多少:還有 3 天以上時 3000(模擬 2 天就等得到),之後放寬到 9000
+GOOD_H = 48                 # 截止前幾小時起才用要花錢的飼料;之前只餵牠能吃的最便宜的(2026-12-29 使用者:「改成先餵雜糧」)
+WAIT_DAYS, WAIT_PT, MAX_PT = 3, 2000, 9000      # 一頭最多花多少(飼料 + 多佔小屋):還有 3 天以上時 2000(模擬最省),之後放寬到 9000
 # ---- 配種 ----
 BIRTH_H = 4                 # 截止前幾小時起不再為任務配新的(★5 要 3 小時,加上巡場間隔)
 
@@ -132,7 +133,7 @@ def sows(acc, now=None):
 # ---------- 養到指定公斤 ----------
 def kg_plan(q, lim, foods, price, end, now=None):
     """把這頭養到 lim 公斤的計畫 → {kg, need, food, pt, stay, cost, end};來不及 → None。
-    food = 這一餐餵什麼(每一餐都重算:先餵長得多的,剩下的靠便宜飼料就夠了自動換回來)、pt = 還要花的飼料錢、
+    food = 這一餐餵什麼(每一餐都重算;截止前 GOOD_H 小時起才會選要花錢的,剩下的靠便宜飼料就夠了自動換回來)、pt = 還要花的飼料錢、
     stay = 長成後大約還要留幾小時、cost = 飼料錢 + 多佔小屋的時間(挑豬用)。"""
     now, b, w = now or dt.datetime.now(), q["breed"], grow_weight.kg(q)
     if w is None or not foods:
@@ -141,6 +142,8 @@ def kg_plan(q, lim, foods, price, end, now=None):
     if not q["shippable"] and grown > end:
         return None
     base = min(foods, key=lambda f: (price[f], -grow_weight.GAIN[f]))
+    if end - now > dt.timedelta(hours=GOOD_H):
+        foods = [base]                                                      # 還早 → 只餵便宜的
     way = lambda food, pt, stay=0.0: dict(kg=w, need=lim, food=food, pt=round(pt), stay=round(stay, 1), cost=round(pt + stay * SLOT_PT), end=end)
     if w >= lim:
         return way(base, 0)

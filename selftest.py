@@ -934,7 +934,7 @@ def t_breed():
 
 
 def t_heavy():
-    """週任務要 160kg 的豬(跑真正的 routine._main):長成了還不夠重就留著餵玉米,夠了從小屋直接出貨、不進廣場;其他豬照常賣。"""
+    """週任務要 160kg 的豬(跑真正的 routine._main):長成了還不夠重就留著吃雜糧,快截止才餵玉米;夠了從小屋直接出貨、不進廣場;其他豬照常賣。"""
     import datetime as dt
     import numpy as np
     import routine as RT, weekly_goal as W
@@ -963,8 +963,8 @@ def t_heavy():
         sold.append((q["no"], round(pigs.pop(q["no"])["kg"], 1)))
         return True
 
-    def once(goal=1):
-        W.rows = lambda acc, t=None: [dict(kind="kg", kg=160, left=goal - sum(k >= 160 for _, k in sold), deadline=now + dt.timedelta(days=5))]
+    def once(goal=1, hours=120):
+        W.rows = lambda acc, t=None: [dict(kind="kg", kg=160, left=goal - sum(k >= 160 for _, k in sold), deadline=now + dt.timedelta(hours=hours))]
         fed.clear()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -982,16 +982,17 @@ def t_heavy():
         for o, k, v in patch:
             setattr(o, k, v)
         f1, t1 = once()                                       # 157 → 158.6:留著;139 的照常賣
-        assert sold == [(2, 139.0)] and f1 == [(1, "玉米"), (3, "雜糧")] and "週任務要 160kg" in t1 and "體重目標 豬1 no1(週任務):158.6/160.1kg" in t1, (sold, f1, t1)
-        f2, t2 = once()                                       # 158.6 → 160.2:同一輪收尾就出貨
-        assert sold[1:] == [(1, 160.2)] and "直接出貨" in t2, (sold, t2)
+        assert sold == [(2, 139.0)] and sorted(f1) == [(1, "雜糧"), (3, "雜糧")] and "週任務要 160kg" in t1, (sold, f1, t1)
+        assert "體重目標 豬1 no1(週任務):158.6/160.1kg,餵雜糧,還要約 0pt,長成後約再留 2 小時" in t1, t1
+        f2, t2 = once(hours=4)                                # 快截止 → 玉米;158.6 → 160.2:同一輪收尾就出貨
+        assert sold[1:] == [(1, 160.2)] and (1, "玉米") in f2 and "直接出貨" in t2, (sold, f2, t2)
         f3, t3 = once()                                       # 任務做完 → 剩下的照平常養
         assert f3 == [(3, "雜糧")] and "週任務" not in t3 and not RT.HEAVY, (f3, t3)
     finally:
         for o, k, v in keep:
             setattr(o, k, v)
         RT.HEAVY.clear()
-    return "157kg 長成 → 餵 2 次玉米 → 160.2kg 出貨"
+    return "157kg 長成 → 雜糧、快截止玉米 → 160.2kg 出貨"
 
 
 def t_sows():
@@ -1089,13 +1090,15 @@ def t_weekly():
                 buys(n)
                 got.append(W.due("blue", "buy", now))
             assert got == [True, True, True, False, False, False], got                                   # 差 12、還有 4 天 → 今天 3 頭
-            # 養重:便宜飼料就夠 → 不花錢;不夠 → 先餵玉米;長成了還差一點 → 留著;太貴、來不及 → 不養
+            # 養重:先餵雜糧,長成了還差一點 → 留著;截止前 2 天還不夠 → 玉米;留太久、來不及 → 不養
             foods, last = list(RT.FOOD_X), dt.datetime(2027, 1, 3, 23)
             pig = lambda kg, h, no=1, **k: dict(dict(no=no, weight=kg - 120, shippable=h <= 0, breed=dict(name=f"豬{no}", interval_min=47, likes=["不挑食"],
                                                 grown_eta=(now + dt.timedelta(hours=h)).strftime("%m-%d %H:%M"))), **k)
             plan = lambda kg, h, t=now: W.kg_plan(pig(kg, h), 160.1, foods, RT.PRICE, last, t)
             a, b, c, e = plan(152, 30), plan(140, 16.4), plan(158, -1), plan(160.4, -1)
-            assert (a["food"], a["cost"]) == ("雜糧", 0) and b["food"] == "玉米" and 2000 < b["pt"] < 3500 and b["stay"] == 0, (a, b)
+            assert (a["food"], a["cost"]) == ("雜糧", 0) and (b["food"], b["pt"]) == ("雜糧", 0) and 9 < b["stay"] < 13 and abs(b["cost"] - b["stay"] * W.SLOT_PT) < 20, (a, b)
+            late = [plan(150, 100, dt.datetime(2027, 1, d, 12)) for d in (1, 2, 3)]                      # 同一頭:還有 2 天多、剩 1 天半來得及 → 雜糧;剩 11 小時 → 玉米
+            assert [p["food"] for p in late] == ["雜糧", "雜糧", "玉米"] and 1500 < late[2]["pt"] < 2500, late
             assert 0 < c["stay"] < 4 and c["cost"] < 1500 and e["cost"] == 0, (c, e)
             assert plan(150, -35) is None and plan(150, 130) is None                                     # 快變老豬了養不到、截止後才長成
             week("money", task("出貨2隻160kg以上的豬", 0, 2), at="2026-12-30 09:01")
