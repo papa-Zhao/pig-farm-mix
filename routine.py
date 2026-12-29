@@ -29,6 +29,7 @@ import feed10
 import grow_weight
 import weekly_goal
 import old_pig
+import game_layout
 import mumu_mem
 from mumu_mem import read, IS_BLUE
 
@@ -294,7 +295,7 @@ class Pen:
 
     def sprite_addrs(self):
         out = []
-        for a, x, y in C.mumu_poop.census(self.p, self.regs, area=(-5000, 5000, -5000, 5000)).get(M.PIG_VPTR, []):
+        for a, x, y in C.mumu_poop.census(self.p, self.regs, area=(-5000, 5000, -5000, 5000)).get(M.A["pig"], []):
             tex = read(self.p, a + M.TEX_OFF, 16).split(b"\0")[0].decode(errors="ignore")
             out.append((a, tex))
         return out
@@ -347,6 +348,28 @@ def note_codex_pending(pno):
         cur = []
     if pno not in cur:
         json.dump(cur + [pno], open(path, "w", encoding="utf-8"))
+
+
+def layout_ok(pen):
+    """遊戲更新後,記憶體裡物件的類別位址會變 → 重新找(game_layout.py)。平常(沒更新)什麼都不做。
+    重找後還是讀不到豬、或豬的資料對不上 → 需要AI、False(這輪不動豬,免得餵錯、出錯貨)。"""
+    found = game_layout.ensure(pen.p)
+    if not found:
+        return True
+    say(found[1])
+    for _ in range(3):
+        pigs = pen.pigs()[0]
+        if pigs and all("no" in q for q in pigs):
+            return True
+        time.sleep(2)
+    import pen_label
+    img = C.screen()
+    lab = pen_label.label(img) if img is not None else None
+    if not pigs and lab and lab[0] <= 2:   # 小屋真的沒有豬(剩的都在放牧場)→ 下一輪再找
+        return True
+    ai(f"遊戲更新後讀不到小屋的豬(讀到 {len(pigs)} 頭、有資料的 {sum('no' in q for q in pigs)} 頭,畫面上 {lab[0] if lab else '?'} 頭)"
+       "→ 新版的資料格式可能變了,看 game_layout.py;這輪沒餵、沒出貨")
+    return False
 
 
 def learn_new(pigs):
@@ -1054,16 +1077,16 @@ def pick_food(pig):
     return min(todo, key=lambda f: PRICE[f])
 
 
-FOOD_VPTR = 0x4000229f11c8              # 一般 sprite;貼圖 foodNN.png 且掛在小屋圖層上的 = 地上的飼料
-
-
 def foods_on_ground(pen, pig_addr=None):
     """{位址: (右頁座標 x, y)};讀不到小屋圖層 → {}。給豬的位址就直接用牠的 parent 當圖層(少掃一次記憶體)。"""
     mp = C.mumu_poop
     layer = (struct.unpack("<Q", read(pen.p, pig_addr + mp.PARENT_OFF, 8))[0] & mp._PTR
              if pig_addr else mp.pen_layer(pen.p))
     out = {}
-    for a, x, y in mp.census(pen.p, area=(-5000, 5000, -5000, 5000)).get(FOOD_VPTR, []):
+    if layer and not M.A["food"]:       # 遊戲更新後第一次餵:從圖層的子物件認出飼料是哪一類
+        game_layout.learn_food(pen.p, layer)
+    # 類別 A["food"]、貼圖 foodNN.png 且掛在小屋圖層上的 = 地上的飼料
+    for a, x, y in mp.census(pen.p, area=(-5000, 5000, -5000, 5000)).get(M.A["food"], []):
         if (read(pen.p, a + M.TEX_OFF, 4) == b"food"
                 and struct.unpack("<Q", read(pen.p, a + mp.PARENT_OFF, 8))[0] & mp._PTR == layer):
             out[a] = (round(M.S * x + M.PEN_DX), round(1600 - M.S * y + M.PEN_DY))
@@ -1327,6 +1350,8 @@ def _main():
     ranch = []
     try:
         pen = Pen()
+        if not layout_ok(pen):
+            return 1
         if R.owned():                      # 放牧場:拉回完成的、送出需要的、餵裡面的豬(結束時停在小屋)
             try:
                 ranch = R.cycle(say, ai, None if a.no_feed else lambda qs: feed_in_ranch(pen, qs), DRY)

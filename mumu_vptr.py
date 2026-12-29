@@ -2,12 +2,13 @@
 import struct, time, numpy as np
 from mumu_dev import heap_regions, node_pos, find_pig_nodes
 from mumu_mem import pid, read
+from game_layout import A
 
 p = pid()
 regs = heap_regions(p)
 known = find_pig_nodes(p, regs)
 print("known", [hex(n) for n in known])
-vptr = struct.unpack("<Q", read(p, min(known), 8))[0] if known else 0x400022a0fad0
+vptr = struct.unpack("<Q", read(p, min(known), 8))[0] if known else A["pig"]
 print("vptr", hex(vptr))
 t0 = time.time()
 found = []

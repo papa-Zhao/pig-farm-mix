@@ -583,7 +583,7 @@ def t_feed():
         t0, buf = clk[0], io.StringIO()
         backs.clear()
         fake = types.SimpleNamespace(time=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), strftime=time.strftime, localtime=time.localtime)
-        patch = [(RT, "Pen", Pen), (RT, "to_pen", to_pen), (RT, "feed", feed), (RT, "wake_pen", wake), (RT, "time", fake), (RT, "DRY", False),
+        patch = [(RT, "Pen", Pen), (RT, "layout_ok", lambda pen: True), (RT, "to_pen", to_pen), (RT, "feed", feed), (RT, "wake_pen", wake), (RT, "time", fake), (RT, "DRY", False),
                  (RT, "load_state", dict), (RT, "IS_BLUE", False), (RT, "shot", lambda: np.zeros((1600, 900, 3), np.uint8)), (R, "owned", lambda: False),
                  (R, "ranch_pigs", list), (C, "subprocess", types.SimpleNamespace(run=lambda *a, **k: None)), (RT, "user_here", lambda img: user),
                  (RT, "weight_food", lambda q: "玉米" if q["no"] in heavy else None), (sys, "argv", ["routine.py", *argv])]
@@ -928,6 +928,87 @@ def t_hunger():
     return f"58 分的豬木屑地板 {M.hunger_min(58)} 分餓"
 
 
+def t_layout():
+    """遊戲更新後重新找物件的類別位址(假的記憶體):殘留的豬不算、貼圖物件不算、飼料等地上有才認、找不到就不動豬。"""
+    import game_layout as G, mumu_poop as P, routine as RT, pen_label
+    from struct import pack_into
+    HEAP, LAYER, LIST = 0x7a0000000000, 0x7a0000001000, 0x7a0000018000
+    LO, HI, PIG, FRAME, NODE, FOOD, BASE = (0x400022b00000, 0x400022c00000, 0x400022b2fb00, 0x400022b5a010, 0x400022b41000, 0x400022b0f000, 0x400022b00010)
+    mem = bytearray(0x20000)
+
+    def obj(i, vt, tag=-1, tex=b"", parent=LAYER):
+        o = 0x2000 + 0x800 * i
+        pack_into("<Q", mem, o, vt), pack_into("<i", mem, o + 0x1a0, tag), pack_into("<Q", mem, o + 0x190, parent | 0xb4 << 56 if parent else 0)
+        mem[o + 0x510:o + 0x510 + len(tex) + 2] = bytes([len(tex) * 2]) + tex + b"\0"
+        return HEAP + o
+
+    def children(*a):
+        pack_into("<QQ", mem, 0x1000 + 0x178, LIST, LIST + 8 * len(a)), pack_into(f"<{len(a)}Q", mem, 0x18000, *a)
+    pigs = [obj(i, PIG, 100 + i, b"pig70%d_4.png" % i) for i in range(5)]
+    fixed = [obj(5 + i, NODE, t) for i, t in enumerate((10001, 10025, 198))]
+    [obj(8 + i, FRAME, 0, b"pig709_4.png", 0) for i in range(6)], [obj(14 + i, BASE, 100, b"pig706_4.png") for i in range(5)]      # 貼圖物件(沒有父物件)、放掉的殘留豬
+    food = obj(20, FOOD, 5, b"food01.png")
+    children(*pigs, *fixed)
+    app = ["~~new==/jp.j_o_e.NewPigCnt-x=="]
+    apk = lambda: f"/data/app/{app[0]}/split_config.arm64_v8a.apk"
+    maps = lambda p: [(0x400020580000, 0x400020582000, "r--p", apk()), (0x400020900000, 0x400022afd000, "r--p", apk()), (LO, HI - 0x18000, "r--p", apk()), (HI - 0x15000, HI, "rw-p", apk()),
+                      (0x72f0ea9e3000, 0x72f0fa9e3000, "r--p", f"/data/app/{app[0]}/base.apk"), (HEAP, HEAP + len(mem), "rw-p", "[anon:scudo:primary]")]
+    rd = lambda p, a, n: bytes(mem[a - HEAP:a - HEAP + n])
+    many = lambda p, regs: [rd(p, s, e - s) for s, e in regs]
+    keep = (G.maps, G.read, G.read_many, G.FILE, P.heap_regions, P.ensure_root, dict(G.A), RT.C, RT.time, pen_label.label)
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            G.maps, G.read, G.read_many, G.FILE, P.heap_regions, P.ensure_root = maps, rd, many, os.path.join(d, "l.json"), lambda p: [(HEAP, HEAP + len(mem))], lambda: 1
+            G.A.update(G.V182, app="~~old==/jp.j_o_e.NewPigCnt-y==")
+            want = dict(lo=LO, hi=HI, pig=PIG, node=NODE, food=0, app=app[0])
+            assert G.learn(1) == want, G.learn(1)
+            G.A.update(lo=LO, hi=HI, pig=PIG)                                   # 剛好只有豬的位址沒變、還沒重找 → 掃除機檢查當作讀不到,不會以為壞了去買
+            census, P.census = P.census, lambda p, regs=None, area=None: {PIG: [(pigs[0], 1.0, 1.0)]}
+            pack_into("<f", mem, 0x1000 + 0x50, 0.0)
+            reader, P.read, P.read_many = (P.read, P.read_many), rd, many
+            try:
+                assert G.stale(1) and P.pen_node(198) is None
+                G.A.update(want)
+                assert P.pen_node(198) is True and P.pen_node(77) is False
+            finally:
+                P.census, (P.read, P.read_many) = census, reader
+            G.A.update(G.V182, app="~~old==/jp.j_o_e.NewPigCnt-y==")
+            ok, how = G.ensure(1)
+            assert ok and "重新找到" in how and G.A == dict(want, poop=0) and not G.stale(1) and G.ensure(1) is None
+            assert G.learn_food(1, LAYER) == 0
+            children(*pigs, food, *fixed)
+            assert G.learn_food(1, LAYER) == FOOD == G.A["food"]
+            G.A.update(G.V182, app="")
+            G.load()                                                            # 別支程式讀檔
+            assert G.A == dict(want, food=FOOD, poop=0)
+            G.A["poop"], app[0] = 7, "~~again==/jp.j_o_e.NewPigCnt-z=="         # 重裝同一版:位址沒變 → 飼料、便便照舊
+            children(*pigs, *fixed)
+            assert G.ensure(1) == (True, "遊戲更新過,記憶體位址沒變") and (G.A["food"], G.A["poop"]) == (FOOD, 7)
+
+            said = []
+            RT.time, RT.C = types.SimpleNamespace(sleep=lambda s: None), types.SimpleNamespace(screen=lambda: 1)
+            say, ai, RT.say, RT.ai = RT.say, RT.ai, (lambda t: None), said.append
+            pen = lambda *q: types.SimpleNamespace(p=1, pigs=lambda: (list(q), True))
+            try:
+                assert RT.layout_ok(pen()) and not said                             # 沒更新:不看豬
+                app[0] = "~~v3==/jp.j_o_e.NewPigCnt-w=="
+                assert RT.layout_ok(pen(dict(no=1), dict(no=2))) and not said                          # 更新、讀得到 → 照常巡
+                app[0], pen_label.label = "~~v4==/jp.j_o_e.NewPigCnt-w==", lambda img: (7, 7)
+                assert not RT.layout_ok(pen(dict(no=1), {})) and len(said) == 1 and "7 頭" in said[0]   # 有一頭對不上資料 → 不動豬
+                children(*fixed)                                                                       # 小屋沒豬:找不到,也不能把舊的丟掉
+                app[0], before = "~~v5==/jp.j_o_e.NewPigCnt-w==", dict(G.A)
+                assert not RT.layout_ok(pen()) and len(said) == 2 and G.A == before and G.stale(1)
+                pen_label.label = lambda img: (1, 7)
+                assert RT.layout_ok(pen()) and len(said) == 2                                          # 真的沒豬 → 下一輪再找
+            finally:
+                RT.say, RT.ai = say, ai
+        finally:
+            G.maps, G.read, G.read_many, G.FILE, P.heap_regions, P.ensure_root = keep[:6]
+            G.A.clear(), G.A.update(keep[6])
+            RT.C, RT.time, pen_label.label = keep[7:]
+    return "遊戲更新後自己重新找到位址;找不到就不動豬"
+
+
 def t_table():
     """攻略站還沒收錄的新活動豬:養法從遊戲自己的資料表讀(2026-12-29 #1222 兩次只餵雜糧都養失敗);要吃兩種的,兩種都吃過才算夠。"""
     import struct
@@ -1143,7 +1224,7 @@ def t_heavy():
         return list(fed), buf.getvalue()
     fake = types.SimpleNamespace(time=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), strftime=time.strftime, localtime=time.localtime)
     no = lambda *a, **k: (_ for _ in ()).throw(AssertionError("不該進廣場"))
-    patch = [(RT, "Pen", Pen), (RT, "to_pen", lambda *a: True), (RT, "feed", feed), (RT, "ship", ship), (RT, "money_keep", no), (RT, "time", fake), (RT, "DRY", False),
+    patch = [(RT, "Pen", Pen), (RT, "layout_ok", lambda pen: True), (RT, "to_pen", lambda *a: True), (RT, "feed", feed), (RT, "ship", ship), (RT, "money_keep", no), (RT, "time", fake), (RT, "DRY", False),
              (RT, "load_state", dict), (RT, "IS_BLUE", False), (RT, "ACCOUNT", "money"), (RT, "shot", lambda: np.zeros((1600, 900, 3), np.uint8)), (R, "owned", lambda: False),
              (R, "ranch_pigs", list), (C, "subprocess", types.SimpleNamespace(run=lambda *a, **k: None)), (RT, "user_here", lambda img: False),
              (RT.feed10, "result", lambda *a: None), (RT.feed10, "sold", lambda *a: None), (W, "rows", None), (sys, "argv", ["routine.py"])]
@@ -1318,7 +1399,7 @@ def t_weekly():
     return "母豬、進貨、狩獵、160kg 都照還差的做"
 
 
-TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, table=t_table, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, sows=t_sows)
+TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, sows=t_sows)
 
 
 def main():

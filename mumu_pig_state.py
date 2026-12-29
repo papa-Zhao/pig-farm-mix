@@ -18,10 +18,10 @@ import csv, datetime as dt, json, os, re, struct, sys
 import numpy as np
 from mumu_mem import pid, maps, read, read_many, IS_BLUE   # 環境變數 MUMU_DEV=127.0.0.1:16416 → 賺錢號
 from mumu_poop import census, heap_regions, ensure_root
+from game_layout import A       # 物件的類別位址;遊戲更新後會變,由 game_layout.py 重新找
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PIG_VPTR = 0x400022a0fad0      # 豬 sprite 物件(位置 +0x50,貼圖名 +0x511)
-TEX_OFF = 0x511
+TEX_OFF = 0x511               # 豬 sprite 物件(類別 A["pig"]):位置 +0x50,貼圖名 +0x511
 TAG_OFF = 0x1a0               # cocos Node tag:100 + no 的排名(見 link())
 S, PEN_DX, PEN_DY = 2.8125, -900, 8
 COLS = ("no date arrival shipment lastEat bType nType age weight food isExer status price isAlive place placeIn "
@@ -141,7 +141,6 @@ def fed_ok(b, eaten):
 
 
 KIDS_OFF = 0x178              # cocos Node children 向量(begin, end, cap)
-ZZZ_VPTR = 0x400022a31890     # 子節點的類別(一般 Node)
 
 
 def asleep(p, addr):
@@ -153,7 +152,7 @@ def asleep(p, addr):
             return False
         for i in range((end - beg) // 8):
             c = struct.unpack("<Q", read(p, beg + 8 * i, 8))[0] & 0x00FFFFFFFFFFFFFF
-            if struct.unpack("<Q", read(p, c, 8))[0] & 0x00FFFFFFFFFFFFFF == ZZZ_VPTR:
+            if struct.unpack("<Q", read(p, c, 8))[0] & 0x00FFFFFFFFFFFFFF == A["node"]:
                 return True
     except (OSError, struct.error):
         pass
@@ -162,7 +161,7 @@ def asleep(p, addr):
 
 def sprites(p, regs):
     out = []
-    for a, x, y in census(p, regs, area=(-5000, 5000, -5000, 5000)).get(PIG_VPTR, []):
+    for a, x, y in census(p, regs, area=(-5000, 5000, -5000, 5000)).get(A["pig"], []):
         tex = read(p, a + TEX_OFF, 16).split(b"\0")[0].decode(errors="ignore")
         m = re.fullmatch(r"pig(\d+)_\d+\.png", tex)
         if not m:

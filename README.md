@@ -114,6 +114,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `daily_prep.py`、`daily_report.py`、`account_state.py`、`rank_info.py`
 
 **讀遊戲畫面和記憶體(只讀)**
+- `game_layout.py`:遊戲物件在記憶體裡的類別位址(豬、固定物件、飼料)。遊戲每次更新位址都會變,巡場開頭看到安裝路徑換了就自動重找(約 1 秒,不靠舊位址),結果存 `game_layout.json`;找不到 → 需要AI、那輪不動豬。手動檢查:`python game_layout.py [money]`
 - `mumu_mem.py`(`read_many`:掃整個遊戲記憶體的壓縮讀法,4 秒 → 1 秒;`FAST` 目前只有 `routine.py`、`sweeper.py` 打開,別支要先把靠掃描慢撐出來的等待改成看時間)、`mumu_dev.py`、`mumu_pig_state.py`、`mumu_poop.py`;`adb_path.py`:adb 的位置
 - `pen_count.py`、`pen_label.py`、`pen_list.py`、`pt_ocr.py`、`ocr_boxes.ps1`、`ocr_win.ps1`、`bubble_log.py`
 - `auction_list.py`、`auction_species.py`、`mumu_auction_scan.py`

@@ -7,8 +7,9 @@
 import json, struct, sys, time
 import numpy as np
 from mumu_mem import pid, maps, read, read_many
+import game_layout
+from game_layout import A                        # 物件的類別位址(vptr);遊戲更新後會變,由 game_layout.py 重新找
 
-VT_LO, VT_HI = 0x4000229e5000, 0x400022ac2000   # 遊戲主程式(arm64 via houdini)的 vtable 所在區段
 S = 2.8125                                       # 遊戲座標 → 900x1600 螢幕
 
 
@@ -34,7 +35,7 @@ def census(p, regs=None, area=PEN_AREA):
             continue
         q = np.frombuffer(d[:n], np.uint64)
         f = np.frombuffer(d[:n], np.float32)
-        idx = np.nonzero((q >= VT_LO) & (q < VT_HI))[0]
+        idx = np.nonzero((q >= A["lo"]) & (q < A["hi"]))[0]
         idx = idx[idx + 11 < len(q)]
         xs = f[(idx + 10) * 2]; ys = f[(idx + 10) * 2 + 1]
         ok = (xs >= x0) & (xs <= x1) & (ys >= y0) & (ys <= y1) & np.isfinite(xs) & np.isfinite(ys)
@@ -43,7 +44,6 @@ def census(p, regs=None, area=PEN_AREA):
     return out
 
 
-POOP_VPTR = 0x400022a05778   # 便便物件(2026-12-09 實測:點掉一坨就少一個,位置和畫面吻合)
 PEN_DX, PEN_DY = -900, 8      # 小屋圖層:螢幕 = (2.8125x - 900, 1600 - 2.8125y + 8)
 
 
@@ -70,7 +70,6 @@ def ensure_root():
 # 2026-12-11 小屋擴張到 6 頭後可左右滑動:豬和便便的 parent 就是小屋圖層(+0x190),
 # 圖層 x 在右頁(平常畫面,有卡車)= 0、左頁 = 159.9。上面的換算一律是「右頁座標」(左頁的東西 x 會是負的),
 # 實際螢幕 x = 右頁座標 x + S * 圖層 x。
-PIG_VPTR = 0x400022a0fad0
 PARENT_OFF = 0x190
 _PTR = 0x00FFFFFFFFFFFFFF
 
@@ -78,7 +77,7 @@ _PTR = 0x00FFFFFFFFFFFFFF
 def pen_layer(p):
     """小屋圖層的位址;小屋裡沒有豬也沒有便便(或圖層值不合理)→ None。"""
     c = census(p, area=(-5000, 5000, -5000, 5000))
-    for a, _, _ in c.get(PIG_VPTR, []) + c.get(POOP_VPTR, []):
+    for a, _, _ in c.get(A["pig"], []) + c.get(A["poop"], []):
         layer = struct.unpack("<Q", read(p, a + PARENT_OFF, 8))[0] & _PTR
         try:
             if -30 <= layer_x(p, layer) <= 200:
@@ -93,20 +92,21 @@ def layer_x(p, layer):
 
 
 # 2026-12-11:小屋圖層的固定子物件(背景、卡車、信箱、空調、頭數牌…),tag 在 +0x1a0
-NODE_VPTR = 0x400022a31890
 AIRCON_TAG = 10025
 SWEEPER_TAG = 198       # 便便掃除機(2026-12-14:BLUE 有裝、賺錢號沒裝的對照;位置跟小屋左上那台紅色掃除機吻合)
 
 
 def pen_node(tag):
-    """小屋圖層有沒有這個固定物件 → True / False;找不到圖層(沒豬也沒便便)→ None。"""
+    """小屋圖層有沒有這個固定物件 → True / False;找不到圖層(沒豬也沒便便)、遊戲剛更新還沒重找位址 → None。"""
     p = ensure_root()
+    if game_layout.stale(p):
+        return None
     layer = pen_layer(p)
     if layer is None:
         return None
     for d in read_many(p, heap_regions(p)):
         q = np.frombuffer(d[:len(d) // 8 * 8], np.uint64)
-        for i in np.nonzero(q == np.uint64(NODE_VPTR))[0]:
+        for i in np.nonzero(q == np.uint64(A["node"]))[0]:
             o = int(i) * 8
             if o + 0x1a4 > len(d):
                 continue
@@ -120,7 +120,7 @@ def poop_screen():
     """從記憶體讀便便位置,回傳 [(x, y)] 右頁座標(900x1600;左頁的 x < 0)。讀不到會丟例外。"""
     p = ensure_root()
     c = census(p, area=(-5000, 5000, -5000, 5000))
-    return [(S * x + PEN_DX, 1600 - S * y + PEN_DY) for _, x, y in c.get(POOP_VPTR, [])]
+    return [(S * x + PEN_DX, 1600 - S * y + PEN_DY) for _, x, y in c.get(A["poop"], [])]
 
 
 def main():
