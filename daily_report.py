@@ -186,6 +186,24 @@ def first_ships(a, b):
     return names
 
 
+def new_events(a, b, key):
+    """這段期間第一次出貨的活動豬(兩個帳號都收活動圖鑑;出貨紀錄裡活動豬沒有定價,當時還沒資料的寫成「…#編號)」)。"""
+    import event_pigs
+    seen, out = set(), []
+    for line in read("events.jsonl").splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("account") == key and e.get("kind") == "ship" and e.get("name") and e.get("list_price") is None:
+            no = re.search(r"#(\d+)", e["name"])
+            name = next((r["name"] for r in event_pigs.rows() if no and r["pNo"] == int(no.group(1))), e["name"])
+            if name not in seen and a <= e.get("t", "")[:16].replace("T", " ") < b:
+                out.append(name)
+            seen.add(name)
+    return out
+
+
 # ---------- 小屋現況 / 配種 ----------
 def pen_now(log):
     """最近一次自動巡場的現況 → (時間, [豬]);豬 = no, sex, name, rare, pNo, eta(datetime 或 None), ready。"""
@@ -422,9 +440,10 @@ def status_line(acc, info, a, b, now):
     if not info["fresh"]:
         seg.append(f"今天沒讀到場主資訊(以下是 {(info['read_at'] or '?')[5:]} 的)")
     d = info["delta"].get("codex")
-    new = first_ships(a, b) if acc["key"] == "blue" else []
+    new, ev = first_ships(a, b) if acc["key"] == "blue" else [], new_events(a, b, acc["key"])
     seg.append(f"圖鑑 {s.get('codex')}/{s.get('codex_total', 186)}" + (f"(+{d})" if d else "")
-               + (f",第一次出貨:{'、'.join(new)}" if new else ""))
+               + (f",第一次出貨:{'、'.join(new)}" if new else "")
+               + (f",活動圖鑑新收 {len(ev)} 種:{'、'.join(ev[:8])}{'…' if len(ev) > 8 else ''}" if ev else ""))
     r, lv = info["slow"], info["level"] or "下一"
     if r:
         eta = "目前沒進度" if r["eta"] is None else f"約 {max(1, round(r['eta']))} 天"

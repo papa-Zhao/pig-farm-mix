@@ -708,7 +708,16 @@ def t_event():
     finally:
         for o, k, v in real:
             setattr(o, k, v)
-    return "留券、先抓沒收過的、標章、找新場地、兩個帳號的巡場順序"
+    # 日報:第一次出貨的活動豬要寫出來(出貨紀錄的 new 只看圖鑑 1-6 卷)
+    import daily_report as D
+    row, r0 = lambda t, acc, name, price=None: json.dumps(dict(t=f"2027-01-{t}:00", account=acc, kind="ship", name=name, list_price=price), ensure_ascii=False), D.read
+    try:
+        D.read = lambda p: "\n".join([row("01T09:00", "money", "魔術師豬"), row("02T09:00", "money", "魔術師豬"), row("02T09:30", "money", "水星豬"), row("02T10:00", "money", "野豬", 3000),
+                                      row("02T11:00", "money", "活動豬(沒資料 #1221)"), row("02T12:00", "money", "地獄三頭豬"), row("02T12:30", "blue", "金星豬"), row("03T09:00", "money", "金星豬")])
+        assert D.new_events("2027-01-02 08:00", "2027-01-03 08:00", "money") == ["水星豬", "地獄三頭豬"] and D.new_events("2027-01-02 08:00", "2027-01-03 08:00", "blue") == ["金星豬"]
+    finally:
+        D.read = r0
+    return "留券、先抓沒收過的、標章、找新場地、兩個帳號的巡場順序、日報"
 
 
 def t_auction():
