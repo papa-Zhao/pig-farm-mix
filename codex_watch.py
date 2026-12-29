@@ -69,11 +69,15 @@ def plaza_species(account="blue"):
     return {b for n, b in now.items() if n in mine}
 
 
+def plaza_herd():
+    """廣場裡 BLUE 自己的、還能配種的豬 [(bType, 性別)](上次到廣場時記的)。"""
+    now, sex, mine = _plaza(STALE_H * 60) or {}, _load(PLAZA_NOW, {}).get("sex", {}), own_pigs()
+    return [(b, sex[str(n)]) for n, b in now.items() if n in mine and str(n) in sex]
+
+
 def herd():
     """BLUE 自己養著、之後還能配種的豬 [(bType, "♀" / "♂" / None)]:小屋(hourly.py 每輪記的 pen_herd)+ 廣場。"""
-    out = [(int(b), s) for b, s in _load("farm_state.json", {}).get("pen_herd", [])]
-    now, sex, mine = _plaza(STALE_H * 60) or {}, _load(PLAZA_NOW, {}).get("sex", {}), own_pigs()
-    return out + [(b, sex[str(n)]) for n, b in now.items() if n in mine and str(n) in sex]
+    return [(int(b), s) for b, s in _load("farm_state.json", {}).get("pen_herd", [])] + plaza_herd()
 
 
 def sows():

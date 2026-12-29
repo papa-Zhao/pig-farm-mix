@@ -891,14 +891,18 @@ def t_breed():
     miss = {7, 13, 44, 77, 80, 131, 141, 163, 164, 207}
     got = set(range(1, 300)) - miss
     go = lambda b, pend=(), g=got: (lambda p: p and (p["mate"], p["res"], p["steps"], p["goal"]))(B.plan(b, g, pend))
-    assert go(1)[1:] == ([44], 1, [44]) and go(2) is None                                   # 肉色 ♀ × 野豬
+    assert go(1) == (17, [39], 2, [77]) and go(2) is None                                    # 野豬借不到(2026-12-29 實測),只剩兩步的
     assert go(6)[1:] == ([802], 2, [131]) == go(15)[1:] and go(802)[1:] == ([131], 1, [131])        # 中間種是圖鑑外的也要走
     assert go(12)[1:] == ([80], 1, [80]) and go(12, {80})[1:] == ([800], 2, [13]) and go(12, {80, 800}) is None
-    assert CB.plan(1, got) and CB.plan(1, got | {44}) is None
+    assert CB.plan(1, got) is None and CB.plan(1, got - {63})["mate"] == 74                  # 雜種豬 ♀ 只借配一次就有的
     assert B.covered([(800, "♀"), (800, "♂")], [], got) == {800, 13} and B.covered([(12, "♀"), (64, "♀"), (20, "♂")], [[164]], got) == {80, 141, 164}
     w = B.parent_worth(got)
     assert w[51] == w[161] == (0.6, 0.0) and 0 < w[6][0] < w[8][0] and 12 not in B.parent_worth(got, [(12, "♀"), (12, "♀")], [[13]])
     assert w[64][0] > 0 == w[64][1] and B.parent_worth(got, [(64, "♀")])[20] == (0.0, 0.6)                # 中國雜種豬:先找 ♀,有了才要另一種的 ♂
+    wild = B.parent_worth(got, [(29, "♀")])                                                  # 野家混合豬:先找野豬(公母都行),有了才要另一個性別的肉色雜種豬
+    assert min(w[29]) > 0 and 1 not in w and wild[1] == (0.0, 0.6) and 29 not in wild and 44 in B.covered([(29, "♀"), (1, "♂")], [], got)
+    boar = lambda b, sex, **k: dict(no=1, bType=b, sex=sex, paired=False, rented=False, **k)
+    assert "野家混合豬" in B.male_pair(29, got, [])[0] and B.male_pair(29, got, [boar(29, "♀")])[0] is None is B.male_pair(29, got | {44}, [])[0]
 
     at = lambda h: time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - h * 3600))
     row = lambda b, sex, h=1, **k: dict(bType=str(b), sex=sex, place="2", isAlive="1", placeIn=at(h), **k)
@@ -906,6 +910,11 @@ def t_breed():
     names, ab = B.recipes()[1], {}
     new = lambda pend=(): sorted(p["no"] for p in (lambda b: (CB.takeover(rows, dict(pigs=[]), b, set(rows), got, names, ab, True, pend), b)[1])(dict(pigs=[], log=[], mode="on"))["pigs"])
     assert new() == [2, 4, 6] and new({80, 800, 207}) == [1, 2, 4, 5, 6], (new(), new({80, 800, 207}))         # 借得到的等 48 小時;目標都在養了就不用等
+    rows, old = {8: row(29, "1", 99), 9: row(1, "0", 3)}, rows
+    assert new() == [] and CB.own_boar(29, rows, got)[1] == 44                                # 自己的野豬在等,肉色雜種豬不拿去雜種互配
+    rows.pop(8)
+    assert new() == [9]
+    rows = old
     assert CB.carrying([], rows, got) == set() and 207 in CB.carrying([], {7: row(207, "0")}, got)      # 借來的公豬不算在養
     assert CB.own_boar(143, rows, got)[1] == 163 and CB.own_boar(143, rows, got | {163})[1] is None
 
@@ -914,20 +923,22 @@ def t_breed():
     pig = lambda b, sex, **k: dict(no=9, bType=b, sex=sex, name="x", **k)
     mom, mix = pig(18, "♀", paired="a"), pig(2, "♀", paired="a")
     assert pill.mix_gender(st(mix), mix, got=got) == "f"                                      # 兩頭雜種互配 → 要精英 ♀
-    done = got | {163, 44}
+    done = got | {163}
     assert pill.mix_gender(st(mom, pig(2, "♀")), mom, got=done) == "m" and pill.mix_gender(st(mom, pig(2, "♂")), mom, got=done) == "f"
     assert pill.mix_gender(st(mom), mom, [[5, "♀", "雜種豬", 3, "可出貨"]], done) == "m"           # 小屋裡在養的也算
-    assert breed.active(st(), got) and not breed.active(st(), got | {163, 164, 44}) and not breed.active(st(), set())
-    keep = B.collected, W.herd, W.sows, CB.load
+    assert breed.active(st(), got) and not breed.active(st(), got | {163, 164}) and not breed.active(st(), set())
+    keep = B.collected, W.herd, W.plaza_herd, W.sows, CB.load
     try:
-        B.collected, W.herd, W.sows, CB.load = lambda: got, lambda: [(1, "♀")], list, lambda: dict(mode="on")
+        B.collected, W.herd, W.plaza_herd, W.sows, CB.load = lambda: got, lambda: [(1, "♀"), (29, "♂")], list, list, lambda: dict(mode="on")
+        assert CB.direct(1, "♀") is None                                                     # 野豬還沒進廣場
+        W.plaza_herd = lambda: [(29, "♂")]
         assert "野豬" in CB.direct(1, "♀") and CB.direct(1, "♂") is None is CB.direct(2, "♀")
         pen = [[1, "♂", "精英豬", 143, "01-01 01:00"], [2, "♂", "佛豬", 43, "01-01 02:00"], [3, "♀", "雜種豬(肉色)", 1, "01-01 01:00"], [4, "♀", "雜種豬(白色)", 5, "01-01 03:00"]]
         assert "no2 " in breed.pen_mate(pig(116, "♀"), pen) and "no4 " in breed.pen_mate(pig(2, "♂"), pen)      # 要去配新圖鑑的不寫成對象
-        W.herd = lambda: [(1, "♀"), (1, "♀")]
-        assert CB.direct(1, "♀") is None                                                     # 已經有一頭肉色 ♀ 在等
+        W.sows = lambda: [[44]]
+        assert CB.direct(1, "♀") is None                                                     # 已經懷著了
     finally:
-        B.collected, W.herd, W.sows, CB.load = keep
+        B.collected, W.herd, W.plaza_herd, W.sows, CB.load = keep
     out = "  no341 ♀ 婚禮豬★4 p164 疫苗✗ (1,2) 不挑食 餵14/6 38分後可餵 預計12-29 06:09\n  no345 ♂ 大 黑豬★5 p50 疫苗✓ (1,2) 只吃玉米 餵9/6 【可出貨】\n"
     assert H.pen_now(out) == [[341, "♀", "婚禮豬", 164, "12-29 06:09"], [345, "♂", "大 黑豬", 50, "可出貨"]], H.pen_now(out)
     return "路線、接手、公母、手上有的不重複"

@@ -24,14 +24,11 @@ TAB, BUY, OK, DLG_X, PANEL_X = (340, 470), (590, 1188), (450, 1005), (740, 575),
 def mix_gender(st, p, pen=(), got=None):
     """雜種豬計畫裡 p 這頭 ♀ 的這一胎要公還是母(2026-12-29 改;pen = 小屋裡的豬,見 breed.pen_mate)。
     兩頭雜種互配 → 純種豬收集到以前都生母的:20% 是精英豬,精英 ♀ 才能再配純種豬,不是精英的也能接著配。
-    肉色 ♀ 生的雜種也是肉色 → 還缺野家混合豬就生母的(之後借公的野豬,100%)。
     其他看雜種豬缺哪邊(等對象的、小屋在養的、別頭懷著的都算);一樣多就跟上次相反(第一次給母)。"""
     got = breed.B.collected() if got is None else got
     if breed.is_mix(p["bType"]):
         if got and 163 not in got:
             return "f"
-    elif got and breed.SKIN not in got and breed.skin(p["bType"]) and not any(q[1] == "♀" and q[3] == 1 for q in pen):
-        return "f"
     carry = [x.get("pill") for x in st["pigs"] if x is not p and x.get("paired") and x.get("pill_for") == x["paired"]
              and not x.get("born") and not breed.is_mix(x["bType"])]
     m, f = (len(breed.waiting(st, s, True)) + sum(q[1] == s and breed.is_mix(q[3]) for q in pen) + carry.count(g)

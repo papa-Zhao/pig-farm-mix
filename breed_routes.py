@@ -14,7 +14,8 @@ MAX_DEPTH = 3
 HIDDEN = range(800, 806)                 # 圖鑑外的配種中間豬,不算「收集」目標
 ANY_MIX = [1, 2, 3, 4, 5]
 LEGACY = {403, 405, 407, 411, 412, 417}  # 傳承級:父母都要自己養,也不算在 186 種裡(pig-list「傳承級配種」)
-NO_BORROW = {13, 141} | LEGACY           # 結果是這些的配方不能借公豬,公豬要自己留(pig-list 文件註記;13 黑豬 = 圖鑑外的 #800 互配,租不到)
+NO_BORROW = {13, 44, 141} | LEGACY       # 結果是這些的配方不能借公豬,公豬要自己留(pig-list 文件註記;13 黑豬 = 圖鑑外的 #800 互配,租不到;
+                                         # 44 野家混合豬 = 野豬 × 雜種豬(肉色):2026-12-29 BLUE 打開出租清單沒有野豬。清單只列遊戲配種表裡 isview = 1 的組合,這組不在表裡)
 _cache = {}
 
 
@@ -108,7 +109,7 @@ def pairs_for(pno, got):
 
 # 2026-12-22:公豬要自己留的配方:雜種(租不到雜種公豬)和精英+精英。{親代類: 能配出的}
 def own_recipes(got):
-    """兩頭都要自己養(不能借公豬)、又還沒收集的配方 [(結果, a, b)]。目前就是中國雜種豬 #141;傳承級不算 186 種,不做。"""
+    """兩頭都要自己養(不能借公豬)、又還沒收集的配方 [(結果, a, b)]。目前是中國雜種豬 #141、野家混合豬 #44;傳承級不算 186 種,不做。"""
     return [(r[0], r[1][0], r[2][0]) for r in recipes()[0]
             if r[0] in NO_BORROW - LEGACY and r[0] not in got and len(r[1]) == len(r[2]) == 1]
 
@@ -116,6 +117,14 @@ def own_recipes(got):
 def own_goal(a, b, got):
     """自己養的 a、b 兩頭可以配出哪種(公豬借不到的)未收集的豬 → pNo;配不出 → None。"""
     return next((r for r, x, y in own_recipes(got) if {int(a), int(b)} == {x, y}), None)
+
+
+def mix_mate(pno, got):
+    """要跟自己養的雜種豬配才有新圖鑑的品種(野豬)→ (目標 pNo, 哪一種雜種豬);不是 → None。
+    雜種豬常常有,難的是這一頭 → 公母都先放廣場等,雜種豬長成再過來配(codex_breed.direct)。"""
+    if pno in ANY_MIX:
+        return None
+    return next(((r, b if a == pno else a) for r, a, b in own_recipes(got) if pno in (a, b) and {a, b} & set(ANY_MIX)), None)
 
 
 def twins(got):
@@ -189,12 +198,12 @@ STEP = 0.6                               # 每多配一次價值打 6 折:多佔
 
 def parent_worth(got, herd=(), sows=(), weight=lambda n: 1.0):
     """2026-12-29:已經收集、養大後還能配出新圖鑑的品種 → {pNo: (♀ 的價值, ♂ 的價值)},新圖鑑本身 = weight(1/√管道數)。
-    ♀ 借公豬就能配(plan);兩頭都要自己養的(中國雜種豬)先找 ♀,手上有 ♀ 了才找另一種的 ♂(反過來也行)。
+    ♀ 借公豬就能配(plan);兩頭都要自己養的(中國雜種豬)先找 ♀,手上有 ♀ 了才找另一種的 ♂(反過來也行);野家混合豬先找野豬。
     只有黑豬是 2026-12-25 使用者同意補的 → 這裡把別的配種目標也照同樣想法算進來。"""
     done, out = covered(herd, sows, got), {}
     for b in {x[0] for r in recipes()[0] for x in r[1:3] if len(x) == 1 and 1 <= x[0] < 800}:
         p = plan(b, got, done)
-        if p:
+        if p and not (b in ANY_MIX and p["steps"] > 1):      # 雜種豬要配兩次以上的不走(codex_breed.plan)
             out[b] = (max(weight(g) for g in p["goal"]) * p["q"] * STEP ** p["steps"], 0.0)
     pairs = [(g, a, b) for g, a, b in own_recipes(got) if a != b and g not in done]
     has = {sex: {b for b, s in herd if s == sex} for sex in "♀♂"}
@@ -203,6 +212,10 @@ def parent_worth(got, herd=(), sows=(), weight=lambda n: 1.0):
             ready = {s: any(g2 == g and x in has[s] for g2, *ab in pairs for x in ab) for s in "♀♂"}
             f = STEP if other in has["♂"] else 0.0 if ready["♀"] else STEP ** 2
             m = STEP if other in has["♀"] else 0.0
+            if me in ANY_MIX:                    # 雜種豬:手上有野豬了才找,而且要另一個性別的
+                f = STEP if other in has["♂"] else 0.0
+            elif other in ANY_MIX:               # 野豬:公母都行(雜種豬常常有);已經有一頭就不用
+                f = m = 0.0 if me in has["♀"] | has["♂"] else STEP ** 2
             old = out.get(me, (0.0, 0.0))
             out[me] = (max(old[0], f * weight(g)), max(old[1], m * weight(g)))
     return {b: v for b, v in out.items() if max(v) > 0}
@@ -232,6 +245,11 @@ def male_pair(pno, got, plaza):
         g = twins(got)[pno]
         step = f"{names.get(pno)}♂ + {names.get(pno)}♀ → {names.get(g)}"
         return f"等另一頭 {names.get(pno)} ♀ 自動配:{names.get(g)}", [dict(goal=names.get(g), steps=[step])]
+    if m := mix_mate(pno, got):              # 2026-12-29:野豬不等雜種豬先來就留;已經有一頭野豬在等就不用
+        if any(p["bType"] == pno and not p["paired"] and not p.get("used") for p in plaza):
+            return None, []
+        g, o = (names.get(x, f"#{x}") for x in m)
+        return f"等自己養的{o} ♀ 自動配:{g}", [dict(goal=g, steps=[f"{names.get(pno)}♂ + {o}♀ → {g}"])]
     if pno not in ANY_MIX and pno != 143:
         # 2026-12-23:中國品種的 ♂,廣場有另一種中國品種的 ♀ 在等才留(codex_breed.py 同一輪就會配);已經有一頭 ♂ 在等就不留
         idle = [p for p in plaza if not p["paired"] and not p["rented"] and not p.get("used")]

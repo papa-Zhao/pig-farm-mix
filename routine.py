@@ -816,7 +816,7 @@ def ship_or_keep(pen, q):
     1 只放 ♀  2 BLUE:是 pig-farm-mix-pig-list 配種配方的親代,且能配出圖鑑沒收集的豬(keep_routes);
       賺錢號(2026-12-22 起):配種次數還沒滿、廣場沒超過上限(money_keep)  3 廣場有空位
     2026-12-22 起 BLUE 另外:雜種豬(公母)、配不出新圖鑑的 ♀、一般 ♂ 由 breed.py 放進廣場自動配種,多生雜種豬(不發通知)。
-      2026-12-29:雜種豬 ♀ 借一次公豬就有新圖鑑的(肉色 × 野豬)改由 codex_breed.py 借公豬配。
+      2026-12-29:雜種豬能直接配出新圖鑑的(廣場有自己的野豬在等 × 肉色;♀ 借一次公豬就有的)改由 codex_breed.py 配。
     4 BLUE 放進去後發行事曆通知並列出配種路線(賺錢號不發,寫在日報)  5 這隻放不進去未滿 3 次(3 次後改出貨)。
     2026-12-15:廣場頭數自動判定 —— 不再用記錄的 count 擋;直接試著放,plaza.move 回 3(廣場已滿)就改出貨,
     放進去後 plaza.py 讀廣場分頁「N/M 頭」寫進 PLAZA_STATE。使用者取走母豬不用再跑 --set-count。"""
@@ -833,7 +833,7 @@ def ship_or_keep(pen, q):
             on, mix = breed.active(), breed.is_mix(q.get("bType") or 0)
         except Exception as e:                  # noqa: BLE001  自動配種壞了 → 照原本的規則
             say(f"自動配種判斷失敗({str(e)[:60]})→ 照原本的規則")
-    if on and mix:                              # 雜種豬(公母)都交給 breed.py 互相配;借一次公豬就有新圖鑑的 ♀ 先借(2026-12-29:肉色 × 野豬)
+    if on and mix:                              # 雜種豬(公母)都交給 breed.py 互相配;能直接配出新圖鑑的先給 codex_breed.py(2026-12-29)
         try:
             import codex_breed
             why = codex_breed.direct(q.get("bType"), q.get("sex"))

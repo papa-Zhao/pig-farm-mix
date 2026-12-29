@@ -96,23 +96,28 @@ def carrying(pigs, rows, got):
 
 def plan(b, got, pending=()):
     """BLUE:這頭 ♀ 要借哪種公豬(breed_routes.plan);沒有 → None。pending = 已經懷著、正在養的目標。
-    雜種豬 ♀ 只有配一次就有新圖鑑的才借(肉色 × 野豬 → 野家混合豬),其他的留給 breed.py 兩頭雜種互配。"""
+    雜種豬 ♀ 只有配一次就有新圖鑑的才借,其他的留給 breed.py 兩頭雜種互配。"""
     p = B.plan(b, got, pending)
     return None if p and b in B.ANY_MIX and p["steps"] > 1 else p
 
 
 def direct(b, sex):
-    """長成的雜種豬 ♀ 借一次公豬就有新圖鑑 → 進廣場的說明;不是 → None(交給 breed.py)。routine.py 出貨前問。
-    2026-12-29:以前雜種豬全交給 breed.py 互配(精英、婚禮各 20%),肉色 ♀ 配野豬 100% 出野家混合豬這條沒人走。"""
+    """長成的雜種豬能直接配出新圖鑑 → 進廣場的說明;不是 → None(交給 breed.py)。routine.py 出貨前問。
+      ① 廣場裡有自己的豬在等牠:野豬 × 雜種豬(肉色)→ 野家混合豬(公母都行;這組借不到公豬,見 breed_routes.NO_BORROW)
+      ② ♀ 借一次公豬就有新圖鑑"""
     b, got, st = int(b or 0), B.collected(), load()
-    if b not in B.ANY_MIX or sex != "♀" or st["mode"] != "on" or not got:
+    if b not in B.ANY_MIX or sex not in ("♀", "♂") or st["mode"] != "on" or not got:
         return None
     import codex_watch
-    others = codex_watch.herd()
+    others, sows, names = codex_watch.herd(), codex_watch.sows(), B.recipes()[1]
     if (b, sex) in others:
         others.remove((b, sex))                   # 牠自己不算
-    p = plan(b, got, B.covered(others, codex_watch.sows(), got))
-    names = B.recipes()[1]
+    busy = {g for s in sows for g in s} | {o for o, _ in others}
+    for o, s in codex_watch.plaza_herd():
+        g = B.own_goal(b, o, got) if s and s != sex else None
+        if g and g not in busy:
+            return f"跟廣場裡自己的{names.get(o, f'#{o}')} {s} 配:{names.get(g, f'#{g}')}"
+    p = plan(b, got, B.covered(others, sows, got)) if sex == "♀" else None
     return f"借公的{names.get(p['mate'])}配:{'、'.join(names.get(x, f'#{x}') for x in p['res'])}" if p else None
 
 
@@ -209,7 +214,9 @@ def takeover(rows, cst, bst, own, got, names, ab, idle_too=True, pending=()):
             continue
         if not idle_too or not got or bst["mode"] != "on" or breed.used(r):      # 配過的由 spent() 出貨
             continue
-        if b not in B.ANY_MIX and B.male_goals(b, got) or sex == "♀" and plan(b, got, pending) and in_plaza_h(r) < RENT_WAIT_H:
+        mate = any(m in own and x.get("place") == "2" and x.get("sex") != r["sex"] and x.get("isPair") != "1" and not breed.used(x)
+                   and B.own_goal(b, int(x["bType"]), got) for m, x in rows.items())      # 雜種豬:自己的野豬在等牠,這輪沒配成下輪再配
+        if mate or b not in B.ANY_MIX and B.male_goals(b, got) or sex == "♀" and plan(b, got, pending) and in_plaza_h(r) < RENT_WAIT_H:
             continue                              # 腳本會拿牠配新圖鑑
         mine_only = sex == "♀" and not plan(b, got) and B.routes_for(b, got)
         if b not in B.ANY_MIX and mine_only and in_plaza_h(r) < breed.WAIT_H:
