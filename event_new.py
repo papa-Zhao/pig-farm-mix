@@ -489,7 +489,8 @@ def cmd_page():
         print("SITE_CHECK=captures\\site\\check.png(" + "、".join(f"#{n} {names[n]}" for n in pics) + ")")
     for x in look:
         print("再看 " + x)
-    label = "、".join((["加 " + "、".join(new.values())] if new else []) + ([f"換 {len(pics)} 張圖"] if pics else [])) or "更新名單"
+    swap = [n for n in pics if str(n) not in new]
+    label = "、".join((["加 " + "、".join(new.values())] if new else []) + ([f"換 {len(swap)} 張圖"] if swap else [])) or "更新名單"
     files = [{"as": f, "path": os.path.join(OUT, f)} for f in changed] + [{"as": f"img/{n}.png", "path": os.path.join(IMG, f"{n}.png")} for n in pics]
     print("SITE_PUBLISH=" + json.dumps(dict(slug=SLUG, base_version=have.get("version", "不知道,先照 sync 做"), shared_live="public", artifact_title=TITLE,
                                             label=label[:60], files=files) if files else {}, ensure_ascii=False))
