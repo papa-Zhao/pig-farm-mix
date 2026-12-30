@@ -172,6 +172,7 @@ h1{margin:0 0 5px;font-size:30px}
 .box,.next{padding:12px}
 }
 @media(max-width:380px){#chips button{padding:0 5px;font-size:12px}#chips .icon{display:none}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.brand img{display:none}}
+.sick{width:100%;border-collapse:collapse;margin:10px 0}.sick th,.sick td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right}.sick th:first-child{text-align:left}.sick thead th{white-space:nowrap;font-size:14px;color:var(--muted)}.sick tbody th{font-weight:500}.sick+ul{padding-left:20px;margin:10px 0}.sick+ul li{margin:5px 0}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15"/></symbol>
 <symbol id="i-swap" viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14H4l4 4M4 17l4-4M20 7l-4 4"/></symbol>
@@ -599,6 +600,12 @@ function care(p){
  ${wtOf(i)?`<p>體重門檻　${wtOf(i).length?'重量小章 '+wtOf(i)[0]+' ／ 重量大章 '+wtOf(i)[1]+'（長成後）':'參考站沒有資料'}</p>`:''}
  <p>${rentOf(i)?'借公豬費用 '+rentOf(i)+'　':''}${i.pr?'售價基數 $'+i.pr.toLocaleString():''}${lowOf(i)?'　最低行情 '+lowOf(i):''} ${i.fl?(i.fl===p.n?'養成失敗也還是':'養成失敗會變成')+i.fl:''}</p>${tipOf(i)||debOf(i)?`<p>${[tipOf(i)&&'到貨提示 '+tipOf(i),debOf(i)&&'登場 '+debOf(i)].filter(Boolean).join('　')}</p>`:''}${lowOf(i)?`<p class="muted">${LOWN}</p>`:''}${extra?.querySelector('ul').outerHTML||''}${i.w&&/生病|錯過/.test(i.w)?esc(i.w):''}${branches(p)}`;
 }
+// 病豬的機率：從遊戲程式讀出（2026-12-30，18.3 版），還沒用實際紀錄統計驗證。[最舊的便便放了幾小時, 沒有空調機, 有空調機]，沒有病豬時的 %
+const SICKT=[['未滿 2',1,0],['2～3',2,1],['4～5',3,1],['6～11',5,2],['12～13',10,5],['14～18',15,7],['19～24',20,10],['25 以上',30,15]];
+const SICKH=`<p>每次抽籤時，沒打疫苗的豬變成病豬的機率，看小屋裡<b>放最久的那坨便便</b>，跟有幾坨無關：</p>
+<table class="sick"><thead><tr><th scope="col">放了幾小時</th><th scope="col">沒空調機</th><th scope="col">有空調機</th></tr></thead><tbody>${SICKT.map(([h,a,b])=>`<tr><th scope="row">${h}</th><td>${a}%</td><td>${b}%</td></tr>`).join('')}</tbody></table>
+<ul><li><b>傳染：</b>小屋裡每有 1 頭病豬，機率多 20%（乘 1.2、1.4…），最多 2 倍，小數捨去。</li><li><b>沒有便便：</b>沒有病豬就是 0%；有病豬時，照「6～11 小時」那一列再乘傳染倍率，1 頭病豬是 6%（有空調機 3%）。</li><li><b>不會生病：</b>打過疫苗、進貨未滿 3 分鐘、正在睡覺的豬，還有累計出貨不到 3 頭的時候。</li><li><b>沒有影響：</b>品種、星數、體重和餵食。</li></ul>
+<p class="m muted">什麼時候抽：進小屋時會檢查，剛換成長階段的豬會再抽一次。這一點是從程式流程推測的。整套算法讀自遊戲程式（18.3 版），還沒有用實際紀錄統計驗證。</p>`;
 function show(p,push=true){
  if(push)stack.push(p);
  if(detail.contains(toast))document.body.append(toast);
@@ -608,6 +615,7 @@ function show(p,push=true){
  ${medalBtns(p)}
  ${p.info?.hid?'圖鑑外，不計入進度':''}
  <p>分類　${catL(p)}${p.ym?'（'+ymT(p.ym)+'追加）':''}</p>${NOQ.has(p.no)?'<p class="muted">編號是照圖鑑的空號推測的；成豬時間和餵食次數還查不到。</p>':''}
+ ${p.no===901?'<h3>生病機率</h3>'+SICKH:''}
  <h3>養成條件</h3>${care(p)}
  <h3>獲得方式</h3>${p.s.map(x=>`<div class="item"><button class="link" data-find="${x.k}">${srcLabel(x.k)} ›</button>${x.k==='br'?'':bar(x.p,max)}</div>`).join('')}${p.s.some(x=>/^(site|ev)/.test(x.k))?`<p class="muted">${HNOTE}</p>`:''}${huntT(p)?`<p>${huntT(p)}</p>`:''}${failP(p)}${p.info&&arrOf(p.info)?`<p class="muted">${arrOf(p.info)}</p>`:''}
  <div class="row"><h3>配種組合</h3>${rs?routeBtn(p):''}</div>

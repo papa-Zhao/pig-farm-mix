@@ -281,6 +281,7 @@ body:has(#qbar:not([hidden])) :is(#totop,#toast){bottom:84px}
 #totop .ic{width:22px;height:22px}
 mark{background:light-dark(#fff1bf,#4d3f12);color:inherit;border-radius:3px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+.sick{width:100%;border-collapse:collapse;margin:10px 0}.sick th,.sick td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right}.sick th:first-child{text-align:left}.sick thead th{white-space:nowrap;font-size:14px;color:var(--mut)}.sick tbody th{font-weight:500}.sick+ul{padding-left:20px;margin:10px 0}.sick+ul li{margin:5px 0}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
 <symbol id="i-search" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6"/></symbol>
@@ -651,6 +652,12 @@ function openHash(h){h=h||home;if(h===curHash())return;
  const v=VPOS.get(h);if(v){shownN=v.n;setQ(v.q);if(tab==='取得'){pk=v.pk&&!NAR.matches;rvOnly=v.o}}else if(tab==='路線'&&rt)setQ('');
  draw(!v);scrollTo(0,v?v.y:0)}
 function copyBtn(){const b=el('button','btn','複製連結');b.type='button';b.onclick=async()=>{let t='已複製 ✓';try{await navigator.clipboard.writeText(LINK+'#'+curHash())}catch(e){t='無法複製'}b.textContent=t;setTimeout(()=>b.textContent='複製連結',2000)};return b}
+// 病豬的機率：從遊戲程式讀出（2026-12-30，18.3 版），還沒用實際紀錄統計驗證。[最舊的便便放了幾小時, 沒有空調機, 有空調機]，沒有病豬時的 %
+const SICKT=[['未滿 2',1,0],['2～3',2,1],['4～5',3,1],['6～11',5,2],['12～13',10,5],['14～18',15,7],['19～24',20,10],['25 以上',30,15]];
+const SICKH=`<p>每次抽籤時，沒打疫苗的豬變成病豬的機率，看小屋裡<b>放最久的那坨便便</b>，跟有幾坨無關：</p>
+<table class="sick"><thead><tr><th scope="col">放了幾小時</th><th scope="col">沒空調機</th><th scope="col">有空調機</th></tr></thead><tbody>${SICKT.map(([h,a,b])=>`<tr><th scope="row">${h}</th><td>${a}%</td><td>${b}%</td></tr>`).join('')}</tbody></table>
+<ul><li><b>傳染：</b>小屋裡每有 1 頭病豬，機率多 20%（乘 1.2、1.4…），最多 2 倍，小數捨去。</li><li><b>沒有便便：</b>沒有病豬就是 0%；有病豬時，照「6～11 小時」那一列再乘傳染倍率，1 頭病豬是 6%（有空調機 3%）。</li><li><b>不會生病：</b>打過疫苗、進貨未滿 3 分鐘、正在睡覺的豬，還有累計出貨不到 3 頭的時候。</li><li><b>沒有影響：</b>品種、星數、體重和餵食。</li></ul>
+<p class="m muted">什麼時候抽：進小屋時會檢查，剛換成長階段的豬會再抽一次。這一點是從程式流程推測的。整套算法讀自遊戲程式（18.3 版），還沒有用實際紀錄統計驗證。</p>`;
 // ---- 詳細資訊抽屜 ----
 function openPig(n,from){const d=$('dw');if(!by.get(n))return;
  if(d.open){if(drawerFor&&drawerFor!==n)dwHist.push(drawerFor)}else{lastFocus=from||document.activeElement;dwHist=[];try{d.showModal()}catch(e){d.setAttribute('open','')}}
@@ -674,6 +681,7 @@ function renderDrawer(n){const p=by.get(n),b=$('dwb'),bk=$('dwback');drawerFor=n
  if(selfNote(p))S(MUT.includes(n)?'雜種豬互配':'同種互配',el('p','m',selfNote(p)));
  if(use)for(const [ev,h] of [[0,'可配出'],[1,'用系統圖可配出的活動豬']]){const a=[...use].filter(x=>(by.get(x)?.ev||0)===ev),k=el('div','kids');if(a.length){k.append(...a.map(plink));S(h+'（'+a.length+' 種）',k)}}
  if(made){const [ol,steps]=routeList(n),g=el('button','btn','在「配種路線」分頁開啟');g.type='button';g.onclick=()=>{$('dw').close();goRoute(n)};S('配種路線',el('p','m',routeSum(n,steps)),el('p','m',RLEAD),ol,g)}
+ if(p.no===901){grp('生病機率');const x=el('div');x.innerHTML=SICKH;S('',x)}
  grp('養成');
  if(BR[p.no])S('其他分支',el('p','m','同一隻小豬，照不同條件養會長成別的豬：'),...BR[p.no].map(([no,bn,c])=>{const d=el('div','cond'),u=el('ul');d.append(plink(bn));for(const x of brTxt(c))u.append(el('li',null,x));d.append(u);return d}));
  if(p.t)S('成豬時間（依地板）',gtime(p.t));
