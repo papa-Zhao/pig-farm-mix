@@ -169,17 +169,18 @@ def move(pen, q, probe=False):
         if found is None:
             print(f"no{q['no']} 已經不在小屋 → 沒有拖")
             return 1
-        x, y = pen.pos(found[0]["addr"])
-        if x < C.EDGE:
-            ref = RT.edge_drag(x, y)
-        else:
-            C.set_view(False)
-            ref = C.screen()
-            C.adb("shell", "input", "swipe", str(x), str(y), *map(str, RT.TRUCK), "1500")
+        try:
+            RT.drag_to_truck(pen, found[0]["addr"], found[1], attempt)      # 2026-12-30:和出貨同一套,抓到的是不是這頭會核對
+        except Exception as e:      # noqa: BLE001
+            print(f"拖曳出錯:{e}")
         time.sleep(2)
         img = RT.shot()
         if RT.ship_dialog(img):     # 2026-12-16:只認「要去哪裡呢?」視窗,別的視窗關掉重拖
-            break
+            if RT.on_truck(pen, found[0]["addr"]):
+                break
+            print(f"上車的不是 no{q['no']} → 按 X 放回去再抓")
+            C.tap(*RT.DIALOG_X)
+            time.sleep(1)
         RT.to_pen()
         time.sleep(1.5)
     else:

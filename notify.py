@@ -103,7 +103,7 @@ def run(title, html, until=0):
                   open(PEND, "w", encoding="utf-8"), ensure_ascii=False)
     msg = f"{title}\n\n行事曆通知沒送出,詳情看 logs\\notify.log"
     ms = int((until - time.time()) * 1000) if until else 0xFFFFFFFF      # 有期限的到時間自己關,不會留一堆過期的視窗
-    ctypes.windll.user32.MessageBoxTimeoutW(0, msg, "養豬場通知", 0x30 | 0x40000, 0, ms)
+    # ctypes.windll.user32.MessageBoxTimeoutW(0, msg, "養豬場通知", 0x30 | 0x40000, 0, ms) # claude額度到時不想一直跳通知出來
     return 1
 
 

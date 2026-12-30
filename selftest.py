@@ -227,13 +227,13 @@ def t_notify():
             tries, box = [], []
             N.attempt = lambda t, h: (tries.append(1), (False, "測試"))[1]
             ctypes.windll = types.SimpleNamespace(user32=types.SimpleNamespace(MessageBoxTimeoutW=lambda *a: box.append(a[-1])))
-            assert N.run("一般", "x") == 1 and len(tries) == N.TRIES and len(box) == 1 and len(json.load(open(N.PEND, encoding="utf-8"))) == 1
+            assert N.run("一般", "x") == 1 and len(tries) == N.TRIES and len(json.load(open(N.PEND, encoding="utf-8"))) == 1
             os.remove(N.PEND)
             N.run("拍賣", "x", time.time() + 100)
-            assert box[-1] <= 100000 and not os.path.exists(N.PEND)              # 有期限的:視窗到時間自己關,不補發
-            tries.clear(), box.clear()
+            assert not os.path.exists(N.PEND)              # 有期限的不補發
+            tries.clear()
             N.run("過期", "x", time.time() - 1)
-            assert len(tries) == 1 and not box
+            assert len(tries) == 1 and not box, "沒送出不跳視窗(使用者 2026-12-29 關掉的)"
         finally:
             N.attempt, N.LOG, N.PEND, ctypes.windll = keep
     assert list(N.args_for("t", "h"))[-1] == "description"
@@ -1734,6 +1734,110 @@ def t_heavy():
     return "157kg 長成 → 雜糧、快截止玉米 → 160.2kg 出貨"
 
 
+def t_ship():
+    """拖豬上卡車(假的小屋,手指按到誰就拖誰):兩頭疊在一起也不會賣錯、不會放錯進廣場;最後一刻才跳出的通知不算失敗。"""
+    import numpy as np
+    import plaza
+    import routine as RT
+    import weekly_goal as W
+    C, B = RT.C, RT.BODY
+    ME, HER = 307, 305                                      # 要賣的、站在一起(蓋在上面)的那頭;2026-12-30 02:22 真的賣錯的就是這兩頭
+    tmp = tempfile.TemporaryDirectory()
+    img = np.random.default_rng(1).integers(0, 255, (1600, 900, 3), np.uint8)
+
+    def world(call, walk, left=False):
+        """walk(手指, 自己的位置) → 沒被抓著的 ME 自己走到哪。回傳 (結果, 賣掉或放進廣場的, 按了幾次 X, 抓了幾次)。"""
+        off = 450
+        pos = {ME: ((-19 if left else 431), 875), HER: ((-10 if left else 440), 880)}
+        s = dict(down=False, held=None, view=0, dialog=None, x=0, downs=0)
+        gone = []
+
+        def adb(*a):
+            if "motionevent" not in a:
+                return None
+            act, x, y = a[3], int(a[4]) - s["view"], int(a[5])
+            if act == "DOWN":
+                s["downs"] += 1
+                s["held"] = next((n for n in (HER, ME) if n in pos and B[0] <= x - pos[n][0] <= B[1] and B[2] <= y - pos[n][1] <= B[3]), None)
+            if s["held"]:
+                pos[s["held"]] = (x, y)
+            s["down"] = act != "UP"
+            if s["held"] != ME and act == "MOVE":
+                pos[ME] = walk((x, y), pos[ME])
+            if act == "UP":
+                if s["held"] and (int(a[4]), y) == RT.TRUCK:
+                    s["dialog"], pos[s["held"]] = s["held"], (667, 421)
+                s["held"] = None
+
+        def tap(x, y):
+            if s["dialog"] and (x, y) == RT.DIALOG_X:
+                pos[s["dialog"]], s["dialog"], s["x"] = (667, 652), None, s["x"] + 1
+            elif s["dialog"] and (x, y) in ((319, 992), plaza.PLAZA_BTN):
+                gone.append(s["dialog"])
+                del pos[s["dialog"]]
+                s["dialog"] = None
+
+        class Pen:
+            p, regs, before = 0, [], None
+            pos = staticmethod(lambda a: pos[a])
+            asleep = staticmethod(lambda a: False)
+            row = staticmethod(lambda no: {"isAlive": "1"} if no in pos else None)
+            sprite_addrs = staticmethod(lambda: [(n, f"pig{n}_") for n in pos])
+            pigs = staticmethod(lambda: ([dict(no=n, tex=n, addr=n, x=p[0], y=p[1], place="0", bType=n) for n, p in pos.items()], True))
+        clk = [0.0]
+        fake = types.SimpleNamespace(time=lambda: clk[0], sleep=lambda t: clk.__setitem__(0, clk[0] + t), strftime=time.strftime)
+        view = lambda left, layer=None: s.__setitem__("view", off if left else 0) or s["view"]
+        patch = [(RT, "HERE", tmp.name), (RT, "time", fake), (RT, "read", lambda p, a, n: b"\0" * n), (RT, "DRY", False), (RT, "wait_truck", lambda *a: True), (RT, "to_pen", lambda *a: True),
+                 (RT, "shot", lambda: img), (RT, "ship_dialog", lambda i: (319, 992) if s["dialog"] else None), (RT, "settle", lambda *a: 0), (RT, "pt_now", lambda: 1000), (RT, "Pen", Pen),
+                 (RT, "retry_count", lambda *a, **k: 1), (RT, "note_codex_pending", lambda n: None), (W, "shipped", lambda *a: None), (plaza, "time", fake), (plaza, "ocr_lines", lambda p: []),
+                 (plaza, "peek_count", lambda: (2, 6)), (C, "adb", adb), (C, "tap", tap), (C, "set_view", view), (C, "shift_now", lambda p, layer: 99 if s["down"] and not s["held"] else 0),      # 按到空地 → 小屋跟著捲
+                
+                 (C, "screen", lambda: img), (C, "imwrite", lambda *a: None), (C, "pen_tab", lambda i: True), (C, "on_pen", lambda i, t: True), (C, "tab_on", lambda i, n: False)]
+        keep = [(o, k, getattr(o, k)) for o, k, _ in patch]
+        try:
+            for o, k, v in patch:
+                setattr(o, k, v)
+            r = call(Pen(), dict(no=ME, tex=ME, bType=ME, sex="♂", x=0, y=0, breed=dict(name="譚沃思豬")))
+        finally:
+            for o, k, v in keep:
+                setattr(o, k, v)
+        return r, gone, s["x"], s["downs"]
+
+    away = lambda f, me: (me[0] - 5, me[1])                 # 自己往反方向走(真的發生的那次):手指按的是別頭 → 放開重抓
+    near = lambda f, me: (f[0] - 5, f[1] - 5) if fooled.pop(0) else me      # 剛好走到手指旁邊,看起來像抓到了 → 靠車上那頭核對
+    try:
+        for call, ok in ((RT.ship, True), (plaza.move, 0)):
+            for left in (False, True):
+                r, gone, x, downs = world(call, away, left)
+                assert (r, gone, x) == (ok, [ME], 0) and downs >= 2 + left, (call.__name__, left, r, gone, x, downs)
+            fooled = [True] + [False] * 99
+            r, gone, x, _ = world(call, near)
+            assert (r, gone, x) == (ok, [ME], 1), ("上車的是別頭 → 按 X 放回去,再抓對的", call.__name__, r, gone, x)
+    finally:
+        tmp.cleanup()
+
+    grabs = {RT.pick_grab(types.SimpleNamespace(pos=lambda a: (540, 880)), 1, 431, 875, 0, [2], k) for k in range(6)}
+    assert grabs == {(0, 30), (-35, 25), (0, 0), (0, 55)}, ("右邊站著別頭 → 重試也不往那邊按", grabs)
+
+    # 回小屋:三次都在讀取畫面,最後一眼才跳出「進貨成功了」→ 關掉再看;一直關不掉才算失敗
+    seen, shots = [], []
+    patch = [(RT, "shot", lambda: shots[0] if len(shots) == 1 else shots.pop(0)), (C, "popup", lambda i: ("ok", 1, 1) if i == "通知" else None), (C, "dismiss", lambda i: seen.append(i)),
+             (C, "pen_tab", lambda i: i != "讀取中"), (C, "on_pen", lambda i, t: i == "小屋"), (C, "tap", lambda *a: None), (C, "set_view", lambda *a: 0), (RT.R, "in_ranch", lambda i: False),
+             (RT, "close_left_open", lambda i: False), (RT, "keep_fail_shot", lambda: seen.append("失敗")), (RT, "time", types.SimpleNamespace(sleep=lambda t: None, time=lambda: 0))]
+    keep = [(o, k, getattr(o, k)) for o, k, _ in patch]
+    try:
+        for o, k, v in patch:
+            setattr(o, k, v)
+        for shots[:], want in ((["讀取中"] * 3 + ["通知", "小屋"], (True, ["通知"])), (["小屋"], (True, [])), (["通知"], (False, None))):
+            seen.clear()
+            r = RT.to_pen()
+            assert r == want[0] and (want[1] is None and seen[-1] == "失敗" or seen == want[1]), (r, seen)
+    finally:
+        for o, k, v in keep:
+            setattr(o, k, v)
+    return "疊在一起也不賣錯、不放錯;晚跳出的通知不算失敗"
+
+
 def t_sows():
     """週任務「配種出 N 隻」:還差幾頭就多配幾次。新圖鑑的先配、雜種 ♀ 不拿來湊;不餵藥、不為牠買母豬用地板;要不要放進廣場。"""
     import numpy as np
@@ -1890,7 +1994,7 @@ def t_weekly():
     return "母豬、進貨、狩獵、160kg 都照還差的做"
 
 
-TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, event=t_event, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, codex=t_codex, ticks=t_ticks, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, sows=t_sows)
+TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, event=t_event, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, codex=t_codex, ticks=t_ticks, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, ship=t_ship, sows=t_sows)
 
 
 def main():

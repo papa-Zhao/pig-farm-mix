@@ -173,10 +173,11 @@ def keep_fail_shot():
         pass
 
 
-def to_pen(tries=3, ad_wait=90):
+def to_pen(tries=3, ad_wait=90, late=True):
     """回到乾淨的豬豬小屋畫面(只關 不好 對話框 / 豬面板 / 自動配種的視窗;停在放牧場就點牌子回來)。成功回傳 True。
     2026-12-16:出貨後遊戲會跳「卡車回來之前放一下廣告」插頁(廣告被 DNS 封鎖,載不出來,卡車回來才自己消失)。
-    試完還不在小屋分頁 → 最多再等 ad_wait 秒讓插頁自己消失,不要馬上當失敗叫醒 AI。"""
+    試完還不在小屋分頁 → 最多再等 ad_wait 秒讓插頁自己消失,不要馬上當失敗叫醒 AI。
+    late:最後一次看畫面才跳出通知 → 關掉再試一次(2026-12-29 19:21 放進廣場後,「等待進貨的小豬進貨成功了」晚幾秒才跳,被當成失敗)。"""
     closed = 0                          # 關留下的視窗不算在 tries 裡,最多 4 次
     moved = False                       # 有切頁 → 小屋剛重新載入,等豬都出現才能讀記憶體(2026-12-29 掃描變快,以前靠掃描慢撐過去)
     while tries > 0:
@@ -229,6 +230,10 @@ def to_pen(tries=3, ad_wait=90):
             img = shot()
             if img is not None and C.pen_tab(img):
                 return to_pen(3, 0)
+    if late and img is not None and C.popup(img) is not None:
+        C.dismiss(img)
+        time.sleep(1)
+        return to_pen(2, ad_wait, False)
     ok = img is not None and C.on_pen(img, None) and C.popup(img) is None and (FEEDING_RANCH or not R.in_ranch(img))
     if not ok:
         keep_fail_shot()
@@ -465,43 +470,10 @@ def ship_failed(name, pig, why):
     return False
 
 
-def edge_drag(x, y):
-    """左頁的豬(x, y = 右頁座標):切到左頁按住牠拖到右緣,小屋會自己捲回右頁,再放到卡車上。
-    回傳放開前的右頁畫面(給 box_changed 對照);沒捲回來 → 原地放下,回傳 None。"""
-    def touch(act, px, py):
-        C.adb("shell", "input", "motionevent", act, str(int(px)), str(int(py)))
-
-    shift = C.set_view(True)
-    p = C.mumu_poop.ensure_root()
-    layer = C.mumu_poop.pen_layer(p)
-    sx, sy, edge = x + shift, y, (885, 700)
-    if layer is None or not 0 <= sx <= 900:
-        return None
-    touch("DOWN", sx, sy)
-    time.sleep(0.3)
-    for i in range(1, 7):
-        touch("MOVE", sx + (edge[0] - sx) * i / 6, sy + (edge[1] - sy) * i / 6)
-    ref = None
-    for i in range(30):
-        if abs(C.shift_now(p, layer)) < 3:
-            time.sleep(0.5)
-            ref = C.screen()
-            break
-        touch("MOVE", edge[0] - i % 2 * 6, edge[1])
-        time.sleep(0.2)
-    if ref is None:
-        touch("UP", *edge)
-        return None
-    for i in range(1, 7):
-        touch("MOVE", edge[0] + (TRUCK[0] - edge[0]) * i / 6, edge[1] + (TRUCK[1] - edge[1]) * i / 6)
-    time.sleep(0.3)
-    touch("UP", *TRUCK)
-    return ref
-
-
 GRAB_DY = 30                            # 豬 sprite 位置約在頭部,往下 30px 按在身體中間
 FOLLOW_MIN = 12                         # 按住小移後,豬位置要動這麼多 px 才算抓到
-FOLLOW_CHECK = True                     # 2026-12-15 實測後決定(見 held_drag)
+FOLLOW_NEAR = 20                        # 而且要跟在手指旁邊:三百多筆紀錄裡,真的抓到時 9 成在 10px 內(2026-12-30)
+TRUCK_Y = 540                           # 出貨視窗開著時,車上那頭固定在 (667, 421);小屋裡的豬 y 都在 640 以上(2026-12-30 實測)
 PARK_X = 800                            # 左頁的豬先拖到左頁畫面這個 x(= 右頁座標 350),再切右頁拖到卡車
 
 
@@ -511,7 +483,8 @@ CLEAR_OK = 90                           # 抓取點離別頭豬身體中心這�
 
 def pick_grab(pen, addr, x, y, shift, others, rank):
     """2026-12-17:左頁豬常貼畫面左緣、又和別頭疊在一起,固定抓 (0,+30) 會按到上層那頭或空地,6 次重試還抓同一點。
-    改成:候選偏移依「離別頭豬多遠」排序,第 rank 次嘗試用第 rank 好的;畫面外的候選不用,太靠左緣的不往左偏。"""
+    改成:候選偏移依「離別頭豬多遠」排序,第 rank 次嘗試用第 rank 好的;畫面外的候選不用,太靠左緣的不往左偏。
+    2026-12-30:有沒疊到別頭的點,重試也只在那些點裡輪流(以前越試越往疊到的點按,豬都走開了還會按到旁邊那頭)。"""
     pts = []
     for a in others or ():
         if a == addr:
@@ -532,13 +505,15 @@ def pick_grab(pen, addr, x, y, shift, others, rank):
     if rank == 0 and scored and next((s for s in scored if s[1] == 0), (0, 0, 0, 0, 0))[4] >= CLEAR_OK:
         return 0, GRAB_DY                 # 預設點沒疊到別頭,第一次照舊
     scored.sort()
-    s = scored[rank % len(scored)]
+    good = [s for s in scored if s[4] >= CLEAR_OK] or scored
+    s = good[rank % len(good)]
     return s[2], s[3]
 
 
 def held_drag(pen, addr, dst, left, steps=8, others=None, rank=0):
     """2026-12-15:按住豬拖到 dst(螢幕座標)。按下前一刻才讀位置(豬一直在走,舊做法讀完位置 1~2 秒後才按,
     常按到空地 → 整個小屋被拖去捲動,出貨失敗)。按下後先小移一段,小屋圖層若跟著捲 = 沒按到豬 → 放開、回報 miss。
+    2026-12-30:光看「豬動了」不夠,牠自己也會走(02:22 手指按著旁邊那頭,牠剛好往反方向走 24px → 賣錯豬)→ 還要跟在手指旁邊才算。
     回傳 "ok" / "miss"(沒按到,可以馬上重試) / "noview"(切不到那一頁)。"""
     def touch(act, px, py):
         C.adb("shell", "input", "motionevent", act, str(int(px)), str(int(py)))
@@ -556,10 +531,11 @@ def held_drag(pen, addr, dst, left, steps=8, others=None, rank=0):
     time.sleep(0.25)
     # 2026-12-17:以前只在小移後讀一次位置,豬 sprite 的位置更新有延遲時,抓對了也被當 miss(12:18 no139 在空地也 miss)。
     # 改成邊慢慢往目標移、邊最多讀 6 次;豬動了 ≥FOLLOW_MIN 才算抓到,小屋圖層在捲就立刻放開。
-    followed, scrolled, nx, ny = False, False, x, y
+    followed, scrolled, nx, ny, off, path = False, False, x, y, 999, [(sx - shift, sy)]
     for j in range(1, 7):
         f = 0.03 * j
-        touch("MOVE", sx + (dst[0] - sx) * f, sy + (dst[1] - sy) * f)
+        path.append((sx + (dst[0] - sx) * f - shift, sy + (dst[1] - sy) * f))
+        touch("MOVE", path[-1][0] + shift, path[-1][1])
         time.sleep(0.12)
         if abs(C.shift_now(p, layer) - base) > 6:
             scrolled = True
@@ -568,18 +544,19 @@ def held_drag(pen, addr, dst, left, steps=8, others=None, rank=0):
             nx, ny = pen.pos(addr)
         except Exception:                 # noqa: BLE001
             pass
-        if abs(nx - x) + abs(ny - y) >= FOLLOW_MIN:
+        off = min(((nx - a) ** 2 + (ny - b) ** 2) ** 0.5 for a, b in path)      # 位置更新會慢一點 → 跟手指走過的每一點比
+        if abs(nx - x) + abs(ny - y) >= FOLLOW_MIN and off <= FOLLOW_NEAR:
             followed = True
             break
     try:                                  # 診斷:之後能看出 miss 是捲動、沒跟著、還是睡著
         os.makedirs(os.path.join(HERE, "debug"), exist_ok=True)
         with open(os.path.join(HERE, "debug", "grab_log.txt"), "a", encoding="utf-8") as fh:
             fh.write(f"{time.strftime('%m-%d %H:%M:%S')} {'左' if left else '右'}頁 rank{rank} 豬({x},{y}) "
-                     f"抓({gdx:+d},{gdy:+d}) 移動({nx - x:+d},{ny - y:+d}) followed={followed} scrolled={scrolled} "
+                     f"抓({gdx:+d},{gdy:+d}) 移動({nx - x:+d},{ny - y:+d}) 離手指{off:.0f} followed={followed} scrolled={scrolled} "
                      f"asleep={pen.asleep(addr)}\n")
     except Exception:                     # noqa: BLE001
         pass
-    if scrolled or (FOLLOW_CHECK and not followed):
+    if scrolled or not followed:
         touch("UP", sx, sy)             # 小屋在捲 / 豬沒跟著手指 = 按到空地或別頭 → 放開重來
         time.sleep(0.8)
         return "miss"
@@ -591,6 +568,32 @@ def held_drag(pen, addr, dst, left, steps=8, others=None, rank=0):
     if abs(C.shift_now(p, layer) - base) > 6:
         return "scroll"                   # 放開後畫面換頁:拖到右緣附近時小屋會自己捲回右頁,豬其實已放下,由呼叫端看豬的位置判斷
     return "ok"
+
+
+def drag_to_truck(pen, addr, others, rank):
+    """把這頭拖到卡車上放開;沒抓到 → raise RuntimeError。拖上車前的畫面留在 pen.before(查原因、比對病豬的視窗用)。ship() 和 plaza.move() 共用。
+    2026-12-15:左頁的豬先在左頁拖到 PARK_X(右頁也看得到的位置)放下,再切右頁拖上卡車;拖到邊緣讓畫面自己捲的舊做法判斷時機不穩。"""
+    pen.before = None
+    if pen.pos(addr)[0] < C.EDGE:
+        r = held_drag(pen, addr, (PARK_X, max(700, min(1150, pen.pos(addr)[1]))), True, others=others, rank=rank)
+        time.sleep(1)
+        # 2026-12-17:14:48 no? 左頁 followed=True 豬也確實到了 350,卻因為放開後畫面自己捲回右頁被判 miss
+        # → 只要豬真的過了左緣就算成功,不再看放開後有沒有捲動
+        if r not in ("ok", "scroll") or pen.pos(addr)[0] < C.EDGE:
+            raise RuntimeError(f"左頁的豬移不到右邊({r})")
+    C.set_view(False)
+    pen.before = C.screen()
+    r = held_drag(pen, addr, TRUCK, False, others=others, rank=rank)
+    if r != "ok":
+        raise RuntimeError(f"沒抓到豬({r})")
+
+
+def on_truck(pen, addr):
+    """「要去哪裡呢?」開著時,車上的就是這頭 → True。按 出貨 / 豬豬廣場 之前一定要看(2026-12-30:賣譚沃思豬,上車的是旁邊的愛麗榭/科雷薩)。"""
+    try:
+        return pen.pos(addr)[1] < TRUCK_Y
+    except Exception:                     # noqa: BLE001
+        return False
 
 
 def locate(pen, pig):
@@ -635,33 +638,21 @@ def ship(pen, pig):
         me, others = found                # others:抓取點避開別頭豬用
         addr, x, y = me["addr"], me["x"], me["y"]
         n_before = sum(1 for _, t in pen.sprite_addrs() if t.startswith(f"pig{pig['tex']:03d}_"))
-        ref, grabbed = None, False       # grabbed:拖曳有回報抓到豬,沒抓到的一律不算出貨視窗
+        grabbed = False                  # grabbed:拖曳有回報抓到豬,沒抓到的一律不算出貨視窗
         try:
-            # 2026-12-15:左頁的豬先在左頁拖到 PARK_X(右頁也看得到的位置)放下,再切右頁拖上卡車;
-            # 舊的 edge_drag 靠拖到邊緣讓畫面自己捲,判斷時機不穩(no92 拖完畫面還在左頁)
-            if pen.pos(addr)[0] < C.EDGE:
-                r = held_drag(pen, addr, (PARK_X, max(700, min(1150, pen.pos(addr)[1]))), True,
-                              others=others, rank=attempt)
-                time.sleep(1)
-                # 2026-12-17:14:48 no? 左頁 followed=True 豬也確實到了 350,卻因為放開後畫面自己捲回右頁被判 miss
-                # → 只要豬真的過了左緣就算成功,不再看放開後有沒有捲動
-                if r not in ("ok", "scroll") or pen.pos(addr)[0] < C.EDGE:
-                    raise RuntimeError(f"左頁的豬移不到右邊({r})")
-            C.set_view(False)
-            ref = C.screen()
-            r = held_drag(pen, addr, TRUCK, False, others=others, rank=attempt)
-            if r != "ok":
-                raise RuntimeError(f"沒抓到豬({r})")
+            drag_to_truck(pen, addr, others, attempt)
             grabbed = True
         except Exception as e:            # noqa: BLE001
             say(f"拖曳出錯:{e}")
-            if ref is None:
-                ref = C.screen()
+        ref = pen.before if pen.before is not None else C.screen()
         time.sleep(2)
         img = shot()
         btn = ship_dialog(img) if grabbed else None
+        if btn and not on_truck(pen, addr):
+            say(f"上車的不是 {name} no{pig.get('no', '?')} → 不賣,按 X 放回去再抓")
+            btn = None
         # 病豬的出貨視窗沒有截圖可比對 → 樣板沒中時照舊看畫面變化,免得病豬出不掉傳染
-        if btn is None and grabbed and pig.get("sick") and box_changed(ref, img):
+        elif btn is None and grabbed and pig.get("sick") and box_changed(ref, img):
             btn = SHIP_BTN
         if btn:
             break
@@ -673,7 +664,7 @@ def ship(pen, pig):
             C.imwrite(os.path.join(HERE, "debug", "shipfail", f"{tag}_after.png"), img)
         except Exception:
             pass
-        if ship_dialog(img):              # 沒抓到卻有出貨視窗(不知道是哪頭的)→ 按右上 X,to_pen 認不得這個視窗
+        if ship_dialog(img):              # 沒抓到、或上車的是別頭 → 按右上 X,to_pen 認不得這個視窗
             C.tap(*DIALOG_X)
             time.sleep(1)
         to_pen()                          # 跳出別的視窗(豬面板、小豬不能出貨)就關掉,再重抓重拖
