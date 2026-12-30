@@ -21,7 +21,7 @@ PRICE = {"雜糧": 0, "素食MIX": 100, "紅薯": 100, "玉米": 300, "草本飼
 FIELD, LIMITED, TICKET, BTN = "活動狩獵", "期間限定狩獵", "一般", "EVENT"      # LIMITED = 一年一次、只開兩天的場地(event_board.limited)
 SLOT_PT = 200              # 一個欄位一小時大約值多少 pt(同 stock_plan.PT_PER_HOUR)
 # 只在狩獵畫面看過、還不知道編號的月限定豬。同一個樣子的新豬有了資料(編號 1220 以後)就不再用這裡的
-SEEN = [dict(pNo=0, name="白色月限定豬(還不知道名字)", month=(2026, 12), rare=3, color="白色", foods_zh=[], eat_times=1, isExer=1, lifespan=12.0, price=3500)]
+SEEN = [dict(pNo=0, name="白貓頭鷹豬", month=(2026, 12), rare=3, color="白色", foods_zh=[], eat_times=1, isExer=1, lifespan=12.0, price=3500)]
 GAP_H = {508: 2, 1003: 1, 1124: 1, 1204: 1}      # 幾小時餵一次;632、1008、1025 這類更短的在 mumu_pig_state.SHORT
 _cache = {}
 
