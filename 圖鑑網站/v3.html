@@ -395,15 +395,18 @@ function plan(T){memo.clear();const steps=[],seen=new Set(),stack=new Set();
 const saveLocal=()=>{try{localStorage.setItem(K('pig-md'),JSON.stringify(md));localStorage.setItem(K('pig-st'),JSON.stringify(st));localStorage.setItem(K('pig-got'),JSON.stringify(got))}catch(e){}};
 // 「我的帳號」的進度另外存一份到網站主人自己的資料庫（Neon 連接器），電腦的拍賣通知不用 AI 就讀得到。
 // 別人打開不會存；存失敗不影響勾選和雲端同步，下次勾選或打開網站時再存
-const CPID='proud-fog-94588618',CPKEY='pig-copy',CPBAD='電腦名單沒更新';
+const CPID='proud-fog-94588618',CPKEY='pig-copy2',CPBAD='電腦名單沒更新';
 let cpNext=null,cpBusy=false,cpOff=false,cpNote='';
 const cpText=d=>{const o={};for(const k of ['got','st','md'])o[k]=Object.fromEntries(Object.keys(d[k]).sort().map(n=>[n,d[k][n]]));return JSON.stringify(o)};
+// 最後一次勾選的時間：資料庫裡的比較新就不蓋（裝置剛打開時可能還是舊進度）
+const cpMs=t=>{const d=JSON.parse(t);return Math.max(0,...[d.st,d.md].flatMap(o=>Object.values(o).map(v=>+v.at(-1)||0)))};
+const CPOLD="(SELECT coalesce(max((v->>-1)::bigint),0) FROM (SELECT value v FROM jsonb_each(codex_progress.data->'st') UNION ALL SELECT value FROM jsonb_each(codex_progress.data->'md')) x)";
 async function copyOut(d){if(prof!=='me'||cpOff)return;cpNext=cpText(d);if(cpBusy)return;cpBusy=true;let again=1;
  while(cpNext&&!cpOff){await new Promise(r=>setTimeout(r,1500));const t=cpNext;cpNext=null;
   try{if(localStorage.getItem(CPKEY)===t)continue}catch(e){}
   try{const user=await window.claude?.use('user');if(!await user?.isOwner()){cpOff=true;break}
    const mcp=await window.claude.use('mcp');if(!mcp){cpOff=true;cpNote=CPBAD;break}
-   await mcp.callTool('Neon','run_sql',{project_id:CPID,sql:"INSERT INTO codex_progress(id,data) VALUES('pig-farm','"+t.replaceAll("'","''")+"'::jsonb) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=now()"},{cache:false});
+   await mcp.callTool('Neon','run_sql',{project_id:CPID,sql:"INSERT INTO codex_progress(id,data) VALUES('pig-farm','"+t.replaceAll("'","''")+"'::jsonb) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=now() WHERE "+CPOLD+"<="+cpMs(t)},{cache:false});
    cpNote='';again=1;try{localStorage.setItem(CPKEY,t)}catch(e){}
   }catch(e){cpNote=CPBAD;if(e?.retryable&&again-->0){cpNext=cpNext||t;await new Promise(r=>setTimeout(r,Math.min(60000,e.retryAfterMs||4000)))}else if(!e?.retryable)cpOff=true}}
  cpBusy=false;progress()}
@@ -424,7 +427,8 @@ async function connect(){const P=prof,token=++connection;try{unsub?.()}catch(e){
   refresh();
   // 其他裝置、分頁或 AI 改了進度時即時套用，避免舊頁面把過時的狀態寫回雲端
   try{const u=ref.onSnapshot?.(snap=>{if(token!==connection)return;const w=rd(snap);if(!w?.st)return;const m=mergeSt(st,w.st),mm=mergeMd(md,w.md);
-   if(JSON.stringify(m)!==JSON.stringify(st)||!sameMd(mm,md)){st=m;md=mm;syncGot();saveLocal();refresh()}});if(typeof u==='function')unsub=u}catch(e){}
+   if(JSON.stringify(m)!==JSON.stringify(st)||!sameMd(mm,md)){st=m;md=mm;syncGot();saveLocal();refresh()}
+   copyOut({got,st,md})});if(typeof u==='function')unsub=u}catch(e){}
  }catch(e){if(token===connection){cloud='off';progress()}}}
 
 // 最新圖鑑決定編號與來源，舊圖鑑補齊養成及配種關係。

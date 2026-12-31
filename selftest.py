@@ -1348,8 +1348,11 @@ def t_pull():
         finally:
             W.READER, W.J, W.save_mine, W.urllib.request.urlopen, W.time = keep
     a, b = (re.search(r"^const CPID=.*?^ cpBusy=false.*?$", open(os.path.join(HERE, "圖鑑網站", f), encoding="utf-8").read(), re.M | re.S)[0] for f in ("index.html", "v3.html"))
-    assert a == b
-    return "新的才蓋、讀不到就沿用、不外洩;兩頁一樣"
+    assert a == b and "WHERE \"+CPOLD+\"<=\"+cpMs(t)" in a        # 資料庫裡的比較新就不蓋
+    for f in ("index.html", "v3.html"):                        # 收到別台的新進度也要再存一次
+        page = open(os.path.join(HERE, "圖鑑網站", f), encoding="utf-8").read()
+        assert "copyOut({got,st,md})" in page[(i := page.index("ref.onSnapshot?.(")):page.index("unsub=u", i)], f
+    return "新的才蓋、讀不到就沿用、不外洩;兩頁一樣、舊進度不蓋新的"
 
 
 def t_ticks():
