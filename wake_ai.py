@@ -41,9 +41,9 @@ NOTIFY = ("\n\n最後一定要通知使用者(MODE=BUSY 也要):用 Google 行�
 
 def cfg(money):
     if money:
-        return dict(task="賺錢號叫醒", rules="wake_money.md",model="claude-haiku-5-5", lock="busy_money.lock",
+        return dict(task="賺錢號叫醒", rules="wake_money.md",model="claude-sonnet-5-6", lock="busy_money.lock",
                     mark="wake_money.json", log="wake_ai_money.log", wake_report="wake_report_money.html")
-    return dict(task="BLUE 叫醒", rules="wake_blue.md",model="claude-sonnet-5-5", lock="busy.lock",
+    return dict(task="BLUE 叫醒", rules="wake_blue.md",model="claude-sonnet-5-6", lock="busy.lock",
                 mark="wake_ai.json", log="wake_ai.log", wake_report="wake_report_ai.html")
 
 
