@@ -43,6 +43,7 @@ def site():
         c, x = cond.get(str(no)) or [[], 0], xt.get(str(no), [])
         p["order"] = [FOODS[i - 1] for i in c[0]] if c[1] else []
         p["small"] = x[1] if len(x) > 1 and x[1] and no not in FAKE else None
+        p["big"] = x[2] if len(x) > 2 and x[2] and no not in FAKE else None
     _cache["site"] = out
     return out
 
@@ -105,6 +106,15 @@ def chance(no, kg):
     foods = meals(no)
     good = sum(n for g, n in gains(foods).items() if bottom <= start + g <= top)
     return 100 * good / 100 ** len(foods), p["small"]
+
+
+def big_text(no, kg):
+    """大章要養到幾公斤(出貨體重),以及這隻小豬從長成(不算吃的)起還要增重多少。kg = 小豬畫面上的公斤數。"""
+    big = site().get(no, {}).get("big")
+    if not big:
+        return "沒有大章標準"
+    more = (round(big * 10) - round((kg + GROW_KG + BONUS.get(no, 0)) * 10)) / 10
+    return f"大章要養到 {big:g}kg 以上" + (f"(還要增重 {more:g}kg)" if more > 0 else "(長成就夠)")
 
 
 def lightest(no, need=98):

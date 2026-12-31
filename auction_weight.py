@@ -297,7 +297,7 @@ def pick(records, need, high):
             rows.append(dict(key=key(r) + ("" if size == "大" else "-小"), size=size, kg=kg, name=name, pNo=no, rare=r["rare"], color=color,
                              own=no not in mine.get("miss", []), medal=no in mine.get(mark, []), sex="♂" if r["sex"] == "0" else "♀", food=FOOD.get(r["food"], r["food"]), graze=graze,
                              price=r["price"], bids=r["bidcount"], seller=r["oname"], end=end.strftime("%H:%M:%S"), end_ts=end.timestamp(),
-                             odds=f"小章 ≤{top:g}kg,{medal_odds.meals_text(no)},機會 {int(pct)}%" if size == "小" else ""))
+                             odds=f"小章 ≤{top:g}kg,{medal_odds.meals_text(no)},機會 {int(pct)}%" if size == "小" else medal_odds.big_text(no, kg)))
     return sorted(rows, key=lambda x: x["end_ts"])
 
 

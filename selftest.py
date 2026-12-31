@@ -781,6 +781,7 @@ def t_medal():
     assert sorted(O.meals(12)) == ["紅薯", "素食MIX", "素食MIX"] and O.meals(85) == ["雜糧", "玉米"] and len(O.meals(590)) == 9
     assert O.chance(7, 25)[0] == 0 < O.chance(7, 45)[0] and O.chance(1222, 20) == (None, None) and O.chance(803, 20) == (None, None)
     assert all(sum(O.gains(O.meals(no)).values()) == 100 ** len(O.meals(no)) for no in F)
+    assert O.big_text(71, 41.4) == "大章要養到 187kg 以上(還要增重 47.6kg)" and O.big_text(1222, 42) == "沒有大章標準" == O.big_text(803, 42)
     # 沒標準的不列;23kg 以下不一定列、24kg 以上不一定不列;已有章、沒登錄的照樣標出來;大小都符合的各列一次
     soon = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=40)).strftime("%Y-%m-%d %H:%M:%S")
     rec = lambda n, no, kg: dict(no=str(n), owner="9", oname="賣家", limit=soon, weight=kg - 22, price=100, bidcount=0, rare=1, food="0", sex="0", bType=no)
@@ -794,7 +795,7 @@ def t_medal():
         title, body = W.report([x for x in rows if x["own"] and not x["medal"]], types.SimpleNamespace(chance=98, high=41))
     finally:
         W.load = kept
-    assert "小豬 2 隻、大豬 1 隻" in title and "小章機會 98% 以上" in body and "大於 41kg" in body and body.count("🏅") == 2 and "不用餵,機會 100%" in body
+    assert "小豬 2 隻、大豬 1 隻" in title and "小章機會 98% 以上" in body and "大於 41kg" in body and body.count("🏅") == 3 and "大章要養到" in body and "不用餵,機會 100%" in body
     assert "沒資料" not in body and "灰姑娘豬" in body, "較舊的活動豬也要有名字"
     return f"{sum(bool(p['small']) for p in F.values())} 種有小章標準;名單、文字、大小都對"
 
