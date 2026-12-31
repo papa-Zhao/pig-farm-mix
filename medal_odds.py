@@ -108,13 +108,26 @@ def chance(no, kg):
     return 100 * good / 100 ** len(foods), p["small"]
 
 
+def big_meals(no, more):
+    """要增重 more 公斤大約餵哪些飼料 [飼料, …](照平均增重算)。
+    使用者 2027-01-01 要求:不挑食的用松露,挑食 / 有點挑食的用牠吃的裡面價位高的;喜歡的每一種至少一次、總次數也要夠。"""
+    import grow_weight
+    p = site()[no]
+    best = max(p["foods"], key=FOODS.index) if p["foods"] else "松露"      # FOODS 由便宜排到貴
+    out = list(p["order"] or p["foods"])
+    while len(out) < p["need"] or sum(grow_weight.GAIN[f] for f in out) < more:
+        out.append(best)
+    return out
+
+
 def big_text(no, kg):
     """大章要養到幾公斤(出貨體重),以及這隻小豬從長成(不算吃的)起還要增重多少。kg = 小豬畫面上的公斤數。"""
     big = site().get(no, {}).get("big")
     if not big:
         return "沒有大章標準"
     more = (round(big * 10) - round((kg + GROW_KG + BONUS.get(no, 0)) * 10)) / 10
-    return f"大章要養到 {big:g}kg 以上" + (f"(還要增重 {more:g}kg)" if more > 0 else "(長成就夠)")
+    feed = "、".join(f"{f} {n} 次" for f, n in Counter(big_meals(no, more)).items())
+    return f"大章要養到 {big:g}kg 以上" + (f"(還要增重 {more:g}kg)" if more > 0 else "(長成就夠)") + (f",大約餵{feed}" if feed else "")
 
 
 def lightest(no, need=98):
