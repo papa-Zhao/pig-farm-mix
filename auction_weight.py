@@ -10,7 +10,7 @@ r"""拍賣場找「快結束、拿得到小章或體重特別重」的小豬(使
 排程:工作排程器「養豬場 拍賣體重」每小時 :45,`pythonw auction_weight.py --notify`。
 重要:拍賣列表只會列出「看的那個帳號圖鑑已收錄」的品種(2026-12-26 實測:兩台列表 73 / 86 種,全在各自圖鑑裡)
      → 兩台都看再合併。兩台都沒收錄的品種還是看不到。使用者自己沒收錄的在他的拍賣也搜尋不到
-     (使用者 2026-12-26 確認)→ 不放進提醒,只寫幾隻沒列;名單是 my_codex.json,每日日報從圖鑑網站更新(codex_web_sync.py)。
+     (使用者 2026-12-26 確認)→ 不放進提醒,只寫幾隻沒列;名單是 my_codex.json,每次檢查前從使用者的資料庫更新,日報再對一次圖鑑網站(codex_web_sync.py)。
      使用者已經有章的也不提醒(2026-12-28 要求):大的看大章、小的看小章,分開算;同一份名單,只寫進 log。
      小章 2026-12-29 從「< 23kg」改成看機率(使用者要求):每種豬上限不同,< 23kg 會漏掉 24~28kg 也穩拿的,也會報到拿不到的。
      沒有小章標準的品種(1000 號以後的活動豬,由伺服器決定)算不出機率 → 不列。大章照舊看 > 41kg。
@@ -33,7 +33,7 @@ import patrol_times
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "auction_weight.json")
-MINE = os.path.join(HERE, "my_codex.json")      # 使用者自己的圖鑑(日報每天從圖鑑網站更新):{"date", "miss": [沒登錄的 pNo], "s": [已有小章的], "l": [已有大章的]}
+MINE = os.path.join(HERE, "my_codex.json")      # 使用者自己的圖鑑(codex_web_sync.py 更新):{"date", "miss": [沒登錄的 pNo], "s": [已有小章的], "l": [已有大章的]}
 LOG = os.path.join(HERE, "logs", "auction_weight.log")
 LOG_KEEP = 400000                       # log 超過這麼多位元組就只留後半
 PY = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Python312", "python.exe")
@@ -417,6 +417,11 @@ def main():
         o = merged.get(key(r))
         if o is None or (r["bidcount"], r["price"]) > (o["bidcount"], o["price"]):
             merged[key(r)] = r
+    try:
+        import codex_web_sync
+        print(codex_web_sync.pull())                # 使用者剛在網站勾的章,這次就算數(不用 AI)
+    except Exception as e:                          # noqa: BLE001  名單舊一點沒關係,通知不能停
+        print(f"使用者名單沒更新:{type(e).__name__}")
     rows = pick(merged.values(), a.chance, a.high)
     missed = [ACCOUNTS[w]["name"] for w in todo if w not in got or not got[w]["complete"]]
     # 報過的留到結標後 1 小時:看的途中剛好結標,以前會從名單消失 → 又被當成新的再報一次

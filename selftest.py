@@ -1312,6 +1312,40 @@ def t_codex():
     return "認豬、跳過不用開的格子、整隻裁下來、對不到的不亂配"
 
 
+def t_pull():
+    """使用者的進度從資料庫讀回來:新的才蓋、讀不到或較舊就沿用、連線字串不會印出來;兩頁網站的存檔程式一樣。"""
+    import contextlib, io, tempfile, urllib.error
+    import codex_web_sync as W
+    keep, mine, ret = (W.READER, W.J, W.save_mine, W.urllib.request.urlopen, W.time), [], {}
+
+    def urlopen(req, timeout=0):
+        if isinstance(ret["v"], Exception):
+            raise ret["v"]
+        return io.BytesIO(json.dumps(dict(rows=ret["v"])).encode())
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            W.READER = os.path.join(d, "r.txt")
+            assert "沒有資料庫的連線檔" in W.pull()
+            open(W.READER, "w", encoding="utf-8").write("亂貼的 祕密")
+            assert "格式不對" in W.pull() and "祕密" not in W.pull()
+            open(W.READER, "w").write("postgresql://u:secret@h.example/neondb")
+            W.J, W.save_mine, W.urllib.request.urlopen = (lambda n, x: dict(ms=100)), mine.append, urlopen
+            W.time = types.SimpleNamespace(sleep=lambda s: None)
+            doc = lambda ms: dict(got={"撲滿": True}, st={"撲滿": [1, 5]}, md={"撲滿": [1, 0, ms]})
+            for v in (urllib.error.URLError("secret"), TimeoutError("secret"), [], [dict(data=dict(x=1))], [dict(data=doc(99))]):
+                ret["v"] = v
+                assert "沿用" in (s := W.pull()) and "secret" not in s and not mine, s
+            for v in (doc(100), json.dumps(doc(101))):
+                ret["v"] = [dict(data=v)]
+                assert "已從資料庫更新" in W.pull()
+            assert [W.newest(x) for x in mine] == [100, 101] and W.newest(dict(got={})) == 0
+        finally:
+            W.READER, W.J, W.save_mine, W.urllib.request.urlopen, W.time = keep
+    a, b = (re.search(r"^const CPID=.*?^ cpBusy=false.*?$", open(os.path.join(HERE, "圖鑑網站", f), encoding="utf-8").read(), re.M | re.S)[0] for f in ("index.html", "v3.html"))
+    assert a == b
+    return "新的才蓋、讀不到就沿用、不外洩;兩頁一樣"
+
+
 def t_ticks():
     """圖鑑網站的「已收集」和獎章(2026-12-29 改成每天直接跟網站比):只補缺的、只加不減;使用者那份只讀。"""
     import contextlib, io, tempfile
@@ -1992,7 +2026,7 @@ def t_weekly():
     return "母豬、進貨、狩獵、160kg 都照還差的做"
 
 
-TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, event=t_event, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, codex=t_codex, ticks=t_ticks, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, ship=t_ship, sows=t_sows)
+TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, event=t_event, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, codex=t_codex, ticks=t_ticks, pull=t_pull, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, ship=t_ship, sows=t_sows)
 
 
 def main():

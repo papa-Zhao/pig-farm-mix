@@ -148,6 +148,8 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 
 執行狀態(`farm_state.json`、`pending_*.json`、`codex_blue.json` 等)、巡場歷史、`logs/`、`captures/`、`debug/`、`codex_img/` 都只留在本機,清單見 [.gitignore](.gitignore)。根目錄新增的 `.json` 預設會被忽略,設定或資料類的要自己在 `.gitignore` 放行。
 
+使用者在圖鑑網站勾選時,網頁會另外存一份到他自己的 Neon 資料庫,`codex_web_sync.py` 的 `pull()` 用唯讀帳號讀回來;連線字串只放 `%USERPROFILE%\.pigfarm\neon_reader.txt`。
+
 `local_ids.json` 也只留在本機,格式是 `{"site_user": "圖鑑網站的使用者 ID"}`,`codex_web_sync.py` 會讀。這個 repo 是公開的,帳號 ID、內網 IP、密碼一類的東西都放在被忽略的檔案裡,不要寫進程式或文件。
 
 ## 環境

@@ -393,10 +393,24 @@ function plan(T){memo.clear();const steps=[],seen=new Set(),stack=new Set();
   if(s.r)for(const x of new Set([s.r[1],s.r[2]])){if(stack.has(x)&&!got[x])s.cyc=x;else walk(x)}
   stack.delete(n);steps.push(s)})(T);return steps}
 const saveLocal=()=>{try{localStorage.setItem(K('pig-md'),JSON.stringify(md));localStorage.setItem(K('pig-st'),JSON.stringify(st));localStorage.setItem(K('pig-got'),JSON.stringify(got))}catch(e){}};
+// 「我的帳號」的進度另外存一份到網站主人自己的資料庫（Neon 連接器），電腦的拍賣通知不用 AI 就讀得到。
+// 別人打開不會存；存失敗不影響勾選和雲端同步，下次勾選或打開網站時再存
+const CPID='proud-fog-94588618',CPKEY='pig-copy',CPBAD='電腦名單沒更新';
+let cpNext=null,cpBusy=false,cpOff=false,cpNote='';
+const cpText=d=>{const o={};for(const k of ['got','st','md'])o[k]=Object.fromEntries(Object.keys(d[k]).sort().map(n=>[n,d[k][n]]));return JSON.stringify(o)};
+async function copyOut(d){if(prof!=='me'||cpOff)return;cpNext=cpText(d);if(cpBusy)return;cpBusy=true;let again=1;
+ while(cpNext&&!cpOff){await new Promise(r=>setTimeout(r,1500));const t=cpNext;cpNext=null;
+  try{if(localStorage.getItem(CPKEY)===t)continue}catch(e){}
+  try{const user=await window.claude?.use('user');if(!await user?.isOwner()){cpOff=true;break}
+   const mcp=await window.claude.use('mcp');if(!mcp){cpOff=true;cpNote=CPBAD;break}
+   await mcp.callTool('Neon','run_sql',{project_id:CPID,sql:"INSERT INTO codex_progress(id,data) VALUES('pig-farm','"+t.replaceAll("'","''")+"'::jsonb) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=now()"},{cache:false});
+   cpNote='';again=1;try{localStorage.setItem(CPKEY,t)}catch(e){}
+  }catch(e){cpNote=CPBAD;if(e?.retryable&&again-->0){cpNext=cpNext||t;await new Promise(r=>setTimeout(r,Math.min(60000,e.retryAfterMs||4000)))}else if(!e?.retryable)cpOff=true}}
+ cpBusy=false;progress()}
 async function save(){saveLocal();
  if(!store)return;dirty=true;if(busy)return;busy=true;
  // 每次寫入都先記下當時的帳號文件，切換帳號時不會寫錯邊
- while(dirty&&store){dirty=false;const ref=store,data={got:{...got},st:{...st},md:{...md}};try{await ref.set(data);note=''}catch(e){note='（上次儲存失敗，已存在此裝置）'}progress()}busy=false}
+ while(dirty&&store){dirty=false;const ref=store,data={got:{...got},st:{...st},md:{...md}};try{await ref.set(data);note='';if(ref===store)copyOut(data)}catch(e){note='（上次儲存失敗，已存在此裝置）'}progress()}busy=false}
 const rd=s=>typeof s?.data==='function'?s.data():(s&&typeof s==='object'&&'data' in s?s.data:s);
 const mergeSt=(a,b)=>{a=fixSt(a);b=fixSt(b);const m={...b};for(const k in a){const x=a[k],y=b[k];if(!y||x[1]>y[1]||(x[1]===y[1]&&x[0]>y[0]))m[k]=x}return m};
 let connection=0;
@@ -406,7 +420,7 @@ async function connect(){const P=prof,token=++connection;try{unsub?.()}catch(e){
   const ref=cdb.collection('data/users/'+cuid).doc(P==='me'?'pig-farm':'pig-farm-'+P),s=await ref.get();if(token!==connection)return;
   const v=rd(s),cst=v?.st||Object.fromEntries(Object.keys(v?.got||{}).map(k=>[k,[1,0]]));
   const cmd=fixMd(v?.md),mm=mergeMd(md,cmd),m=mergeSt(st,cst),diff=!v?.st||JSON.stringify(m)!==JSON.stringify(cst)||!sameMd(mm,cmd);st=m;md=mm;syncGot();store=ref;cloud='on';
-  if(diff)save();else saveLocal();
+  if(diff)save();else{saveLocal();copyOut({got,st,md})}
   refresh();
   // 其他裝置、分頁或 AI 改了進度時即時套用，避免舊頁面把過時的狀態寫回雲端
   try{const u=ref.onSnapshot?.(snap=>{if(token!==connection)return;const w=rd(snap);if(!w?.st)return;const m=mergeSt(st,w.st),mm=mergeMd(md,w.md);
@@ -510,7 +524,7 @@ function progress(){
 }
 function mine(){
  main.innerHTML=`<div class="box"><div class="row"><h2>我的收集</h2><div class="line">${PROFS.map(([k,n])=>btn('prof',k,n,prof===k)).join('')}</div></div>
- <p>${({wait:'連線中…',on:'已雲端同步',off:'只存在此裝置'})[cloud]}${note}</p>
+ <p>${({wait:'連線中…',on:'已雲端同步',off:'只存在此裝置'})[cloud]}${note}${prof==='me'&&cpNote?'・'+cpNote:''}</p>
  ${[[counted,'全部'],[normal,'一般'],[events,'活動']].map(([a,n])=>`<h3>${n}　<b>${total(a)} / ${a.length}</b></h3><progress value="${total(a)}" max="${a.length}"></progress>`).join('')}
  <h3>重量獎章</h3><p class="muted">拿到的隻數 / 已收集的隻數</p>
  ${[1,0].map(i=>{const h=a=>a.filter(p=>mdOn(p.n,i)).length,no=total(counted)-h(counted);return `<div class="row item"><span><b>${MDN[i]}</b>　一般 ${h(normal)} / ${total(normal)}　活動 ${h(events)} / ${total(events)}</span>${no?`<button class="link" data-missing="${i}">看缺${MDN[i]}的 ${no} 隻</button>`:''}</div>`}).join('')}

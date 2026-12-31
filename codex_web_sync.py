@@ -8,11 +8,14 @@ r"""圖鑑網站的「已收集」和重量獎章(2026-12-14;2026-12-29 簡化):
       寫完不用回報:明天會再讀一次網站,還缺的會再列。
       (2026-12-24:以前靠本機的紀錄判斷寫過沒,埃及豬記成已寫、網站卻沒有,漏了好幾天。)
 
+不用 AI 的來源(2026-12-31 使用者要求):他在網站勾選時,網頁會另外存一份到他的 Neon 資料庫(專案 pig-farm-codex 的 codex_progress);
+pull() 用唯讀帳號讀回來更新 my_codex.json,auction_weight.py 每次檢查都會叫。連線字串在 %USERPROFILE%\\.pigfarm\\neon_reader.txt(不進 git、不印出來)。
+
 紀錄的路徑 = data/users/<site_user>/<id>,<site_user> 在 local_ids.json(只留本機,不進 git)。
 資料來源:BLUE = codex_blue.json(codex_scan.py)+ farm_state.json codex_img + codex_pending.json;賺錢號 = codex_money.json;獎章 = codex_medal_*.json。
 名稱:用 pNo 對到網站清單(圖鑑網站\index.html 裡的 {"n":名稱,…,"no":pNo});對不到再用去掉 / ( ) 空白後的名稱比。
 """
-import json, os, re, sys, time
+import json, os, re, sys, time, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
@@ -115,6 +118,47 @@ def stale(acct):
         print(f"⚠ {who} 圖鑑名單還是舊的({have} 種,場主資訊 {real} 種)→ 先跑 python codex_scan.py {key},再跑一次,不然會漏勾")
 
 
+READER = os.path.join(os.path.expanduser("~"), ".pigfarm", "neon_reader.txt")
+
+
+def newest(d):
+    """這份進度裡最後一次勾選的時間(ms)。"""
+    return max([int(v[-1]) for k in ("st", "md") for v in (d.get(k) or {}).values() if isinstance(v, list) and v], default=0)
+
+
+def pull():
+    """從使用者的資料庫讀他最新的進度 → my_codex.json。回給 log 看的一行;讀不到就沿用原本的名單。"""
+    try:
+        url = open(READER, encoding="utf-8-sig").read().strip()
+    except OSError:
+        return "使用者名單:沒有資料庫的連線檔,沿用原本的"
+    if not (m := re.fullmatch(r"postgresql://[^:/@\s]+:[^/@\s]+@([\w.-]+)/\w+", url)):
+        return "使用者名單:資料庫的連線檔格式不對,沿用原本的"
+    ask = urllib.request.Request(f"https://{m[1]}/sql", json.dumps(dict(query="SELECT data FROM codex_progress WHERE id = 'pig-farm'", params=[])).encode(),
+                                 {"Neon-Connection-String": url, "Content-Type": "application/json"})
+    why = ""
+    for wait in (3, 0):                         # 資料庫平常在睡,第一次可能逾時
+        try:
+            with urllib.request.urlopen(ask, timeout=20) as r:
+                rows = json.load(r)["rows"]
+            break
+        except urllib.error.HTTPError as e:
+            why = f"HTTP {e.code}"
+        except Exception as e:                  # noqa: BLE001  只寫種類,不寫內容
+            why = type(e).__name__
+        time.sleep(wait)
+    else:
+        return f"使用者名單:資料庫讀不到({why}),沿用原本的"
+    d = rows[0]["data"] if rows else None
+    d = json.loads(d) if isinstance(d, str) else d
+    if not isinstance(d, dict) or not isinstance(d.get("got"), dict):
+        return "使用者名單:資料庫裡還沒有,沿用原本的"
+    if newest(d) < J(MINE, {}).get("ms", 0):
+        return "使用者名單:資料庫的比較舊,沿用原本的"
+    save_mine(d)
+    return "使用者名單:已從資料庫更新"
+
+
 MINE_COPY = os.path.join("logs", "my_codex")
 MINE, MINE_DROP = "my_codex.json", 5      # 登錄或獎章比上次少超過 5 種 = 讀錯檔或網站資料壞了,不覆蓋
 
@@ -146,7 +190,7 @@ def save_mine(d):
         print(f"獎章對不到品種(當成沒有):{'、'.join(lost)}")
     os.makedirs(MINE_COPY, exist_ok=True)
     json.dump(d, open(os.path.join(MINE_COPY, time.strftime("%Y-%m-%d") + ".json"), "w", encoding="utf-8"), ensure_ascii=False)
-    json.dump({"date": time.strftime("%Y-%m-%d"), "have": len(have), "miss": sorted(all_no - have), "s": small, "l": large},
+    json.dump({"date": time.strftime("%Y-%m-%d"), "have": len(have), "miss": sorted(all_no - have), "s": small, "l": large, "ms": newest(d)},
               open(os.path.join(HERE, MINE), "w", encoding="utf-8"), ensure_ascii=False)
     title = {r[0]: r[iN] for r in about["pigs"]}
     new = [title[n] for n in sorted(have - was)] if was else []
