@@ -122,7 +122,7 @@ def direct(b, sex):
 
 
 def auto_ok(b, sex="♀"):
-    """routine.py 用:這頭會由腳本配(借公豬,或跟自己養的配)→ 不用發行事曆叫使用者配。"""
+    """routine.py 用:這頭會由腳本配(借公豬,或跟自己養的配)→ 不用通知使用者配。"""
     b, got = int(b or 0), B.collected()
     own = b not in B.ANY_MIX and bool(B.male_goals(b, got))
     return load()["mode"] == "on" and (own or sex == "♀" and plan(b, got) is not None)

@@ -60,7 +60,7 @@ powershell -ExecutionPolicy Bypass -File windows_tasks.ps1
 
 自動巡場餵完後會留在小屋等快餓的豬,等到這輪開始後第 10 分鐘(`hourly.py` 的 `STAY_MIN`),所以一輪常要 5~12 分鐘(第 16 分鐘後不再開始餵新的豬,`routine.py` 的 `FEED_TAIL`);等待時你切到別頁操作,這輪就收手(進貨、配種留到下一輪),不會把畫面拉回小屋。07:45~08:30 開始的不多等,把遊戲留給週任務和日報。
 
-`python health.py` 檢查整套流程(登入期限、有沒有少巡、餵食準時率、排程的狀態和定義、通知、圖鑑網站兩頁一不一致、使用者的圖鑑進度有沒有備份到 `logs/my_codex/`、沒存的程式、日報說明的副本);日報每天會跑。叫醒 AI 和行事曆通知靠 Claude CLI 的登入,**登入有期限**(看 `claude auth status`),到期前一週日報會提醒,只有本人能用 `claude auth login` 重新登入。CLI 建議的 `claude setup-token`(一年期)不能用:那種登入抓不到 Google 日曆連接器,通知會全部失效。
+`python health.py` 檢查整套流程(登入期限、有沒有少巡、餵食準時率、排程的狀態和定義、通知、圖鑑網站兩頁一不一致、使用者的圖鑑進度有沒有備份到 `logs/my_codex/`、沒存的程式、日報說明的副本);日報每天會跑。手機通知走 Telegram 機器人,不用 AI(`notify.py`;token 放在 `%USERPROFILE%\.pigfarm`,不進 repo)。叫醒 AI 靠 Claude CLI 的登入,**登入有期限**(看 `claude auth status`),到期前一週日報會提醒,只有本人能用 `claude auth login` 重新登入。CLI 建議的 `claude setup-token`(一年期)以前不能用,是因為那種登入抓不到 Google 日曆連接器;改用 Telegram 後不再需要連接器,但還沒試過。
 
 另外,Claude 桌面版的排程任務 `pig-farm-ai-checkin` 每天約 08:15 出一份日報。說明檔的副本在 [scheduled-tasks/pig-farm-ai-checkin/SKILL.md](scheduled-tasks/pig-farm-ai-checkin/SKILL.md);實際執行的是 `~/.claude/scheduled-tasks/pig-farm-ai-checkin/SKILL.md`,改那份之後要複製過來再提交:
 
@@ -94,7 +94,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `feed10.py`:餵滿 10 次的判斷;`grow_weight.py`:長成時的體重條件;`old_pig.py`:養老豬;`ship_price.py`:出貨售價預估
 - `sweeper.py`:便便掃除機檢查;`game_guard.py`:遊戲重開、模擬器沒開就打開、遊戲強制更新時安靜等使用者更新;`event_board.py`:活動看板;`weekly_missions.py`:讀週任務、領獎
 - `gamelock.py`:遊戲 lock 的共用寫法(誰在用、等待、只刪自己的)
-- `soft_retry.py`:小失敗先重試;`wake_ai.py`:叫醒 AI;`notify.py`:行事曆通知;`logfmt.py`:紀錄排版
+- `soft_retry.py`:小失敗先重試;`wake_ai.py`:叫醒 AI;`notify.py`:傳通知到手機(Telegram);`logfmt.py`:紀錄排版
 
 **維護**
 - `deploy.py`:副本換上線;`selftest.py`:自我檢查;`health.py`:系統健康;`repo_sync.py`:程式自己改的資料檔存上 GitHub(日報最後一步);`windows_tasks.ps1`:Windows 排程定義

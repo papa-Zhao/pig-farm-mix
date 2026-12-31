@@ -219,35 +219,33 @@ def t_hourly():
 
 
 def t_notify():
-    import ctypes, notify as N
-    keep = (N.attempt, N.LOG, N.PEND, ctypes.windll)
+    import notify as N, wake_ai as W
+    keep = (N.attempt, N.post, N.LOG, N.PEND, N.WAIT)
     with tempfile.TemporaryDirectory() as d:
         try:
-            N.LOG, N.PEND = os.path.join(d, "n.log"), os.path.join(d, "p.json")
-            tries, box = [], []
-            N.attempt = lambda t, h: (tries.append(1), (False, "測試"))[1]
-            ctypes.windll = types.SimpleNamespace(user32=types.SimpleNamespace(MessageBoxTimeoutW=lambda *a: box.append(a[-1])))
-            assert N.run("一般", "x") == 1 and len(tries) == N.TRIES and len(json.load(open(N.PEND, encoding="utf-8"))) == 1
-            os.remove(N.PEND)
+            N.LOG, N.PEND, N.WAIT = os.path.join(d, "n.log"), os.path.join(d, "p.json"), (0,) * N.TRIES
+            tries = []
+            N.attempt = lambda t, h: (tries.append(t), (False, "測試"))[1]
+            assert N.run("一般", "x") == 1 and len(tries) == N.TRIES and len(N.pending()) == 1
             N.run("拍賣", "x", time.time() + 100)
-            assert not os.path.exists(N.PEND)              # 有期限的不補發
+            assert len(N.pending()) == 1                    # 有期限的不補發
             tries.clear()
             N.run("過期", "x", time.time() - 1)
-            assert len(tries) == 1 and not box, "沒送出不跳視窗(使用者 2026-12-29 關掉的)"
+            assert len(tries) == 1
+            N.attempt = lambda t, h: (tries.append(h), (True, "好"))[1]
+            assert N.run("下一則", "y") == 0 and "一般" in tries[-1] and not N.pending()          # 送成就補發之前的
+            N.attempt, sent = keep[0], []
+            N.post = lambda text, mode: (sent.append((text, mode)), (mode is None, 200 if mode is None else 400, "測試"))[1]
+            assert N.attempt("a<b", "x")[0] and [m for _, m in sent] == ["HTML", None] and "a<b" in sent[1][0]       # 格式不對 → 純文字
+            sent.clear()
+            assert N.attempt("t", "<b>長</b>" * 3000)[0] and sent[0][1] is None and len(sent[0][0]) <= 4096
         finally:
-            N.attempt, N.LOG, N.PEND, ctypes.windll = keep
-    assert list(N.args_for("t", "h"))[-1] == "description"
-
-    def stream(inp, back, err=False):
-        return "\n".join(json.dumps(x) for x in (
-            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "1", "name": "mcp__x__create_event", "input": inp}]}},
-            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "1", "content": back, "is_error": err}]}},
-            {"type": "result", "result": "好了"}))
-    good = dict(startTime="t", overrideReminders=[1])
-    assert N.made(stream(good, '{"status":"confirmed"}'))[0]
-    assert not N.made(stream(dict(startTime="t"), '{"status":"confirmed"}'))[0]          # 提醒設定被吃掉
-    assert not N.made(stream(good, "start_time must be", True))[0] and not N.made('{"type":"result","result":"NOTIFY=OK"}')[0]
-    return "重試、過期、看真正的結果"
+            N.attempt, N.post, N.LOG, N.PEND, N.WAIT = keep
+    assert N.to_text("<b>一</b><br>A &amp; B<ul><li>5<6</li><li><u>二</u></li></ul><i>完</i>") == "<b>一</b>\nA &amp; B\n• 5&lt;6\n• 二\n\n<i>完</i>"
+    c = W.cfg(True)
+    assert W.notice(c, "壞了", 0, "紀錄\n<<<通知\n✅ 賺錢號|好了\n<b>內文</b>\n通知>>>\n") == ("✅ 賺錢號|好了", "<b>內文</b>")
+    assert "壞了" in W.notice(c, "壞了", 0, "忘了寫")[1] and "weekly limit" in W.notice(c, "壞了", 1, "You've hit your weekly limit")[1]
+    return "重試、補發、過期、格式、AI 沒跑成也通知"
 
 
 def t_guard():

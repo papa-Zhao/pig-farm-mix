@@ -1,28 +1,25 @@
-"""背景用 Claude CLI(Haiku)在 Google 行事曆建一個通知事件,手機會跳提醒(2026-12-14)。
-routine.py 把母豬放進豬豬廣場後呼叫;標題/內文由呼叫端寫好,AI 只負責原樣建事件。
+"""傳通知到使用者的手機:Telegram 機器人(2026-12-31 起;之前是叫 Claude Haiku 建 Google 日曆事件,額度用完就送不出去)。不用 AI。
 
 用法:  python notify.py --title "🐷 BLUE|…" --html "<b>…</b><br>…"   (立刻返回,背景送出)
        python notify.py --test                                       (測一次)
-沒建成功 → 再試一次;還是不行 → 電腦跳視窗,並記到 notify_pending_ai.json,下次 wake_ai.py 叫醒成功時一併補發。
---until <時間戳>:過了這個時間就沒用的通知(拍賣截止)→ 不補發,視窗到時間自己關。
-2026-12-28:內文是 HTML,Haiku 有時多寫一個 </description>,把排在後面的開始時間或提醒設定吃進內文(12-28 有 1 次沒建成、1 次手機不會響)
-  → 規定 description 放最後;成不成功看 create_event 真正的參數和結果,不看 AI 自己說的。
+內文是簡單的 HTML(<b> <i> <br> <ul><li>),to_text() 轉成 Telegram 收的樣子;Telegram 說格式不對就改傳純文字。
+沒送成 → 隔一下再試,共 TRIES 次;還是不行 → 記到 notify_pending_ai.json,下次有通知送成時一併補發。
+--until <時間戳>:過了這個時間就沒用的通知(拍賣截止)→ 不補發。
+機器人的 token 和聊天室編號在 %USERPROFILE%\\.pigfarm(telegram_token.txt、telegram_chat.txt),不在這個公開的 repo 裡,也不能印出來或寫進 log。
 """
-import argparse, ctypes, datetime, json, os, subprocess, sys, time
+import argparse, html as H, json, os, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CLAUDE = os.path.join(os.environ["USERPROFILE"], ".local", "bin", "claude.exe")
-MODEL = "claude-haiku-5-5"
-ALLOWED = ["ToolSearch", "mcp__claude_ai_Google_Calendar__create_event"]
-TOOL = "create_event"
-TRIES = 2
-PEND = os.path.join(HERE, "notify_pending_ai.json")     # 與 wake_ai.py(BLUE)共用
+KEYS = os.path.join(os.path.expanduser("~"), ".pigfarm")
+TRIES, WAIT = 4, (5, 30, 120)               # 秒:第幾次失敗後等多久
+LIMIT = 4000                                # Telegram 一則最多 4096 字
+PEND = os.path.join(HERE, "notify_pending_ai.json")
 LOG = os.path.join(HERE, "logs", "notify.log")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def send(title, html, until=0):
-    """不等結果:另開背景的自己(--run)去跑 claude。until:過了這個時間(時間戳)就不用送了。"""
+    """不等結果:另開背景的自己(--run)去送。until:過了這個時間(時間戳)就不用送了。"""
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     cmd = [sys.executable, os.path.abspath(__file__), "--run", "--title", title, "--html", html, "--until", str(int(until))]
     with open(LOG, "a", encoding="utf-8") as log:
@@ -30,80 +27,89 @@ def send(title, html, until=0):
                          stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
 
 
-def args_for(title, html):
-    """create_event 的參數;description 一定放最後(見檔頭 2026-12-28)。"""
-    now = datetime.datetime.now().astimezone()
-    at = lambda m: (now + datetime.timedelta(minutes=m)).isoformat(timespec="seconds")
-    return dict(summary=title, startTime=at(2), endTime=at(7), overrideReminders=[dict(method="popup", minutes=0)],
-                notificationLevel="NONE", description=html)
+def to_text(html):
+    """我們的 HTML → Telegram 的 HTML:只留 <b> <i> <code>,換行用真的換行,其他標記拿掉,單獨的 < > & 轉成文字。"""
+    s = re.sub(r"\s*\n\s*", " ", html.strip())
+    s = re.sub(r"<br\s*/?>|</li>|</p>|</?ul>", "\n", s)
+    s = re.sub(r"<li>\s*", "• ", s)
+    out = []
+    for x in re.split(r"(</?[a-zA-Z][^<>]*>)", s):
+        if re.fullmatch(r"</?(b|i|code)>", x):
+            out.append(x)
+        elif not re.fullmatch(r"</?[a-zA-Z][^<>]*>", x):
+            out.append(H.escape(H.unescape(x), quote=False))
+    return re.sub(r"\n{3,}", "\n\n", "".join(out)).strip()
 
 
-def made(stream):
-    """claude 的 stream-json 輸出 → (事件建好而且手機會響?, 給 log 看的一行)。"""
-    calls, why, said = {}, "AI 沒有呼叫 create_event", ""
-    for ln in stream.splitlines():
+def plain(text):
+    return H.unescape(re.sub(r"</?(b|i|code)>", "", text))
+
+
+def post(text, mode):
+    """呼叫 sendMessage 一次 → (成功?, HTTP 代碼, 說明)。說明裡不會有 token。"""
+    token, chat = (open(os.path.join(KEYS, x), encoding="utf-8-sig").read().strip() for x in ("telegram_token.txt", "telegram_chat.txt"))
+    data = {"chat_id": chat, "text": text, **({"parse_mode": mode} if mode else {})}
+    try:
+        with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", urllib.parse.urlencode(data).encode(), timeout=30) as r:
+            return bool(json.load(r).get("ok")), 200, "已送出"
+    except urllib.error.HTTPError as e:
         try:
-            e = json.loads(ln)
+            return False, e.code, str(json.load(e).get("description"))[:200]
         except ValueError:
-            continue
-        if e.get("type") == "result":
-            said = str(e.get("result") or "")[:300]
-        c = (e.get("message") or {}).get("content")
-        for x in c if isinstance(c, list) else []:
-            if x.get("type") == "tool_use" and x.get("name", "").endswith(TOOL):
-                calls[x["id"]] = x.get("input") or {}
-            elif x.get("type") == "tool_result" and x.get("tool_use_id") in calls:
-                back = json.dumps(x.get("content"), ensure_ascii=False)
-                if x.get("is_error") or "confirmed" not in back:
-                    why = "建立失敗:" + back[:200]
-                elif not calls[x["tool_use_id"]].get("overrideReminders"):
-                    why = "事件建好了,但提醒設定被吃進內文,手機不會響"
-                else:
-                    return True, "已建立"
-    return False, f"{why}(AI 說:{said})" if said else why
+            return False, e.code, f"HTTP {e.code}"
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, ssl.SSLCertVerificationError):
+            # 12-31 遇過:Windows 還沒下載這張根憑證,Python 就驗不過;curl.exe 連一次,Windows 會自己補上 → 下次重試就好
+            subprocess.run(["curl.exe", "-s", "-o", "NUL", "--max-time", "20", "https://api.telegram.org/"], creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+        return False, 0, f"連不上:{str(e.reason)[:150]}"
 
 
 def attempt(title, html):
-    text = ("只做一件事,不要讀檔、不要執行指令:呼叫 Google 行事曆的 create_event 一次,在主要行事曆建一個事件,不加邀請對象。"
-            "參數用下面這個 JSON,值一字不改,順序也照這樣(description 放最後一個;它的值是 HTML,寫到最後一個字就結束,後面不要再加任何標記)。"
-            "建好就回覆「好了」。\n" + json.dumps(args_for(title, html), ensure_ascii=False))
+    """送一次 → (成功?, 給 log 看的一行)。"""
+    text = f"<b>{H.escape(title, quote=False)}</b>\n\n{to_text(html)}"
     try:
-        r = subprocess.run([CLAUDE, "-p", text, "--model", MODEL, "--permission-mode", "dontAsk", "--output-format", "stream-json",
-                            "--verbose", "--allowedTools", *ALLOWED], cwd=HERE, capture_output=True,
-                           stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=5 * 60)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return False, str(e)[:200]
-    ok, why = made(r.stdout.decode("utf-8", "replace"))
-    err = r.stderr.decode("utf-8", "replace").strip()
-    return ok, why + (f"\n{err[-400:]}" if err else "")
+        if len(text) > LIMIT:                   # 切斷可能剛好切在標記中間 → 改純文字
+            return post(plain(text)[:LIMIT] + "…", None)[::2]
+        ok, code, why = post(text, "HTML")
+        if code == 400:
+            ok, code, why2 = post(plain(text), None)
+            why = f"{why2}(改傳純文字:{why})"
+        return ok, why
+    except (OSError, ValueError) as e:          # 金鑰檔不見、逾時、回傳的不是 JSON
+        return False, f"{type(e).__name__} {getattr(e, 'strerror', None) or ''}".strip()
+
+
+def pending():
+    try:
+        return json.load(open(PEND, encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
 
 
 def run(title, html, until=0):
+    """送出並等結果:0 = 送成。"""
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     gone = lambda: until and time.time() > until
     with open(LOG, "a", encoding="utf-8") as log:
         log.write(f"===== {time.strftime('%Y-%m-%d %H:%M:%S')} 通知:{title}\n")
         for i in range(1, TRIES + 1):
-            log.flush()
             ok, why = attempt(title, html)
             log.write(f"第 {i} 次:{why}\n")
+            log.flush()
             if ok:
+                old = pending()
+                if old and attempt("⚠️ 之前沒送出的通知", "<br><br>".join(old))[0]:
+                    os.remove(PEND)
+                    log.write(f"補發 {len(old)} 則\n")
                 return 0
             if gone():
                 break
+            if i < TRIES:
+                time.sleep(WAIT[i - 1])
         log.write("===== 通知沒送出\n")
-    if gone():
-        return 1
     if not until:                               # 有期限的(拍賣)之後補發也沒用
-        try:
-            pend = json.load(open(PEND, encoding="utf-8"))
-        except (OSError, ValueError):
-            pend = []
-        json.dump((pend + [f"{time.strftime('%m/%d %H:%M')} 沒送出的通知「{title}」"])[-10:],
+        json.dump((pending() + [f"<b>{time.strftime('%m/%d %H:%M')} {H.escape(title, quote=False)}</b><br>{html}"])[-10:],
                   open(PEND, "w", encoding="utf-8"), ensure_ascii=False)
-    msg = f"{title}\n\n行事曆通知沒送出,詳情看 logs\\notify.log"
-    ms = int((until - time.time()) * 1000) if until else 0xFFFFFFFF      # 有期限的到時間自己關,不會留一堆過期的視窗
-    # ctypes.windll.user32.MessageBoxTimeoutW(0, msg, "養豬場通知", 0x30 | 0x40000, 0, ms) # claude額度到時不想一直跳通知出來
     return 1
 
 
@@ -116,7 +122,7 @@ def main():
     ap.add_argument("--test", action="store_true")
     a = ap.parse_args()
     if a.test:
-        return run("🐷 BLUE|通知測試(放進廣場通知)", "<b>這是 notify.py 的測試</b><br>收到代表放進廣場的通知可以送到手機。")
+        return run("🐷 通知測試", "<b>這是 notify.py 的測試</b><br>收到代表通知可以送到手機。")
     if a.run:
         return run(a.title, a.html, a.until)
     send(a.title, a.html, a.until)

@@ -3,12 +3,12 @@ r"""系統健康檢查(2026-12-28):每天日報跑一次,平常全部正常;有�
   python health.py        印出檢查結果
 
 看什麼:
-- Claude CLI 登入期限:過期後叫醒 AI、拍賣提醒、行事曆通知全部停,只有使用者能登入 → 提早 7 天放進「今天要你做的」
+- Claude CLI 登入期限:過期後叫醒 AI 會停(通知走 Telegram,不受影響),只有使用者能登入 → 提早 7 天放進「今天要你做的」
 - 遊戲有沒有停在強制更新(只有使用者能去商店更新,game_guard.py)
 - 兩台巡場:24 小時內跑幾輪、有沒有中斷、跳過、跑太久、畫面卡住自己恢復幾次(hourly.py 每輪記一行 logs\patrol_runs.jsonl)
 - 餵食準時率:餓了有沒有當輪就吃到
 - Windows 排程:有沒有被停用、不見、太久沒跑、上次結果不是 0,設定和 windows_tasks.ps1 的定義一不一樣
-- 行事曆通知送不出去的次數、磁碟空間、圖鑑網站兩頁是否一致、使用者自己的進度有沒有每天備份(logs\my_codex)、程式改了超過一天沒 commit、有沒有還沒 push 的、日報說明和專案裡的副本一不一樣
+- Telegram 通知送不出去的次數、磁碟空間、圖鑑網站兩頁是否一致、使用者自己的進度有沒有每天備份(logs\my_codex)、程式改了超過一天沒 commit、有沒有還沒 push 的、日報說明和專案裡的副本一不一樣
 check() → (todo, warn, info):todo = 只有使用者能做(HTML);warn = 有問題,日報的 AI 要寫一行;info = 參考數字。
 """
 import datetime, html, json, os, re, shutil, subprocess, sys, time
@@ -37,7 +37,7 @@ def run(cmd, timeout=60):
 def login(now):
     d = json.loads(run([CLAUDE, "auth", "status", "--json"]))
     how = f'用 PowerShell 執行 <code>{html.escape(LOGIN_CMD)}</code> 重新登入'
-    stops = "叫醒 AI、拍賣提醒、行事曆通知都會停"
+    stops = "出問題時叫不醒 AI"
     if not d.get("loggedIn"):
         return [f"Claude CLI 已經登出({stops}):{how}"], [], []
     if not d.get("loginExpiresAt"):
@@ -160,7 +160,7 @@ def notices(now):
             n += t >= since
         elif x.startswith("===== 通知沒送出") and t and t >= since:
             bad.append(f"{t:%H:%M} {title[:30]}")
-    return [], ([f"行事曆通知 {len(bad)} 則沒送出:" + "、".join(bad[:3])] if bad else []), [f"行事曆通知 24 小時 {n} 則"]
+    return [], ([f"手機通知 {len(bad)} 則沒送出:" + "、".join(bad[:3])] if bad else []), [f"手機通知 24 小時 {n} 則"]
 
 
 def disk(now):

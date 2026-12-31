@@ -2,7 +2,7 @@ r"""拍賣場找「快結束、拿得到小章或體重特別重」的小豬(使
 
 用法(遊戲資料夾):
     python auction_weight.py                     找剩餘 1 小時內、小章機率 98% 以上或 > 41kg 的,只印出來
-    python auction_weight.py --notify            排程用:有新找到的才送 Google 日曆提醒(notify.py),同一隻只報一次
+    python auction_weight.py --notify            排程用:有新找到的才傳通知到手機(notify.py,Telegram),同一隻只報一次
     選項: --chance 98                            小章:只餵最低次數,長成後有這個 % 以上的機會拿到(每種豬的標準不同,medal_odds.py)
           --high 41  --hours 1                   大章:小豬大於幾公斤(不含剛好等於);剩幾小時內
           --account money|blue                   只用這個帳號看(預設兩台都看再合併)
