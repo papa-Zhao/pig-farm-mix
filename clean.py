@@ -173,8 +173,20 @@ def store_update(img):
     return cv2.minMaxLoc(cv2.matchTemplate(img[560:1010, 250:650], TPL_STORE, cv2.TM_CCOEFF_NORMED))[1] >= 0.9
 
 
+TPL_DATA = None             # 「有更新數據 / 將返回標題畫面」那兩行字
+
+
+def data_changed(img):
+    """遊戲開著時資料換版(2026-01-01 跨年第一次遇到):蓋掉分頁列,只有 OK;按了回標題畫面(game_guard 接手)。"""
+    global TPL_DATA
+    if TPL_DATA is None:
+        TPL_DATA = imread(os.path.join(TPL, "data_changed.png"))
+    return cv2.minMaxLoc(cv2.matchTemplate(img[560:900, 250:650], TPL_DATA, cv2.TM_CCOEFF_NORMED))[1] >= 0.9
+
+
 def popup(img):
     """回傳 ("update", x, y) = 遊戲資料更新的對話框(座標是「好」);("no", x, y) = 有「不好」按鈕的對話框;("panel", x, y) = 豬資料面板開著;
+    ("data", x, y) = 「有更新數據,將返回標題畫面」的 OK;
     ("ok", x, y) = 只有 OK 的通知視窗;None = 都沒有。
     豬資料面板開著時小屋背景不會變暗,on_pen 認不出來,所以要另外找。"""
     global TPL_OK, TPL_X, TPL_WON
@@ -188,6 +200,8 @@ def popup(img):
     _, v, _, loc = cv2.minMaxLoc(cv2.matchTemplate(img[oy:oy + 130, ox:900], TPL_X, cv2.TM_CCOEFF_NORMED))
     if v >= 0.9:
         return "x", ox + loc[0] + TPL_X.shape[1] // 2, oy + loc[1] + TPL_X.shape[0] // 2
+    if data_changed(img):
+        return "data", 450, 895
     # 2026-12-26:拍賣得標的通知蓋住整個畫面(X 和分頁都點不到),停在養殖中心分頁 → 下面的 OK 規則不會點,兩台巡場都卡住。
     # 養殖中心的其他 OK(狩獵結果等)還是不碰,所以只認這行紅字。
     if TPL_WON is None:
@@ -229,6 +243,10 @@ def dismiss(img):
         elif kind == "x":
             log("關掉活動公告頁(點 X)")
             adb("shell", "input", "tap", str(x), str(y))
+        elif kind == "data":
+            log("遊戲有更新數據,回標題畫面(點 OK)")
+            adb("shell", "input", "tap", str(x), str(y))
+            time.sleep(8)
         elif kind == "ok":
             log("關掉通知視窗(點 OK)")
             adb("shell", "input", "tap", str(x), str(y))

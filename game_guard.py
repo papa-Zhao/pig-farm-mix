@@ -186,7 +186,7 @@ def enter(money, wait=ENTER_WAIT):
             time.sleep(4)
             continue
         p = C.popup(img)
-        if p and p[0] in ("x", "no", "update"):
+        if p and p[0] in ("x", "no", "update", "data"):
             C.dismiss(img)
             continue
         import cv2
@@ -336,7 +336,7 @@ def ensure(money):
         act, why = plan(up, front, clean_pen, cf, recent(who))
         if act == "restart" and (since := outdated(code)):
             return dict(msgs=[f"{why},但有新版本還沒更新({since[5:]} 起):重開會停在更新畫面 → 更新前先不重開"], done=None, fail=None)
-        if act == "ok" and up is not None and img is not None and (on_title(img) or C.update_yes(img)):
+        if act == "ok" and up is not None and img is not None and (on_title(img) or C.update_yes(img) or (C.popup(img) or ("",))[0] == "data"):
             ok, how, seen = enter(money)          # 2026-12-25:停在標題或資料更新視窗 → 直接點進小屋,不用再重開
             if how == STORE:
                 return store_seen(who, code)

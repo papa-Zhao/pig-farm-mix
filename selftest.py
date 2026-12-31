@@ -356,6 +356,9 @@ def store_wait():
             G.on_title = title
     seen = [f for f in ("tab_pen.png", "btn_no.png", "update_ask.png") if C.store_update(np_pad(C.imread(os.path.join(C.TPL, f))))]
     assert not seen and C.store_update(np_pad(C.imread(os.path.join(C.TPL, "store_update.png"))))
+    if C.TPL_X is None:
+        C.TPL_X = C.imread(os.path.join(C.TPL, "btn_x.png"))
+    assert C.popup(np_pad(C.imread(os.path.join(C.TPL, "data_changed.png"))))[0] == "data"      # 有更新數據 → OK
     return "強制更新只通知一次、更新好自己接手"
 
 
