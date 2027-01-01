@@ -6,6 +6,7 @@ r"""餵滿 10 次出貨多 1000pt(出貨公式反組譯得出,見 ship_price.py)
    「長成的豬還能不能餵」遊戲裡沒試過 → 第一次先只留 1 頭試;有吃 → 記 grown_eats=true,之後照常用;
    連續 2 次沒吃 → 記 false,這個功能自動停用,照舊一長成就出貨。
    保險:長成超過 HOLD_MAX_MIN 分鐘就一定出貨(老豬要 48 小時後才會變,離很遠)。
+期間限定狩獵場開著時長成的 → 不留,直接出貨,空位給活動豬(rush(),使用者 2027-01-01);這種豬也不為了湊 10 次多買長成前餵不完的飼料。
 狀態檔 feed10_state.json(兩帳號共用試驗結果)。
 """
 import datetime as dt, json, math, os
@@ -49,6 +50,12 @@ def eta(b, now):
     return t
 
 
+def rush(b, now):
+    """長成時(已經長成的 → 現在)期間限定狩獵場開著 → True:長成就出貨,不留著再餵。"""
+    import event_board
+    return event_board.running(max(eta(b, now), now)) is not None
+
+
 def extra(q, foods, price, now=None, st=None):
     """挑食豬達標後要不要繼續餵。foods = 牠吃的飼料。回傳飼料名或 None。"""
     b, n = q["breed"], len(q.get("foods") or [])
@@ -64,7 +71,7 @@ def extra(q, foods, price, now=None, st=None):
     left = (eta(b, now) - now).total_seconds() / 60
     fits = max(0, int(left // cadence(b))) + (1 if q.get("can_eat") else 0)
     st = st or load()
-    after = HOLD_FEEDS if st.get("grown_eats") else 0
+    after = HOLD_FEEDS if st.get("grown_eats") and not rush(b, now) else 0
     return food if fits + after >= k else None
 
 
@@ -81,6 +88,8 @@ def hold(q, foods, price, holding=0, now=None, st=None):
     if cost > MAX_COST:
         return None
     now = now or dt.datetime.now()
+    if rush(b, now):
+        return None
     grown = (now - eta(b, now)).total_seconds() / 60
     first = 0 if q.get("can_eat") else q.get("eat_in_min") or 0
     wait = first + (k - 1) * cadence(b)

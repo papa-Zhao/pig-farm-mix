@@ -151,7 +151,8 @@ def kg_plan(q, lim, foods, price, end, now=None):
     meals = lambda m: (int(m // cad) + 1) * hit if m > 0 else 0
     gap, g0 = lim - w, grow_weight.GAIN[base]
     n0 = meals(0 if q["shippable"] else mins(grown))                        # 長成前吃得到幾餐
-    n1 = meals(min(mins(end), mins(grown + dt.timedelta(hours=STAY_H))))    # 連長成後留著的
+    stay_h = 0 if feed10.rush(b, now) else STAY_H                           # 期間限定狩獵場開著 → 長成就出貨,不留
+    n1 = meals(min(mins(end), mins(grown + dt.timedelta(hours=stay_h))))    # 連長成後留著的
     slack = max(0.0, grow_weight.SD * math.sqrt(n0) - (n1 - n0) * g0)      # 運氣不好少長的;長成後還能多留幾餐就不用先多餵
     if g0 * n0 - slack >= gap:
         return way(base, n0 * price[base])

@@ -1758,8 +1758,8 @@ def t_heavy():
     """週任務要 160kg 的豬(跑真正的 routine._main):長成了還不夠重就留著吃雜糧,快截止才餵玉米;夠了從小屋直接出貨、不進廣場;其他豬照常賣。"""
     import datetime as dt
     import numpy as np
-    import routine as RT, weekly_goal as W
-    C, R, clk, now = RT.C, RT.R, [1.8e9], dt.datetime.now()
+    import event_board, routine as RT, weekly_goal as W
+    C, R, clk, now, lim = RT.C, RT.R, [1.8e9], dt.datetime.now(), [None]
     pigs, fed, sold = {}, [], []
     pigs.update({1: dict(kg=157.0, sex="♀", ate=clk[0] - 3600), 2: dict(kg=139.0, sex="♂", ate=clk[0] - 3600), 3: dict(kg=130.0, sex="♂", ate=clk[0] - 3600, young=1)})
 
@@ -1797,7 +1797,8 @@ def t_heavy():
     patch = [(RT, "Pen", Pen), (RT, "layout_ok", lambda pen: True), (RT, "to_pen", lambda *a: True), (RT, "feed", feed), (RT, "ship", ship), (RT, "money_keep", no), (RT, "time", fake), (RT, "DRY", False),
              (RT, "load_state", dict), (RT, "IS_BLUE", False), (RT, "ACCOUNT", "money"), (RT, "shot", lambda: np.zeros((1600, 900, 3), np.uint8)), (R, "owned", lambda: False),
              (R, "ranch_pigs", list), (C, "subprocess", types.SimpleNamespace(run=lambda *a, **k: None)), (RT, "user_here", lambda img: False),
-             (RT.feed10, "result", lambda *a: None), (RT.feed10, "sold", lambda *a: None), (W, "rows", None), (sys, "argv", ["routine.py"])]
+             (RT.feed10, "result", lambda *a: None), (RT.feed10, "sold", lambda *a: None), (W, "rows", None), (sys, "argv", ["routine.py"]),
+             (event_board, "limited", lambda t=None: lim[0])]
     keep = [(o, k, getattr(o, k)) for o, k, _ in patch]
     try:
         for o, k, v in patch:
@@ -1809,11 +1810,23 @@ def t_heavy():
         assert sold[1:] == [(1, 160.2)] and (1, "玉米") in f2 and "直接出貨" in t2, (sold, f2, t2)
         f3, t3 = once()                                       # 任務做完 → 剩下的照平常養
         assert f3 == [(3, "雜糧")] and "週任務" not in t3 and not RT.HEAVY, (f3, t3)
+        # 期間限定狩獵場開著 → 長成就出貨:週任務差一點的、差 1 次就滿 10 次的都不留(使用者 2027-01-01);賣掉走平常那條路
+        real_hold, real_keep, RT.ship_or_keep = RT.feed10.hold, RT.ship_or_keep, ship
+        try:
+            for at, want in ((None, []), ((now - dt.timedelta(hours=2), now + dt.timedelta(hours=40), 2026), [1])):
+                lim[0], RT.feed10.hold = at, lambda q, f, p, **k: real_hold(dict(q, foods=["雜糧"] * 9), f, p, st=dict(grown_eats=True), **k)
+                for goal in (0, 1):
+                    pigs.clear(), sold.clear()
+                    pigs[1] = dict(kg=158.0, sex="♂", ate=clk[0] - 600)
+                    _, t4 = once(goal)
+                    assert [n for n, _ in sold] == want and ("留著再餵" in t4) == (not want), (at, goal, sold, t4)
+        finally:
+            RT.feed10.hold, RT.ship_or_keep = real_hold, real_keep
     finally:
         for o, k, v in keep:
             setattr(o, k, v)
         RT.HEAVY.clear()
-    return "157kg 長成 → 雜糧、快截止玉米 → 160.2kg 出貨"
+    return "157kg 長成 → 雜糧、快截止玉米 → 160.2kg 出貨;限定狩獵場開著就直接出貨"
 
 
 def t_ship():
@@ -2007,13 +2020,13 @@ def t_sows():
 def t_weekly():
     """每週任務(2026-12-29 使用者:能解的都要解):還差幾頭算得對、該做的有做、做完或過期就停。"""
     import datetime as dt
-    import codex_breed as K, hourly as H, hunt_daily, routine as RT, stock_plan, weekly_goal as W
+    import codex_breed as K, event_board, feed10, hourly as H, hunt_daily, routine as RT, stock_plan, weekly_goal as W
     kinds = {"出貨15隻豬": "ship", "出貨15隹": "ship", "出貨10隻母豬": "sow", "出貨5隻公豬": "boar", "出貨2隻160kg以上的豬": "kg", "累積出貨點數達到20000pt": "pt",
              "從小豬狩獵中獲取10隻小豬": "hunt", "從養殖中心進貨15、": "buy", "配種出10隻小豬": "breed", "在拍賣中成功競拍5隻小豬": "bid",
              "出貨3隻★4以上的豬": None, "從養殖中心進貨5隻A級小豬": None, "餵食50次": None}
     assert {k: W.parse(k)[0] for k in kinds} == kinds and W.parse("出貨2隻160kg以上的豬")[1] == 160
     now, end = dt.datetime(2026, 12, 30, 9, 0), "2027-01-03 23:59"
-    keep = [(o, k, getattr(o, k)) for o, k in ((W, "HERE"), (K, "HERE"), (hunt_daily, "HERE"), (H, "run_py"), (H, "record"), (H, "run_hunt"), (H.strategy, "get"),
+    keep = [(o, k, getattr(o, k)) for o, k in ((event_board, "limited"), (W, "HERE"), (K, "HERE"), (hunt_daily, "HERE"), (H, "run_py"), (H, "record"), (H, "run_hunt"), (H.strategy, "get"),
                                                (H, "test_pick"), (H, "hunt_plan_lines"), (H, "stock_order_lines"), (stock_plan, "rank"), (stock_plan, "best_buy"),
                                                (hunt_daily, "event_option"), (hunt_daily, "backfill"), (hunt_daily, "kept_since"), (hunt_daily, "mission_option"))]
     with tempfile.TemporaryDirectory() as d:
@@ -2022,6 +2035,7 @@ def t_weekly():
         week = lambda acc, *m, at="2026-12-29 21:10", till=end: put(f"weekly_{acc}.json", dict(updated=at, deadline=till, missions=list(m)))
         try:
             W.HERE = K.HERE = hunt_daily.HERE = d
+            event_board.limited = lambda t=None: None
             left = lambda acc, kind, t=now: (W.goal(acc, kind, t) or {}).get("left")
             # 還差幾頭:任務頁讀過之後做到的要扣掉
             week("money", task("出貨2隻160kg以上的豬", 0, 2), task("配種出10隻小豬", 3, 10), task("出貨15隻豬", 15, 15, "已領"), task("在拍賣中成功競拍5隻小豬", 2, 5))
@@ -2055,6 +2069,15 @@ def t_weekly():
             assert [p["food"] for p in late] == ["雜糧", "雜糧", "玉米"] and 1500 < late[2]["pt"] < 2500, late
             assert 0 < c["stay"] < 4 and c["cost"] < 1500 and e["cost"] == 0, (c, e)
             assert plan(150, -35) is None and plan(150, 130) is None                                     # 快變老豬了養不到、截止後才長成
+            # 期間限定狩獵場開著時長成 → 不算長成後留著的那幾餐;挑食豬也不為了湊 10 次多買餵不完的飼料
+            lim = (dt.datetime(2026, 12, 30, 12), dt.datetime(2027, 1, 1, 12), 2026)
+            event_board.limited = lambda t=None: lim if (t or now) < lim[1] else None
+            fussy = lambda h, n: feed10.extra(dict(pig(140, h), can_eat=False, foods=["素食MIX"] * n), ["素食MIX"], RT.PRICE, now, dict(grown_eats=True))
+            assert plan(158, -1, dt.datetime(2026, 12, 30, 13)) is None and plan(158, -1)["stay"] > 0 and plan(150, 60)["stay"] == 0
+            assert [feed10.rush(pig(140, h)["breed"], now) for h in (-1, 2, 4, 50, 52)] == [False, False, True, True, False]
+            assert (fussy(2, 7), fussy(4, 5), fussy(4, 4), fussy(52, 4)) == ("素食MIX", "素食MIX", None, None if 6 * RT.PRICE["素食MIX"] > feed10.MAX_COST else "素食MIX")
+            event_board.limited = lambda t=None: None
+            assert fussy(4, 4) == "素食MIX", "平常:長成前餵 5 次、長成後再補 1 次"
             week("money", task("出貨2隻160kg以上的豬", 0, 2), at="2026-12-30 09:01")
             pick = lambda pigs, t=now, ok=lambda q: True: sorted(W.kg_picks("money", pigs, lambda q: foods, RT.PRICE, ok, t))
             herd = [pig(140, 6, 1), pig(152, 30, 2), pig(150, 30, 3), pig(158, -1, 4)]
