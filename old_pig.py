@@ -1,4 +1,4 @@
-r"""養一頭老豬(圖鑑 #900,算在 186 種裡;只有 BLUE)(2026-12-23)。
+r"""養一頭老豬(圖鑑 #900,算在 186 種裡)(2026-12-23)。平常只有 BLUE、收集過就不養;集章活動指定老豬時(event_stamps.py),兩個帳號都再養一頭。
 
 遊戲規則(libcocos2dcpp.so 的 pigGetOld 反組譯):現在時間 − 進貨時間 > 成長時數 + 48 小時 → 品種直接變成 900。
 跟餵食、體重都無關;木屑地板不會讓這 48 小時變快。程式平常一長成就出貨,所以永遠拿不到。
@@ -8,7 +8,7 @@ r"""養一頭老豬(圖鑑 #900,算在 186 種裡;只有 BLUE)(2026-12-23)。
 保險:超過預計時間 GIVE_UP_H 小時還沒變 → 叫 AI、關掉、那頭照常出貨。
     python old_pig.py            印狀態(不碰遊戲)
     python old_pig.py on / off
-狀態檔 old_pig_state.json
+狀態檔 old_pig_state.json(賺錢號 old_pig_state_money.json,routine.py 換 STATE)
 """
 import datetime as dt
 import json, os, sys
@@ -48,9 +48,9 @@ def collected():
     return B.collected()
 
 
-def needed(st, got):
-    """還要不要養:開著、沒出過老豬、圖鑑沒有。圖鑑讀不到(空的)→ 不養。"""
-    return st["mode"] == "on" and not st["done"] and bool(got) and PNO not in got
+def needed(st, got, end=None, usual=True):
+    """還要不要養:開著、沒出過老豬、圖鑑沒有。圖鑑讀不到(空的)→ 不養。end = 集章活動要老豬,到這時候為止(收集過、出過都再養一頭)。"""
+    return bool(end and got) or usual and st["mode"] == "on" and not st["done"] and bool(got) and PNO not in got
 
 
 def due(q, now):
@@ -82,12 +82,12 @@ def overdue(q, now=None, st=None):
     return x
 
 
-def take(q, now=None, st=None, got=None):
-    """這頭正要出貨,要不要留下來養成老豬 → 說明文字(已記進狀態檔);不要 → None。"""
+def take(q, now=None, st=None, got=None, end=None, usual=True):
+    """這頭正要出貨,要不要留下來養成老豬 → 說明文字(已記進狀態檔);不要 → None。end、usual 同 needed。"""
     st, now = st or load(), now or dt.datetime.now()
     got = collected() if got is None else got
     b = q.get("breed") or {}
-    if st["pig"] or not needed(st, got) or q.get("sick") or not q.get("shippable") or q.get("place") not in ("0", None):
+    if st["pig"] or not needed(st, got, end, usual) or q.get("sick") or not q.get("shippable") or q.get("place") not in ("0", None):
         return None
     n = int(q.get("bType") or 0)
     import breed_routes as B
@@ -98,10 +98,12 @@ def take(q, now=None, st=None, got=None):
     if not 0 < (b.get("price") or 0) <= MAX_PRICE or not b.get("lifespan_h") or not q.get("arrival"):
         return None
     t = due(q, now)
+    if end and t > end - dt.timedelta(hours=1):     # 活動結束前變不了
+        return None
     st["pig"] = dict(no=q["no"], name=b["name"], bType=n, since=now.strftime(FMT), due=t.strftime(FMT))
     note(st, f"留下 {b['name']} no{q['no']},預計 {t:%m-%d %H:%M} 變老豬", now)
     save(st)
-    return f"預計 {t:%m-%d %H:%M} 變老豬(圖鑑 #900),到時再出貨"
+    return f"預計 {t:%m-%d %H:%M} 變老豬({'集章活動要的' if end else '圖鑑 #900'}),到時再出貨"
 
 
 def sync(nos, now=None):

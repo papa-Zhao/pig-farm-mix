@@ -23,7 +23,7 @@ TWICE = "2倍"
 # 種類 → (標題寫的名字, 玩法, 兩個 AI 帳號另外要說的)
 KINDS = {"體重": ("總體重", "出貨的豬加起來夠重就有獎", ""),
          "出貨": ("出貨頭數", "出貨頭數夠就有獎,指定的變裝豬 1 頭算 2 頭", ""),
-         "集章": ("集章", "出貨指定的 9 種豬來蓋章(哪 9 種看活動看板),出貨頭數夠也有獎", ";不會特地養指定的豬"),
+         "集章": ("集章", "出貨指定的 9 種豬來蓋章,出貨頭數夠也有獎", ";指定的 9 種會去狩獵場抓、自己養"),
          "骰子": ("幸運骰子", "出貨 1 頭得 1 顆骰子,到活動看板擲,湊滿道具可換豬的換裝動作;出貨頭數夠也有獎", ";骰子由 AI 去擲"),
          "賓果": ("賓果", "出貨 1 頭開 1 個號碼,連成線就有獎", ""),
          "排名": ("團體排名", "比出貨的種類數(老豬、病豬不算),排名獎看活動看板;出貨頭數夠也有獎", ";得獎要填寄送地址時會再通知你"),
@@ -89,10 +89,13 @@ def notice(e, now):
     else:
         ai, you = ("照常出貨", "") if e.get("kind") == TWICE else ("遊戲檔案裡沒有這一場,看板可以報名就會報", "")
     wait = e["src"] == "活動" and "prizes" not in e          # 官方頁還沒讀到
+    import event_stamps
+    nine = event_stamps.names(e) if e.get("kind") == "集章" and e["src"] == "活動" else None
     what = [("時間", day(a) + (f" ~ {day(e['end'])}" if e.get("end") else " 開始") + ("(照以前的規律,官方還沒公布)" if wait else "")),
             ("領獎", f"到 {day(e['claim_to'])}" if e.get("claim_to") else ""),
             ("玩法", how or "看活動看板"),
             ("獎勵", "官方還沒公布" if wait else "".join(f"<br>• {x}" for x in e.get("prizes") or [])),
+            ("指定的豬", "" if nine is None else "、".join(nine) or "看小屋看板上的集章卡"),
             ("算 2 頭", "、".join(e.get("double") or []))]
     rows = lambda x: "<br>".join(f"<b>{k}</b>{'' if v.startswith('<br>') else ' '}{v}" for k, v in x if v)
     more = {"活動": "圖和細節:點遊戲小屋上方的活動看板", "網頁": "開始後點遊戲小屋上方的活動看板有細節"}.get(e["src"])       # 看板開始前 3 天就有預告;狩獵場的那幾天看板是空的

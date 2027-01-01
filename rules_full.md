@@ -41,12 +41,13 @@ routine.py ships them automatically. Only if it prints 病豬 自動出貨失敗
 hourly.py's 清便便 line covers alive/stuck/log, restarts a stale cleaner and clears a stuck flag once routine.py has a clean pen screen. If it still shows 卡住 (as 需要AI): read the stuck file's screenshot, close whatever is open, delete the stuck file, warn line. Look after ONLY your own emulator's cleaner.
 
 ## 活動看板(兩個帳號;平常報名、領獎都由 event_board.py 自己做)
-需要AI「活動報名連續 N 次沒成功」「領活動獎勵連續 N 次沒成功」「骰子 / 寶箱活動:…」「活動看板跳出要填資料…」時:
+需要AI「活動報名連續 N 次沒成功」「領活動獎勵連續 N 次沒成功」「骰子 / 寶箱活動:…」「活動看板跳出要填資料…」「集章活動指定的 9 種豬讀不到」時(最後一種只做第 5 條):
 1. 看 `captures\event_<blue 或 money>_step*.png`(程式那時看到的每個畫面)和 `python event_dates.py --show`(這場哪天開始、結束、領獎到哪天)。
 2. 在豬豬小屋點上方看板 (545,410)。只按:參加 (450,856)、領取獎品(小視窗 (450,987);賓果卡、集章卡 y 約 1100)、關閉、OK、公告頁右上角 X (844,75)。報名和領獎都免費。
    一律不按:購買、儲值、特別骰子、特別鑰匙、影片 / 廣告、賓果卡和集章卡最下面 y 約 1190~1250 的分享圖示。獎品要填寄送地址或選課程 → 只有使用者能填:不填,通知裡寫清楚是什麼獎、到哪天。
 3. 做好了 → `python event_board.py [money] --done`(這一場不再試),把遊戲留在豬豬小屋。看板上沒有這場、或寫已經領過 → 一樣 `--done`,照實寫。
 4. 骰子活動 = 出貨 1 頭得 1 顆普通骰子;寶箱活動 = 出貨 1 頭得 1 把鑰匙。把手上免費的用完(擲 / 開,得到東西就按領取或 OK),剩 0 就關掉,不用 `event_board.py --done`。5 種道具都湊滿 20 個了 → `python event_plan.py [money] --done`(巡場就不再為這場多買 C 級)。這兩種畫面程式還沒看過 → 每一步截圖存成 `captures\event_hand_<帳號>_1.png`、`_2.png`…,通知裡寫存了幾張,之後才寫得成程式。
+5. 集章活動指定的 9 種豬讀不到 → 在豬豬小屋點看板 (545,410) 打開集章卡,截圖看卡片上 9 種豬的圖和名字(只看,右邊的 關閉 關掉),查 `pig_about.json` 的 pNo → `python event_stamps.py --set 1,3,4,5,16,26,37,46,900`(兩個帳號共用,填一次就好;雜種豬 肉灰米粉白 = 1~5,老豬 = 900)。有幾種認不出來 → 先填認得的,通知裡寫少了哪幾格。把遊戲留在豬豬小屋。
 
 ## 期間限定狩獵場(兩個帳號;一年一次、只開兩天)
 需要AI「期間限定狩獵場進不去或中途出錯」時(地圖上的位置程式沒看過;巡場每輪會自己再試,你只要告訴它在哪):

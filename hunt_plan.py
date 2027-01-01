@@ -354,7 +354,7 @@ def keep_table(plan):
         for (rare, picky, exer), cs in sorted(groups.items(), key=lambda kv: (kv[0][0], str(kv[0][1]), kv[0][2])):
             p = sum(c["value"] == 2 for c in cs) / len(cs)
             mean = {s: sum(worth(c, s) for c in cs) / len(cs) for s in "♀♂"}
-            stage = {s: 4 if plan.get("reroll") and not p else next((i for i in (1, 2) if w > 0 and w >= bar[i]), 3) for s, w in mean.items()}
+            stage = {s: 4 if plan.get("reroll") and not p or not plan["last_keep"] and w <= 0 else next((i for i in (1, 2) if w > 0 and w >= bar[i]), 3) for s, w in mean.items()}
             for s in (["♀♂"] if stage["♀"] == stage["♂"] else "♀♂"):
                 w = mean[s[0]]
                 note = (f"{p:.0%} 沒收過" if p else f"{sum(max(0, c['net']) for c in cs) / len(cs):.0f}pt") if plan.get("event") else "配種用" if w and not p else f"{p:.0%}"
@@ -372,7 +372,7 @@ def keep_lines(plan):
 
 
 def keep_rule(plan):
-    return ("留的條件:這一組平均的價值 ≥ 放生、用剩下的繩子繼續抓的期望值(括號 = " + ("沒收過的機率,都收過的寫平均淨利;樣子對不上的新豬一定留" if plan.get("event") else "新圖鑑機率") + ");"
+    return ("留的條件:這一組平均的價值 ≥ 放生、用剩下的繩子繼續抓的期望值(括號 = " + ("沒收過的機率,都收過的寫平均淨利;樣子對不上的新豬一定留" if plan.get("event") else "活動要的機率" if plan.get("want") else "新圖鑑機率") + ");"
             + ("券夠,確定收過的都放生、再打一場" if plan.get("reroll") else "最後一繩抓到的一律留" if plan["last_keep"] else "最後一繩沒價值也放生"))
 
 
@@ -395,22 +395,23 @@ def picky_label(foods):
     return {0: "不挑食", 1: "挑食", 2: "有點挑食"}.get(len(foods), "有點挑食")
 
 
-def build(account, field, ticket, owned=(), last_keep=True):
+def build(account, field, ticket, owned=(), last_keep=True, want=None):
+    """want = 只要這幾種(集章活動的指定豬,event_stamps.py):其他的都不值錢,最後一繩抓到別的也放生;圖鑑收過沒有、廣場裡有沒有都不管。"""
     if field not in FIELDS + GLOBAL or ticket not in TICKETS:
         raise SystemExit(f"場地要 {FIELDS + GLOBAL} 之一,券別要 普通/稀有")
     rows = section(field, ticket)
     have, read_at = collected(account)
-    owned = set(owned) | plaza_owned(account)
-    ab, par = about(), parents(account, have)
+    owned = set(owned) | (set() if want else plaza_owned(account))
+    ab, par = about(), {} if want else parents(account, have)
     cands = []
     for r in rows:
         if r["unlock"]:                         # 全圖鑑後才出現(皇后豬/國王豬)→ 現在不會出現
             continue
         info = ab.get(r["pNo"]) or pig_list_row(r["pNo"])
-        value = 0 if r["pNo"] in have else (1 if r["pNo"] in owned else 2)
+        value = (2 if r["pNo"] in want and r["pNo"] not in owned else 0) if want else 0 if r["pNo"] in have else (1 if r["pNo"] in owned else 2)
         cands.append(dict(pNo=r["pNo"], name=r["name"], color=r["color"], rare=r["rare"],
                           picky=picky_label(info["foods"]), foods=info["foods"], exer=info["exer"],
-                          price=info["price"], value=value, uniq=value == 2 and unique_field(r["pNo"]) is not None, buy=info.get("buy", True),
+                          price=info["price"], value=value, uniq=value == 2 and not want and unique_field(r["pNo"]) is not None, buy=info.get("buy", True),
                           life=info.get("life"), parent=par.get(r["pNo"])))
     colors = {}
     for c in cands:
@@ -425,7 +426,7 @@ def build(account, field, ticket, owned=(), last_keep=True):
                           avg_price=round(sum(c["price"] for c in cs) / n),
                           new_names=[f"#{c['pNo']}{c['name']}" + ("*" if not c["buy"] else "") for c in new]))
     plan = dict(account=account, field=field, ticket=ticket, ticket_btn=TICKETS[ticket],
-                codex_read_at=read_at, owned_now=sorted(owned), last_keep=last_keep, colors=order, candidates=cands)
+                codex_read_at=read_at, owned_now=sorted(owned), last_keep=last_keep and not want, want=sorted(want or ()), colors=order, candidates=cands)
     rank(plan)
     return plan
 
@@ -464,7 +465,7 @@ def judge(plan, color, rare, picky, exer, sex=None, rest=(), left=0, monthly=Non
     o = odds(plan)
     f = o.known(rest)
     again = (o.best(f, left) if f else o.typical(left, max(1, PIGS - ROPES + left)))[0]
-    return not again_hunt and (w > 0 and w >= again or not again), round(p_new, 3), m, w, again
+    return not again_hunt and (w > 0 and w >= again or not again and plan["last_keep"]), round(p_new, 3), m, w, again
 
 
 def main():

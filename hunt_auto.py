@@ -25,6 +25,7 @@ ap.add_argument("account", choices=("blue", "money"))
 ap.add_argument("field")
 ap.add_argument("ticket")
 ap.add_argument("--no-last-keep", action="store_true")
+ap.add_argument("--want", default="", help="只抓這幾種 pNo,逗號分隔(集章活動的指定豬,event_stamps.py);抓到別的放生")
 ap.add_argument("--wait-lock", type=float, default=10, help="別人的 lock 最多等幾分鐘")
 ap.add_argument("--dry", action="store_true")
 ap.add_argument("--force", default="", help="測試用:每一繩的指令,逗號分隔。miss=故意丟空、release=瞄最不需要的顏色,"
@@ -1235,7 +1236,8 @@ def hunt(plan):
         nm = f"#{kept.get('bType')} {kept.get('name')}" if kept.get("bType") else f"{kept['color']}豬"
         have = plan["have"] if plan.get("event") else hunt_plan.collected(A.account)[0]
         new = kept.get("bType") and kept["bType"] not in have
-        parts.append(f"留 {nm}★{kept['rare']}" + (("(沒收過的活動豬)" if plan.get("event") else "(新圖鑑)") if new else ""))
+        parts.append(f"留 {nm}★{kept['rare']}" + (("(沒收過的活動豬)" if plan.get("event") else "(新圖鑑)") if new else "")
+                     + ("(集章活動要的)" if str(kept.get("bType")) in A.want.split(",") else ""))
     if released:
         parts.append("放生 " + "、".join(f"{r['color']}★{r['rare']}{r['picky'] or ''}" for r in released))
     if not kept and not released:
@@ -1302,7 +1304,7 @@ def _main():
             left = (lim[1] - datetime.datetime.now()).total_seconds() / 3600 if lim and year else None
             plan = event_pigs.plan(A.account, owned, year, left=left, tickets=(hunt_state().get("tickets") or {}).get("EVENT"))
         else:
-            plan = hunt_plan.build(A.account, A.field, A.ticket, owned, not A.no_last_keep)
+            plan = hunt_plan.build(A.account, A.field, A.ticket, owned, not A.no_last_keep, [int(x) for x in A.want.split(",") if x])
         json.dump(plan, open(os.path.join(HERE, f"hunt_plan_{A.account}.json"), "w", encoding="utf-8"),
                   ensure_ascii=False, indent=1)
         log(f"{NAME} {A.field}{A.ticket}券 開始;顏色順序 " + " > ".join(

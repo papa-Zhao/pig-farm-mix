@@ -9,6 +9,7 @@ r"""活動期間先把活動做完(使用者 2027-01-01:「之後有活動時依
   - 進度從小屋的看板讀(巡場每輪最後讀一次);看板沒有數字的(賓果)、沒讀到的那幾輪,算自己的出貨紀錄。
   - 已經出的 + 小屋裡結束前會長成的夠了(多留 SPARE 頭)→ 馬上改回平常的養法。骰子、寶箱的道具越多越好 → 衝到結束。
   - 快結束了、或照現在的速度來不及 → 長成就出貨,不留著湊 10 次、也不養到 160kg。
+  - 集章另外要出貨指定的 9 種豬 → 怎麼湊在 event_stamps.py。
   - 活動券 2 倍不用報名、也沒有要拿滿的獎 → 照平常養。
 開始前 BEFORE_H 小時內長成的、開始了還沒報名成功的 → 先不出貨(報名前出的不算),最多等到開始後 LATE_H 小時。
 模擬(2027-01-01,照 12 月的實際速度跑 300 次):兩個帳號都約第 3~4 天拿滿最高獎;照平常養,賺錢號 6 天拿得滿的只有 0~2 成。
@@ -107,12 +108,16 @@ def ships(acc, since):
     return out
 
 
+def begin(acc, e):
+    """報名的時間(含秒):之後出的貨才算。"""
+    return max(event_board.load().get(acc, {}).get("joined_at") or "", key(e)) + ":00"
+
+
 def book(acc, e):
     """這一場的進度紀錄 {event, n = 看板上次的數字, at = 那時候};換場了 → 從報名的時候重新算。"""
     s = load(acc)
     if s.get("event") != key(e):
-        since = event_board.load().get(acc, {}).get("joined_at") or ""
-        s = dict({k: s[k] for k in ("off", "done", "kg") if k in s}, event=key(e), n=0, at=max(since, key(e)) + ":00")
+        s = dict({k: s[k] for k in ("off", "done", "kg") if k in s}, event=key(e), n=0, at=begin(acc, e))
     return s
 
 
@@ -208,12 +213,16 @@ def line(st):
 
 
 def short(acc, now=None):
-    """日報用的進度「45/80頭」;沒有活動 → ""。"""
+    """日報用的進度「45/80頭」、集章「45/50頭,指定 5/9 種,還差 …」;沒有活動 → ""。"""
     st = status(acc, (), now)
-    return f"{st['have']:g}" + ("" if st["more"] else f"/{st['target']}") + st["unit"] if st else ""
+    if not st:
+        return ""
+    import event_stamps
+    return f"{st['have']:g}" + ("" if st["more"] else f"/{st['target']}") + st["unit"] + (f",{x}" if (x := event_stamps.text(acc, now)) else "")
 
 
 def main():
+    import event_stamps
     sys.stdout.reconfigure(encoding="utf-8")
     now, acc = dt.datetime.now(), "money" if "money" in sys.argv else "blue"
     s = load(acc)
@@ -226,7 +235,8 @@ def main():
     for a, name in NAME.items():
         st = status(a, (), now)
         print(f"{name}:" + ("活動期間不改養法(--on 再打開)" if load(a).get("off") else "現在沒有要衝的活動" if not st else
-                            line(st) + ("" if st["more"] or not st["need"] else f",還要約 {st['need']} 頭(沒扣小屋裡的)") + f",到 {st['e']['end']:{FMT}}"))
+                            line(st) + ("" if st["more"] or not st["need"] else f",還要約 {st['need']} 頭(沒扣小屋裡的)") + f",到 {st['e']['end']:{FMT}}")
+              + (f"\n  {x}" if st and (x := event_stamps.text(a, now)) else ""))
     for e in event_dates.events():
         if e["start"] > now:
             n, unit = goal(dict(e, kind=e.get("kind") or ""))

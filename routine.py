@@ -36,6 +36,8 @@ from mumu_mem import read, IS_BLUE
 
 HERE = C.HERE
 STATE = os.path.join(HERE, "farm_state.json" if IS_BLUE else "money_state.json")
+if not IS_BLUE:
+    old_pig.STATE = os.path.join(HERE, "old_pig_state_money.json")      # 兩個帳號的巡場可能同時在跑,各記各的
 SHOT = os.path.join(HERE, "captures", "routine_ai.png" if IS_BLUE else "routine_money.png")
 FOOD_X = {"雜糧": 55, "素食MIX": 168, "紅薯": 280, "玉米": 392, "草本飼料": 505, "橡子": 617, "高級MIX": 730, "松露": 842}
 PRICE = {"雜糧": 0, "素食MIX": 100, "紅薯": 100, "玉米": 300, "草本飼料": 400, "橡子": 400, "高級MIX": 800, "松露": 1000}
@@ -829,9 +831,7 @@ def male_keep(name, q):
 
 
 def aging(q):
-    """BLUE 正在養的老豬候選(old_pig.py)→ 預計變老的時間;不是 → None。讀狀態出錯 → None(照常出貨)。"""
-    if not IS_BLUE:
-        return None
+    """正在養的老豬候選(old_pig.py;賺錢號只有集章活動指定老豬時才養)→ 預計變老的時間;不是 → None。讀狀態出錯 → None(照常出貨)。"""
     try:
         return old_pig.keeping(q)
     except Exception as e:                      # noqa: BLE001
@@ -840,20 +840,31 @@ def aging(q):
 
 
 def ship_last(pen, q):
-    """不留種、真的要賣了:先看要不要留下來養成老豬(BLUE,一次一頭),不用才出貨。"""
-    if IS_BLUE and not DRY:
+    """不留種、真的要賣了:先看要不要留下來養成老豬(BLUE,或集章活動要的;一次一頭),不用才出貨。"""
+    end = STAMP["end"] if old_pig.PNO in stamps() else None
+    if (IS_BLUE or end) and not DRY:
         try:
-            why = old_pig.take(q)
+            why = old_pig.take(q, got=None if IS_BLUE else collected_money(), end=end, usual=IS_BLUE)
         except Exception as e:                  # noqa: BLE001
             why = None
             say(f"養老豬判斷失敗({str(e)[:60]})→ 照常出貨")
         if why:
             say(f"養老豬 {q['breed']['name']} no{q['no']}:{why}")
             return False
+    return ship_old(pen, q)
+
+
+def ship_old(pen, q):
+    """出貨;是老豬 → 記下養成了。"""
     ok = ship(pen, q)
-    if ok and IS_BLUE and not DRY and q.get("bType") == old_pig.PNO:
+    if ok and not DRY and q.get("bType") == old_pig.PNO:
         old_pig.shipped(q)
     return ok
+
+
+def collected_money():
+    import hunt_plan
+    return hunt_plan.collected("money")[0]
 
 
 def ship_or_keep(pen, q):
@@ -868,6 +879,12 @@ def ship_or_keep(pen, q):
     name = (q.get("breed") or {}).get("name")
     if aging(q):                                # 2026-12-23:養老豬中的那頭不賣、不進廣場
         return False
+    if q.get("bType") in stamps():              # 2027-01-01:集章活動還差的指定豬 → 直接出貨,不放廣場、不養老豬
+        say(f"集章活動要的:{name} no{q['no']} → 直接出貨")
+        ok = ship_old(pen, q)
+        if ok and not DRY:
+            stamps().discard(q["bType"])
+        return ok
     if (p := HEAVY.get(q["no"])) and (grow_weight.kg(q) or 0) >= p["need"]:
         say(f"週任務:{name} no{q['no']} {grow_weight.kg(q)}kg,夠重了 → 直接出貨")
         return ship(pen, q)
@@ -998,7 +1015,7 @@ def rivals(pen, q, food, pigs):
     spots = (FOOD_DROP[0] - (C.PAGE_SHIFT if x < C.EDGE else 0), FOOD_DROP[1]), (x, y)
     out = []
     for g in pigs:
-        if g["no"] != q["no"] and would_eat(g, food) and (PRICE[food] >= DEAR or heavy(g)):
+        if g["no"] != q["no"] and would_eat(g, food) and (PRICE[food] >= DEAR or heavy(g) or g["no"] in STARVE):
             gx, gy = where(pen, g)
             if min((gx - a) ** 2 + (gy - b) ** 2 for a, b in spots) < NEAR ** 2:
                 out.append(g["no"])
@@ -1008,7 +1025,7 @@ def rivals(pen, q, food, pigs):
 def next_to_feed(pen, line, pigs):
     """line = 照原本順序排好的 [(…, no, q, food)] → 第一頭旁邊沒有誰會吃錯的;都有 → None(等牠們走開)。
     2026-12-29:兩份 800pt 的高級MIX 一落地就被旁邊餓著的豬吃掉;先餵旁邊那頭(免費雜糧),牠飽了就不會搶。"""
-    if guarded(line[0][3]) or not any(PRICE[t[4]] >= DEAR or heavy(t[3]) for t in line):
+    if guarded(line[0][3]) or not STARVE and not any(PRICE[t[4]] >= DEAR or heavy(t[3]) for t in line):
         return line[0]
     return next((t for t in line if not rivals(pen, t[3], t[4], pigs)), None)
 
@@ -1069,6 +1086,35 @@ def weight_cap(pig):
 
 
 ACCOUNT = "blue" if IS_BLUE else "money"
+STAMP = {}                                # 集章活動(event_stamps.py):want = 還差的指定豬 {pNo}(一輪讀一次,出貨了就劃掉)、end = 活動結束時間
+STARVE = {}                               # {no: 要變成的雜種豬 pNo}:這幾頭不餵,長成就會變(2027-01-01)
+
+
+def stamps():
+    """集章活動還差的指定豬 {pNo};沒有集章、不知道名單、讀不到 → 空的。"""
+    if "want" not in STAMP:
+        STAMP.update(want=set(), end=None)
+        try:
+            import event_stamps
+            e, _ = event_stamps.now_on(ACCOUNT)
+            STAMP.update(want=set(event_stamps.missing(ACCOUNT)), end=e and e["end"])
+        except Exception as e:            # noqa: BLE001  活動資料壞了不影響巡場
+            say(f"集章活動讀不到({str(e)[:60]})→ 照平常養")
+    return STAMP["want"]
+
+
+def pick_starve(pigs, parents=()):
+    """集章活動指定的雜種豬:挑同顏色的便宜小豬不餵,長成就會變成雜種豬(event_stamps.sources)。每次重讀小屋都重挑:搶到飼料、養成了的就換一頭。"""
+    STARVE.clear()
+    if not stamps():
+        return
+    try:
+        import event_stamps
+        STARVE.update(event_stamps.sources(ACCOUNT, [q for q in pigs if "no" in q and q.get("breed") and q["no"] not in parents], stamps()))
+    except Exception as e:                # noqa: BLE001
+        say(f"集章活動挑豬失敗({str(e)[:60]})→ 照平常餵")
+
+
 HEAVY = {}                                # 週任務「出貨 N 隻 160kg 以上」這輪挑中的 {no: weekly_goal.kg_plan 的結果}(2026-12-29)
 
 
@@ -1085,7 +1131,7 @@ def pick_heavy(pigs, parents=()):
 def heavy_ok(q):
     """這頭可以拿來養重:體重沒有別的條件、不用放牧、不是要留著配種或養老豬的。"""
     b = q["breed"]
-    if q.get("sick") or b.get("unknown") or b.get("eat_max") or (b.get("exer") and not q.get("exer_done")) or q.get("bType") in grow_weight.LIMIT \
+    if q["no"] in STARVE or q.get("sick") or b.get("unknown") or b.get("eat_max") or (b.get("exer") and not q.get("exer_done")) or q.get("bType") in grow_weight.LIMIT \
             or grow_weight.failing(q) or aging(q):
         return False
     if not IS_BLUE:
@@ -1126,6 +1172,8 @@ def weight_food(pig):
 
 def pick_food(pig):
     b = pig["breed"]
+    if pig.get("no") in STARVE:
+        return None
     likes = [f for f in b["likes"] if f in FOOD_X]
     if b.get("unknown"):                  # 沒資料的新活動豬:只餵免費雜糧,不花 pt
         return "雜糧" if len(pig.get("foods") or []) < b["need"] else None
@@ -1510,6 +1558,8 @@ def _main():
             return None
         if wait:
             return f"活動 {wait:%m-%d %H:%M} 開始,報名了再出貨(報名前出的不算)"
+        if q.get("bType") in stamps():
+            return None                    # 集章活動要的 → 長成就出貨
         if w := weight_plan(q) if q["no"] in HEAVY else None:
             return f"週任務要 {w['need']:.0f}kg,現在 {w['kg']:.1f}kg,繼續餵{w['food']}(約再 {w['stay']:.0f} 小時)"
         if q["sex"] == "♀" and (keep_routes(q.get("bType")) if IS_BLUE else True):
@@ -1529,7 +1579,7 @@ def _main():
             feed10.sold(q["no"], q["breed"]["name"], q["breed"]["price"], w, LAST_GAIN, time.strftime("%m-%d %H:%M"))
         return r
 
-    if IS_BLUE and not DRY:                # 2026-12-23:養老豬(old_pig.py)
+    if not DRY:                            # 2026-12-23:養老豬(old_pig.py)
         try:
             old_pig.sync({q["no"] for q in pigs + ranch if "no" in q})
             for q in known:
@@ -1538,6 +1588,7 @@ def _main():
         except Exception as e:            # noqa: BLE001
             say(f"養老豬狀態更新失敗:{str(e)[:80]}")
     pick_boar(known + ranch)
+    pick_starve(known, parents)
     pick_heavy(known, parents)
     tried = {q["no"] for q in known if q["shippable"]}
     if not a.no_ship:
@@ -1588,6 +1639,7 @@ def _main():
                     if "no" in q and q.get("breed"):
                         groups.setdefault(q["tex"], []).append(q)
                 known = [q for g in groups.values() for q in g]
+                pick_starve(known, parents)
             todo = []
             for q in known:
                 if (q["shippable"] and q["no"] not in held and not aging(q)) or not q["can_eat"] or q["no"] in skipped \
@@ -1718,6 +1770,8 @@ def _main():
         eat = "可餵" if q["can_eat"] else f"{q['eat_in_min']}分後可餵"
         if not pick_food(q):
             eat = "已達標不再餵"
+        if q["no"] in STARVE:             # hourly.py(event_stamps.coming)讀這一格
+            eat = f"不餵→{M.breeds()[STARVE[q['no']]]['name']}"
         vac = "疫苗?" if q["vac_uncertain"] else ("疫苗✓" if q["vaccinated"] else "疫苗✗")
         say(f"  no{q['no']} {q['sex']} {b['name']}★{b['rare']} p{q['bType']} {vac}"
             f" ({q['x']},{q['y']}) {picky} 餵{b['fed_ok']}/{b['need']} {eat}"

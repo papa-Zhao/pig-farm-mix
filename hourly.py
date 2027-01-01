@@ -315,7 +315,7 @@ def hunt_plan_lines(pick):
         plan = pick["plan"]
         pad = lambda s: s + "　" * max(0, 3 - len(s))       # 顏色名 2~3 字,用全形空白對齊
         lines.append("  瞄準順序:")
-        lines += [f"    {i}. {pad(o['color'])}  新圖鑑 {o['new']}/{o['n']}"
+        lines += [f"    {i}. {pad(o['color'])}  {'活動要的' if plan.get('want') else '新圖鑑'} {o['new']}/{o['n']}"
                   + (f"(地區唯一:{'、'.join(o['uniq_names'])})" if o.get("uniq") else "") for i, o in enumerate(plan["colors"], 1)]
         lines.append("  " + hunt_plan.AIM_RULE)
         lines.append("  " + hunt_plan.keep_rule(plan))
@@ -382,6 +382,8 @@ def run_hunt(c, pick, did, need):
         args += ["--mushroom", pick["mushroom"]["color"]]
     if pick.get("apple"):
         args += ["--apple", pick["apple"]]
+    if pick.get("want"):                        # 集章活動指定的豬:只留這幾種
+        args += ["--want", ",".join(str(n) for n in pick["want"])]
     try:
         code, o = run_py(c, args, timeout=HD.MAX_MIN * 60 + 300)
     except subprocess.TimeoutExpired:
@@ -482,7 +484,7 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
 
     slots = lambda: 0 if hold else max(0, cap - pen_n) if cap and pen_n is not None else 0
     t0, hunted, hunt_kept, can_hunt, ev_ok, later = time.strftime("%Y-%m-%d %H:%M"), [], set(), True, True, []      # ev_ok:活動場這輪沒出過錯;later:要叫醒 AI、但不擋這輪進貨的事
-    plan_ok = auto                              # 這輪還可以為當期活動進貨(event_first_slot)
+    plan_ok, stamp_n = auto, 0                  # 這輪還可以為當期活動進貨、已經為集章活動打了幾場狩獵(event_first_slot)
     # 2026-12-22:在養的品種看這一輪的現況(買到新豬會更新),不用狀態檔裡早就離開的豬
     # 2026-12-26:現況不含這一輪狩獵剛留下的豬 → 另外加(hunt_kept),同一輪第二次狩獵才不會再瞄同一種
     owned = lambda: {int(x) for x in re.findall(r"^  no\d+ \S+ .+?★\d p(\d+) ", out, re.M)} | hunt_kept
@@ -531,21 +533,45 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
         ev_ok = ev.get("rc") == "0"
         if kept:
             pen_n, fresh = pen_n + 1, fresh + 1
-            try:                                # 同一輪的下一場別再抓同一種
-                hunt_kept.update(hunt_daily.kept_since(account, t0) if lim and slots() > 0 else ())
-            except Exception as e:              # noqa: BLE001
-                print(f"讀剛留下的豬品種失敗:{str(e)[:60]}")
+            hunt_kept.update(event_kept() if lim and slots() > 0 else ())
+
+    def event_kept():
+        """這一輪狩獵剛留下的豬是什麼品種(下一場別再抓同一種);讀不到 → 空的。"""
+        try:
+            import hunt_daily
+            return hunt_daily.kept_since(account, t0)
+        except Exception as e:                  # noqa: BLE001
+            print(f"讀剛留下的豬品種失敗:{str(e)[:60]}")
+            return ()
 
     def event_first_slot():
         """當期活動還沒拿滿最高獎 → 空位先買最快能變成進度的那一級(event_plan.py,兩帳號;使用者 2027-01-01:「優先完成當期活動」)。
-        回傳 None = 不用(沒有活動、已經夠了、這輪買不成過),True = 買到了,False = 買到一半失敗(這輪別再進貨)。"""
-        nonlocal plan_ok
+        集章活動還差指定的豬 → 先去狩獵場抓(event_stamps.py,一輪最多 PER_RUN 場)。
+        回傳 None = 不用(沒有活動、已經夠了、這輪買不成過),True = 買到了 / 打完一場狩獵,False = 買到一半失敗、狩獵後回不到小屋(這輪別再進貨)。"""
+        nonlocal plan_ok, stamp_n, pt, pen_n, fresh
+        o = b = None
         try:
-            import event_plan
-            b = event_plan.buy(account, [x[4] for x in pen_now(out)], free()) if plan_ok else None
+            import event_plan, event_stamps
+            have = owned() | event_stamps.coming(out)
+            o = event_stamps.option(account, free(), have) if plan_ok and can_hunt and stamp_n < event_stamps.PER_RUN else None
+            b = (event_plan.buy(account, [x[4] for x in pen_now(out)], free()) or event_stamps.buy(account, have, free())) if plan_ok and not o else None
         except Exception as e:                  # noqa: BLE001  活動判斷壞了 → 照平常進貨
             print(f"活動進貨判斷失敗,照平常進貨:{str(e)[:80]}")
-            b = None
+        if o:
+            print("\n".join(hunt_plan_lines(o)))
+            stamp_n += 1
+            hunted.append(o["btn"])             # 平常的狩獵一輪最多幾次,連這幾場一起算
+            kept, spent, _ = run_hunt(c, o, did, need)
+            event_stamps.hunted(account, o)
+            if o.get("rc") != "0":
+                stamp_n = event_stamps.PER_RUN  # 進不去、沒券、出錯 → 這輪不再試;空位照樣買,平常的狩獵不受影響
+            if spent:
+                pt -= spent
+                did.append(f"買 NORMAL 狩獵券(-{spent}pt)")
+            if kept:
+                pen_n, fresh = pen_n + 1, fresh + 1
+                hunt_kept.update(event_kept() if slots() > 0 else ())
+            return not any("回不到" in x for x in need)
         plan_ok = False                         # 一輪問一次就好:一次買到夠
         if not b:
             return None
@@ -670,7 +696,9 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
                 event_hunt(ev)
             if slots() > 0 and not any("回不到" in x for x in need):
                 hunt_mission()
-        ok = event_first_slot() if slots() > 0 and not st.get("user_here") and not any("回不到" in x for x in need) else None      # 當期活動要的先買,剩下的空位照平常
+        ok = None                               # 當期活動要的先抓、先買,剩下的空位照平常
+        while slots() > 0 and not st.get("user_here") and not any("回不到" in x for x in need) and (ok := event_first_slot()):
+            pass
         for grade, price in sorted(strategy.GRADE_PRICE.items(), key=lambda x: -x[1]) if ok is not False and not st.get("user_here") else ():
             n = min(slots(), max(0, free() // price)) if price <= top and not any("回不到" in x for x in need) else 0
             if n <= 0:
@@ -994,6 +1022,15 @@ def start(money, auto=False):
         print(f"借公豬配種失敗:{str(e)[:80]}")
         more_ai += crash_note(st, "codex_breed.py", type(e).__name__)
         st["pt_unsure"] = True
+    try:                                    # 2027-01-01:集章活動指定哪 9 種豬,開始前 6 天起從遊戲的活動表讀(event_stamps.py;只有賺錢號讀得到整張表)
+        import event_stamps
+        if money and not late() and not any("回不到" in x for x in more_ai) and event_stamps.due():
+            _, o = run_py(c, ["event_stamps.py", "money", "--read"], timeout=120)
+            print(o.strip())
+            did += re.findall(r"^自動:(.*)$", o, re.M)
+            more_ai += re.findall(r"^需要AI:(.*)$", o, re.M)
+    except Exception as e:                  # noqa: BLE001  名單沒讀到不影響巡場
+        print(f"集章名單沒讀到:{str(e)[:80]}")
     try:                                    # 2026-12-23(使用者要求):有母豬懷孕、母豬用地板到期 → 買(5000pt,一週,生產時間減半)
         pt = buy_sow_floor(c, money, st, pt, did, more_ai)
     except Exception as e:                  # noqa: BLE001  地板沒買到不影響巡場
