@@ -197,7 +197,7 @@ EVENT_NEW = 100               # 沒收過的活動豬當成多值這麼多千 pt
 def worth(c, sex=None, uniq=UNIQ):
     """抓到候選 c 值多少。sex 不知道 → 公母平均;活動豬 = 淨利(千 pt),沒收過的先(2026-12-29)。"""
     if "net" in c:
-        return max(0, c["net"]) / 1000 + EVENT_NEW * (c["value"] == 2) * (1 + bool(c.get("monthly")))
+        return max(0, c["net"]) / 1000 + EVENT_NEW * (c["value"] == 2) * (1 + bool(c.get("monthly"))) + c.get("slot", 0)      # slot:期間限定狩獵場佔欄位的代價(event_pigs.plan)
     f, m = c.get("parent") or (0, 0)
     new = weight(c["pNo"]) * (uniq if c["uniq"] else 1) if c["value"] == 2 else 0
     return new + (f if sex == "♀" else m if sex == "♂" else (f + m) / 2)
@@ -272,7 +272,7 @@ _ODDS = {}
 
 def odds(plan):
     """同樣的候選只算一次(一輪巡場會排好幾次)。"""
-    key = repr([plan.get("sex")] + [(c["pNo"], c["color"], c["value"], c.get("uniq"), c.get("parent"), c.get("net")) for c in plan["candidates"]])
+    key = repr([plan.get("sex")] + [(c["pNo"], c["color"], c["value"], c.get("uniq"), c.get("parent"), c.get("net"), c.get("slot")) for c in plan["candidates"]])
     if key not in _ODDS:
         _ODDS[key] = Odds(plan)
     return _ODDS[key]
@@ -357,7 +357,7 @@ def keep_table(plan):
             stage = {s: next((i for i in (1, 2) if w > 0 and w >= bar[i]), 3) for s, w in mean.items()}
             for s in (["♀♂"] if stage["♀"] == stage["♂"] else "♀♂"):
                 w = mean[s[0]]
-                note = (f"{p:.0%} 沒收過" if p else f"{w * 1000:.0f}pt") if plan.get("event") else "配種用" if w and not p else f"{p:.0%}"
+                note = (f"{p:.0%} 沒收過" if p else f"{sum(max(0, c['net']) for c in cs) / len(cs):.0f}pt") if plan.get("event") else "配種用" if w and not p else f"{p:.0%}"
                 row[stage[s[0]]].append(f"★{rare}{picky or ''}{'要放牧' if exer else ''}{'' if len(s) > 1 else s}({note})")
         out.append(row)
     return out
@@ -453,7 +453,7 @@ def judge(plan, color, rare, picky, exer, sex=None, rest=(), left=0, monthly=Non
     m = [c for c in cs if ok(c)]
     if not m and plan.get("event"):             # 活動豬:樣子對不上任何一種 = 還沒有資料的新豬(12-22~12-29 放生了 4 頭這種的)
         import event_pigs
-        m = [event_pigs.UNKNOWN]
+        m = [dict(event_pigs.UNKNOWN, slot=event_pigs.LIMITED_BASE)]
     m = m or cs                                 # 全部篩掉 = 讀錯或資料有缺 → 退回整個顏色
     p = sum(c.get("prob") or 1 for c in m)
     p_new = sum((c.get("prob") or 1) * (c["value"] == 2) for c in m) / p if m else 0.0

@@ -18,7 +18,7 @@ r"""小豬狩獵自動化(真實狩獵場,用券):依 hunt_plan.py 的計畫選�
   (--in-lock --max-min 6,用巡場自己的 busy.lock);預約檔(--reserve / hunt_reserve_*.json)機制已拿掉。
   手動跑時小屋滿可加 --wait-slot N(每分鐘看一次,有空位才開始)。
 """
-import argparse, json, os, re, subprocess, sys, time
+import argparse, datetime, json, os, re, subprocess, sys, time
 
 ap = argparse.ArgumentParser()
 ap.add_argument("account", choices=("blue", "money"))
@@ -1283,7 +1283,8 @@ def _main():
             import event_board
             lim = event_board.limited()
             year = (lim[2] if lim else time.localtime().tm_year - 1) if A.field == event_pigs.LIMITED else None
-            plan = event_pigs.plan(A.account, owned, year)
+            left = (lim[1] - datetime.datetime.now()).total_seconds() / 3600 if lim and year else None
+            plan = event_pigs.plan(A.account, owned, year, left=left)
         else:
             plan = hunt_plan.build(A.account, A.field, A.ticket, owned, not A.no_last_keep)
         json.dump(plan, open(os.path.join(HERE, f"hunt_plan_{A.account}.json"), "w", encoding="utf-8"),

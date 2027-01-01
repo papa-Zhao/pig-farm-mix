@@ -370,9 +370,10 @@ def rent_for(RT, pz, pig, want, got, names, ab):
 
 
 def tend(RT):
-    import plaza
+    """接小豬、出貨、配新的。回傳要印的行。期間限定狩獵場開著時(hold)不配新的、小豬先不接,不然小豬會佔掉小屋的空位。"""
+    import event_board, plaza
     breed.PAIR_SHOT, breed.DONE_SHOT, breed.BORN_SHOT = (os.path.join(HERE, "captures", f"codex_{k}{SFX}.png") for k in ("pair", "done", "born"))
-    C, st, out, t0 = RT.C, load(), [], time.time()
+    C, st, out, t0, hold = RT.C, load(), [], time.time(), event_board.running()
     if st["mode"] != "on":
         return out
     if C.goto_tab("plaza") is None:
@@ -411,7 +412,9 @@ def tend(RT):
     # 1 接生、出貨(自己配的 + 接手的)
     for p in list(st["pigs"]):
         row, tag = rows.get(p["no"]), f"{p['name']} no{p['no']} {p['sex']}"
-        if p["sex"] == "♀" and row and row.get("isPair") == "1" and (p.get("user") or breed.minutes(p["paired"]) > breed.early_min(p)):      # 使用者幾點配的不知道 → 每輪都去看
+        if hold and p["sex"] == "♀" and row and row.get("isPair") == "1":
+            out.append(f"自動配種:{tag} 的小豬等 {hold:%m-%d %H:%M} 後再接{breed.HOLD_WHY}")
+        elif p["sex"] == "♀" and row and row.get("isPair") == "1" and (p.get("user") or breed.minutes(p["paired"]) > breed.early_min(p)):      # 使用者幾點配的不知道 → 每輪都去看
             r = pz.deliver(p["no"])
             if r == "ok":
                 p["born"] = True
@@ -479,7 +482,9 @@ def tend(RT):
     left = money_left() if MONEY else 99
     extra = 0 if MONEY else weekly_goal.sows("blue")       # 週任務還要多配幾次:配不出新圖鑑的一般 ♀ 也配(排在後面)
     pending = carrying(st["pigs"], rows, got)
-    for no, r in sorted(free.items(), key=lambda x: (not MONEY and x[1].get("sex") == "1" and not plan(int(x[1]["bType"]), got, pending), x[0])):
+    if hold:
+        out.append(f"自動配種:配種停到 {hold:%m-%d %H:%M}{breed.HOLD_WHY}")
+    for no, r in [] if hold else sorted(free.items(), key=lambda x: (not MONEY and x[1].get("sex") == "1" and not plan(int(x[1]["bType"]), got, pending), x[0])):
         if r.get("sex") != "1" or left <= 0 or time.time() - t0 > BUDGET:
             continue
         b = int(r["bType"])
@@ -529,7 +534,7 @@ def tend(RT):
         rows = pz.look()
         pending = carrying(st["pigs"], rows, got)
     medicine()
-    if not MONEY:                                  # 配完新圖鑑才看剩下誰沒人配;下一輪 breed.py 開始幫牠配
+    if not MONEY and not hold:                     # 配完新圖鑑才看剩下誰沒人配;下一輪 breed.py 開始幫牠配(停配時等公豬的時間不算)
         bst = breed.load()
         new = adopt(True, pending)
         for x in new:

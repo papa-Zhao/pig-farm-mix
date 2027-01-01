@@ -560,7 +560,7 @@ def t_event():
             row = lambda n, color, place: dict(pNo=n, name=f"新{n}", rare=3, eatable="", eat_times=1, eat_max=None, eatable_time=1, isExer=0, lifespan=8.0, price=3000,
                                                color=color, event=True, foods_zh=[], place=place, source="table")
             put("web.json", [row(1224, "灰色", [81]), row(1225, "米色", [98]), row(1221, "灰色", []) | dict(rare=4)])
-            put("new.json", {"1224": {"first": "2027-01-05 00:00"}})
+            put("new.json", {"1224": {"first": "2027-01-05 00:00"}, "1226": {"first": "2027-01-01 15:00"}})
             put("shipped.json", {"blue": [1186, 1221]})
             V._cache.pop("rows", None)
             nos = lambda *a: {r["pNo"] for r, _, _ in V.pool(*a)}
@@ -568,6 +568,16 @@ def t_event():
             assert {1221, 0, 1225, 1186} <= dec and not {1177, 1203, 1224} & dec, dec
             assert {1224, 1225} <= jan and not {1182, 1221, 0} & jan, jan
             assert {1182, 1219, 1221, 0} <= all26 and not {1177, 1186, 1224} & all26 and len(all26) == 24, all26
+
+            # 去年 12 月的月限定豬,今年 1 月的期間限定狩獵場才第一次抓到 → 還是去年的,取代「還沒有編號」的那一隻(2027-01-01)
+            web = json.load(open(E.WEB, encoding="utf-8"))
+            put("web.json", web + [row(1226, "白色", [92]) | dict(isExer=1)])
+            V._cache.pop("rows", None)
+            assert nos(None, 2026) == all26 - {0} | {1226} and 1226 not in nos(dt.date(2027, 1, 5)) | nos(dt.date(2027, 12, 5)), nos(None, 2026)
+            owl = V.plan("money", [1203], 2026, day)
+            assert P.judge(owl, "白色", 3, "不挑食", True, "♂", [], 0)[:2] == (True, .5), "收過翠鳥豬,長得一樣的白貓頭鷹豬還是沒收過的"
+            put("web.json", web)
+            V._cache.pop("rows", None)
 
             # 留不留:沒收過的 > 收過的;標章把當月限定分開;對不上的 = 新豬
             p = V.plan("blue", [1187], now=day)
@@ -582,6 +592,18 @@ def t_event():
             y = V.plan("blue", [], 2026)
             assert (y["field"], y["ticket_btn"], len(y["candidates"])) == ("期間限定狩獵", "EVENT", 24) and says("灰色", 4, "不挑食", False, None, pl=y)[1] == .667      # 三種長一樣,一種收過
 
+            # 期間限定:都沒收過時先抓長得快的;快關了就不分;沒收過的還是比收過的先;對不上的新豬一定留(2027-01-01)
+            by = lambda left, own=(): {c["pNo"]: P.worth(c) for c in V.plan("money", own, 2026, day, left)["candidates"]}
+            w = by(40)
+            assert w[1189] > w[1196] > w[1192] > w[1219] > w[1204] and min(w.values()) > 200, w                    # 6、8、12、18、24 小時
+            assert by(40, [1189])[1189] < min(v for n, v in by(40, [1189]).items() if n not in (1189, 1221)) and by(40, [1189])[1189] > 0
+            w = by(2)
+            assert max(w.values()) - min(w.values()) < 3, "快關了 → 每種都佔到關門為止,只差淨利"
+            fast = V.plan("money", [], 2026, day, 40)
+            assert P.judge(fast, "米色", 5, "挑食", True, "♂", ["灰色"] * 4, 2)[0] and P.judge(fast, "白色", 3, "挑食", False, "♂", ["灰色"] * 4, 2)[0]
+            assert P.judge(fast, "灰色", 4, "不挑食", True, "♂", ["白色"] * 4, 2)[0] is False and P.judge(fast, "灰色", 4, "不挑食", True, "♂", [], 0)[0], "24 小時的第一繩先放,最後一繩還是留"
+            assert "slot" not in y["candidates"][0] and "野色:最後一繩才留 ★4不挑食(2475pt)" in P.keep_lines(V.plan("money", [1192], 2026, day, 40)), "顯示的還是淨利"
+
             # 什麼時候用券
             st = lambda n=17, today=0, **k: put("hunt_state_blue.json", dict(tickets=dict(EVENT=n), auto_runs=dict(date=time.strftime("%Y-%m-%d"), n=today, EVENT=today), **k))
             HD.HERE = d
@@ -592,6 +614,8 @@ def t_event():
             assert "event_money_board.png" in B.news(now)[0] and "2027-01-01 12:00" in B.news(now)[0] and B.news(now + dt.timedelta(days=1)) == [], "換過內容 24 小時內請日報看一次圖"
             on = dt.datetime(2027, 1, 2, 0, 30)
             assert B.limited(now)[2] == 2026 and B.limited(dt.datetime(2027, 1, 3, 12, 1)) is None
+            end = dt.datetime(2027, 1, 3, 12)
+            assert [B.running(t) for t in (now, dt.datetime(2027, 1, 1, 11, 59), dt.datetime(2027, 1, 1, 12), on, end)] == [None, None, end, end, None]
             assert opt(now) is None is opt(dt.datetime(2027, 1, 1, 11, 59)) and opt(dt.datetime(2026, 12, 10)) == ("活動狩獵", False), "快開了 → 券留著"
             st(today=9)
             assert opt(on) == ("期間限定狩獵", True) == opt(on, ["EVENT"] * 4) and opt(on, ["EVENT"] * 5) is None and opt(dt.datetime(2027, 1, 3, 12, 1)) is None
@@ -1036,7 +1060,7 @@ def t_user():
     import breed, event_board, game_guard, hourly as H, routine as RT
     C, seen = RT.C, []
     keep = [(o, k, getattr(o, k)) for o, k in ((C, "pen_tab"), (C, "popup"), (breed, "born"), (game_guard, "in_front"), (game_guard, "on_title"), (game_guard, "ensure"),
-                                               (H, "HERE"), (H, "run_py"), (H, "run_routine"), (event_board, "due"))]
+                                               (H, "HERE"), (H, "run_py"), (H, "run_routine"), (event_board, "due"), (event_board, "limited"))]
     cwd, env = os.getcwd(), os.environ.get("MUMU_DEV")
     try:
         for want, tab, pop, born, front, title in ((True, 0, None, 0, 1, 0), (True, 1, ("panel",), 0, 1, 0), (True, 0, ("no",), 0, 1, 0),
@@ -1050,6 +1074,7 @@ def t_user():
         with tempfile.TemporaryDirectory() as d:
             try:
                 H.HERE, game_guard.ensure, event_board.due = d, (lambda m: dict(msgs=[], done=None, fail=None)), lambda s: True
+                event_board.limited = lambda now=None: None          # 測試那天剛好有期間限定狩獵場時,賺錢號會先去狩獵
                 H.run_py = lambda c, a, timeout=900: seen.append(a[0]) or (0, "")
                 for money in (True, False):
                     st = os.path.join(d, H.cfg(money)["state"])
@@ -1882,8 +1907,10 @@ def t_ship():
 def t_sows():
     """週任務「配種出 N 隻」:還差幾頭就多配幾次。新圖鑑的先配、雜種 ♀ 不拿來湊;不餵藥、不為牠買母豬用地板;要不要放進廣場。"""
     import numpy as np
-    import breed, codex_breed as K, codex_watch, hourly as H, plaza, routine as RT, weekly_goal as W
+    import datetime as dt
+    import breed, codex_breed as K, codex_watch, event_board, hourly as H, plaza, routine as RT, weekly_goal as W
     got = set(range(1, 300)) - {7, 13, 44, 77, 80, 131, 141, 163, 164, 207}
+    hold, end = [None], dt.datetime(2027, 1, 3, 12)
     calls, more, st = [], [0], {}
     row = lambda b: dict(bType=str(b), sex="1", place="2", isAlive="1", placeIn=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()))
     rows = {3: row(30), 4: row(31), 5: row(12), 6: row(2)}                                            # 30、31 配不出新圖鑑;12 可以;2 是雜種豬
@@ -1898,7 +1925,7 @@ def t_sows():
              (K, "takeover", lambda *a: []), (K, "quota", lambda: -1), (K.B, "collected", lambda: got), (K.pill, "medicate", lambda *a: []), (breed, "Plaza", lambda rt_: pz),
              (breed, "load", lambda: dict(pigs=[], log=[], mode="on")), (breed, "save", lambda s: None), (codex_watch, "save_plaza", lambda r: None),
              (W, "sows", lambda acc, now=None: more[0]), (W, "pregnant", lambda acc: 1), (plaza, "peek_count", lambda: (3, 6)), (RT, "to_pen", lambda *a: True), (RT, "ACCOUNT", "blue"),
-             (H, "load", None), (H, "run_py", None)]
+             (H, "load", None), (H, "run_py", None), (event_board, "running", lambda now=None: hold[0])]
     keep = [(o, k, getattr(o, k)) for o, k, _ in patch]
 
     def go(money, n, quota=-1):
@@ -1915,6 +1942,29 @@ def t_sows():
         assert [p.get("mission") for p in st["pigs"]] == [None, True, True] and st["pigs"][1]["pill_for"] == st["pigs"][1]["paired"] and "pill_for" not in st["pigs"][0]
         assert go(True, 0) == [] and go(True, 2) == [3, 4] and all(p["mission"] for p in st["pigs"])
         assert go(True, 0, quota=3) == [3, 4, 5] and not any(p.get("mission") for p in st["pigs"])             # 平常要配的次數還沒滿:照舊
+
+        # 期間限定狩獵場開著(2027-01-01 使用者同意):不配新的、生好的小豬先不接;公豬照樣不租出去;關了就恢復
+        took, pz.deliver, pz.ship = [], lambda n: (took.append(n), "ok")[1], lambda p: 100
+        mom = lambda: dict(no=7, name="母豬", bType=30, sex="♀", rare=3, paired="2026-12-31 00:00", user=True, goal="使用者配的")
+        hold[0] = end
+        assert go(False, 9) == [] == go(True, 9, quota=3), "開著的時候不配"
+        rows[7] = dict(row(30), isPair="1")
+        for h, want in ((end, []), (None, [7])):
+            hold[0] = h
+            st.update(pigs=[mom()], fail={})
+            more[0], K.MONEY, K.quota = 0, True, lambda: -1
+            said = K.tend(rt)
+            assert took == want and any("01-03 12:00 後再接" in x for x in said) == bool(h), (took, said)
+        rows.pop(7)
+        hold[0] = None
+        pig = lambda **k: dict(dict(no=8, name="豬", bType=30, sex="♀", rare=2, since="2026-12-31 08:00"), **k)
+        act0, breed.active = breed.active, lambda *a: True
+        try:
+            d = lambda p, h, cnt=(2, 6), r=None: breed.decide(p, r or row(30), cnt, {"pigs": [p]}, dt.datetime(2027, 1, 1, 14), (), h)
+            assert d(pig(), None)[0] == "ship" and d(pig(), end)[0] == "wait" and "01-03 12:00" in d(pig(), end)[1], "停配的時間不算進「等 24 小時」"
+            assert d(pig(), end, (6, 6))[0] == "ship" and d(pig(paired="2026-12-31 08:00"), end, r=dict(row(30), isPair="1")) == ("wait", "小豬等 01-03 12:00 後再接" + breed.HOLD_WHY)
+        finally:
+            breed.active = act0
         K.quota = lambda: -1
         keep_ = lambda n, b=30: (more.__setitem__(0, n), RT.mission_keep("豬", dict(no=1, bType=b)))[1]
         assert keep_(1) and not keep_(0) and not keep_(1, 900)                                              # 3/6 頭還放得下;任務做完、活動豬不放

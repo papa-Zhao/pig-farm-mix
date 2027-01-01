@@ -85,7 +85,8 @@ def net(r):
 
 
 def lists():
-    """狩獵清單 → {"一般": [(編號, 機率)], (年, 月): [...]}。清單還沒有的新豬照遊戲資料表的出沒代碼補:98 = 一般級、81~92 = 1~12 月(年份 = 第一次看到的那年)。"""
+    """狩獵清單 → {"一般": [(編號, 機率)], (年, 月): [...]}。清單還沒有的新豬照遊戲資料表的出沒代碼補:98 = 一般級、81~92 = 1~12 月。
+    年份 = 第一次看到的那年;出沒的月份比第一次看到的月份晚 → 是前一年的(1 月的期間限定狩獵場才抓到 12 月的白貓頭鷹豬)。"""
     import event_new
     out, key = {}, None
     for line in open(HUNT, encoding="utf-8-sig"):
@@ -99,7 +100,8 @@ def lists():
     for r in event_new.web_rows():
         for p in r.get("place") or []:
             if r["pNo"] not in known and r["color"] and (p == 98 or 81 <= p <= 92):
-                year = int(st.get(str(r["pNo"]), {}).get("first", "0")[:4])
+                year, mon = map(int, st.get(str(r["pNo"]), {}).get("first", "0-12")[:7].split("-"))
+                year -= p - 80 > mon and p != 98
                 out.setdefault("一般" if p == 98 else (year, p - 80), []).append((r["pNo"], 15.0))
     return out
 
@@ -126,14 +128,28 @@ def got(account):
 UNKNOWN = dict(pNo=0, name="還沒有資料的新活動豬", value=2, net=0, prob=1, monthly=True)      # 不管是不是月限定都先留
 
 
-def plan(account, owned=(), year=None, now=None):
-    """跟 hunt_plan.build 同格式的計畫(hunt_auto 直接用)。value 2 = 沒收過(沒出貨過、小屋也沒有)→ 先抓;都收過才比淨利(hunt_plan.worth)。"""
+# 期間限定狩獵場只開兩天,能打幾場看小屋空得多快 → 一樣沒收過的,先抓長得快的(6 小時 ~ 24 小時差很多);快關了,剩下的時間都一樣長就不分。
+# 佔一小時 = 少收 0.03 種(2027-01-01 模擬 0 ~ 0.1,0.03 收最多:賺錢號多 0.2 種、BLUE 差不多)。沒收過的月限定 = 200(hunt_plan.EVENT_NEW 加倍)。
+LIMITED_HOUR, LIMITED_BASE = 6, 200       # BASE:大家都加一樣多,價值才不會變負的(收過的也比空手好)
+GROW = 0.81                # 木屑地板上長成時數的倍率
+
+
+def slot_cost(life, left):
+    """hunt_plan.worth 多加的那一項:養 life 小時的豬,場地還開 left 小時。"""
+    return round(LIMITED_BASE - LIMITED_HOUR * min(life * GROW + 0.4, max(0, left)), 2)
+
+
+def plan(account, owned=(), year=None, now=None, left=None):
+    """跟 hunt_plan.build 同格式的計畫(hunt_auto 直接用)。value 2 = 沒收過(沒出貨過、小屋也沒有)→ 先抓;都收過才比淨利(hunt_plan.worth)。
+    left = 期間限定狩獵場還開幾小時(None = 不算佔欄位的時間)。"""
     picky, have = {0: "不挑食", 1: "挑食"}, got(account) | set(owned)
     cands = [dict(pNo=r["pNo"], name=r["name"], color=r["color"], rare=r["rare"], picky=picky.get(len(r["foods_zh"]), "有點挑食"),
                   foods=r["foods_zh"], exer=bool(r["isExer"]), price=r["price"], life=r["lifespan"], buy=False,
                   net=net(r), prob=p, value=0 if r["pNo"] in have else 2, monthly=m) for r, p, m in pool(now, year)]
     if not cands:
         raise SystemExit("活動狩獵候選讀不到")
+    for c in cands if year and left is not None else []:
+        c["slot"] = slot_cost(c["life"], left)
     colors = {}
     for c in cands:
         colors.setdefault(c["color"], []).append(c)

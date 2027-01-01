@@ -210,8 +210,8 @@ def wait_text(pig, pen=(), now=None, st=None):
     return who
 
 
-def decide(pig, row, count, st, now=None, pen=()):
-    """→ (動作, 原因)。動作:wait / ship / drop(不再管這頭)。pig 會被更新。"""
+def decide(pig, row, count, st, now=None, pen=(), hold=None):
+    """→ (動作, 原因)。動作:wait / ship / drop(不再管這頭)。pig 會被更新。hold = 配種停到什麼時候(event_board.running)。"""
     if row is None or row.get("isAlive") not in ("1", None):
         pig.setdefault("missing", stamp(now))
         h = minutes(pig["missing"], now) / 60
@@ -229,15 +229,18 @@ def decide(pig, row, count, st, now=None, pen=()):
         if left > 0 and not pig.get("born"):
             return "wait", f"懷孕中,約 {left:.0f} 分後生"
         if row.get("isPair") == "1":              # 還在上面那一排 = 小豬還沒接出來
-            return "wait", "生了,等著把小豬接出來"
+            return "wait", f"小豬等 {hold:%m-%d %H:%M} 後再接{HOLD_WHY}" if hold else "生了,等著把小豬接出來"
         return "ship", "生完了"
     if not active(st):
         return "ship", "雜種豬能配出的都收集到了(或已關閉),不用再配"
+    stop = hold and f"配種停到 {hold:%m-%d %H:%M}{HOLD_WHY}"
     if is_mix(pig["bType"]) and not pig.get("sell"):
-        return "wait", wait_text(pig, pen, now, st)
+        return "wait", stop or wait_text(pig, pen, now, st)
     h = minutes(pig["since"], now) / 60
     if count and count[0] >= count[1]:
         return "ship", f"廣場滿了({count[0]}/{count[1]}),先讓出一格"
+    if stop:                                      # 等的時間不算滿 24 小時:恢復後那一輪會先配再看
+        return "wait", stop
     if h >= WAIT_H:
         return "ship", f"等了 {WAIT_H} 小時沒有對象"
     if pig.get("sell"):                           # 活動豬、隱藏中間豬:腳本不會配,留一天給使用者
@@ -680,6 +683,9 @@ class Plaza:
         return "retry"
 
 
+HOLD_WHY = "(期間限定狩獵場開著,小屋空位留給活動豬)"
+
+
 def seen(row):
     return "|".join(str((row or {}).get(k)) for k in ("place", "isPair", "bleedno", "isRental", "growthdate"))
 
@@ -705,9 +711,9 @@ def adopt(st, ps, rows):
 
 
 def tend(RT, act=True, pen=()):
-    """到廣場配種、把配完的出貨。回傳要印的行。"""
-    import plaza
-    C, st, out, t0 = RT.C, load(), [], dt.datetime.now()
+    """到廣場配種、把配完的出貨。回傳要印的行。期間限定狩獵場開著時(hold)不配新的、小豬先不接,不然小豬會佔掉小屋的空位。"""
+    import event_board, plaza
+    C, st, out, t0, hold = RT.C, load(), [], dt.datetime.now(), event_board.running()
     late = lambda: (dt.datetime.now() - t0).total_seconds() > BUDGET
     unsure = act and RT._jload(RT.PLAZA_STATE, {}).get("unsure")
     if not st["pigs"] and not unsure:
@@ -741,7 +747,7 @@ def tend(RT, act=True, pen=()):
         import pill
         medicine = lambda: out.extend(pill.medicate(RT, pz, st, rows, lambda p: pill.mix_gender(st, p, pen), late))
         medicine()                                # 2026-12-23:懷孕中的先餵生產藥,再接生
-        for p in [p for p in st["pigs"] if p.get("paired") and p["sex"] == "♀" and minutes(p["paired"]) > early_min(p)
+        for p in [p for p in st["pigs"] if not hold and p.get("paired") and p["sex"] == "♀" and minutes(p["paired"]) > early_min(p)
                   and (rows.get(p["no"]) or {}).get("isPair") == "1"]:
             r = pz.deliver(p["no"])
             tag = f"{p['name']} no{p['no']} ♀"
@@ -760,7 +766,7 @@ def tend(RT, act=True, pen=()):
                     out.append(f"需要AI:{tag} 接小豬連續失敗 {p['birth_fail']} 次(看 {BORN_SHOT},breed.py)")
             save(st)
         for _ in range(2):                        # 一輪最多配兩組
-            two = next_pair(st, rows) if active(st) and not late() else None
+            two = next_pair(st, rows) if active(st) and not hold and not late() else None
             if not two:
                 break
             m, f = two
@@ -792,7 +798,7 @@ def tend(RT, act=True, pen=()):
         if seen(row) != pig.get("seen"):          # 欄位一變就記下來(看生產後長怎樣)
             pig["seen"] = seen(row)
             st["log"].append(f"{stamp()} {tag} place|isPair|bleedno|isRental|growthdate = {pig['seen']}")
-        do, why = decide(pig, row, count, st, pen=pen)
+        do, why = decide(pig, row, count, st, pen=pen, hold=hold)
         if do == "ship" and act and pig["sex"] == "♀" and pig.get("paired") and not pig.get("born"):      # 2026-12-29:小豬在出貨途中、開小屋時就先收走了,以前沒記到
             pig["born"] = True
             st["born"] += 1

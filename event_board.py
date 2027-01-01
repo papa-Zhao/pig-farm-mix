@@ -73,6 +73,13 @@ def limited(now=None):
     return min((x for x in got if x[0] and x[1] and x[1] > (now or dt.datetime.now())), default=None)
 
 
+def running(now=None):
+    """期間限定狩獵場正開著 → 關掉的時間;沒開 → None。開著時小屋的空位都留給活動豬:不配種、生好的小豬先不接(使用者 2027-01-01)。"""
+    now = now or dt.datetime.now()
+    lim = limited(now)
+    return lim[1] if lim and lim[0] <= now else None
+
+
 def note_hunts(s, new, now):
     """記進這個帳號的狀態;過期的丟掉,時間重疊的當成同一場(先記的為準,才不會蓋掉手動改的)。回傳這次才知道的。"""
     old = [h for h in s.get("hunts") or [] if (when(h.get("to")) or now) > now]
