@@ -181,7 +181,7 @@ def event_option(acc="blue", done=(), owned=(), now=None):
         return None
     if not year and (acc != "blue" or "EVENT" in done or runs_today(acc)["EVENT"] >= EVENT_DAILY or int(st.get("event_fail", 0)) >= EVENT_STOP):
         return None
-    plan = event_pigs.plan(acc, owned, year, now.date(), (lim[1] - now).total_seconds() / 3600 if year else None)
+    plan = event_pigs.plan(acc, owned, year, now.date(), (lim[1] - now).total_seconds() / 3600 if year else None, n)
     new = sum(c["value"] == 2 for c in plan["candidates"])
     return dict(kind="hunt", field=plan["field"], ticket=plan["ticket"], btn=plan["ticket_btn"], buy=False, plan=plan, limited=lim if year else None,
                 p=0, new=new, hunt_new=0, life=None,

@@ -1284,7 +1284,7 @@ def _main():
             lim = event_board.limited()
             year = (lim[2] if lim else time.localtime().tm_year - 1) if A.field == event_pigs.LIMITED else None
             left = (lim[1] - datetime.datetime.now()).total_seconds() / 3600 if lim and year else None
-            plan = event_pigs.plan(A.account, owned, year, left=left)
+            plan = event_pigs.plan(A.account, owned, year, left=left, tickets=(hunt_state().get("tickets") or {}).get("EVENT"))
         else:
             plan = hunt_plan.build(A.account, A.field, A.ticket, owned, not A.no_last_keep)
         json.dump(plan, open(os.path.join(HERE, f"hunt_plan_{A.account}.json"), "w", encoding="utf-8"),

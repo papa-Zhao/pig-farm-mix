@@ -500,6 +500,10 @@ def t_hunt():
         assert "用紅蘋果;留" in line and saved["items"]["紅蘋果"] == 1 and mom.pop("sex") == "♀", (line, saved)
         _, line, did, saved = game(mom, [("肉色", 2, "♂"), ("肉色", 2, "♀")], apple="紅蘋果")
         assert saved["apple_fail"] == 1 and mom["sex"] is None and "放生 肉色★2不挑食" in line, (line, saved)
+        re_ = dict(plan(pig(1, "肉色", 2) | dict(net=3000), pig(2, "白色", 3, 2) | dict(net=1000)), event=True, year=2026, have=[1])      # 期間限定、券夠:收過的每一繩都放生,這場沒留下 → 巡場接著再打
+        code, line, _, saved = game(dict(re_, reroll=True), [("肉色", 2, "♂")] * 3)
+        assert code == 0 and "留 #" not in line and line.count("肉色★2不挑食") == 3 and "丟 3 繩" in line and not saved.get("kept"), line
+        assert "留 #" in game(re_, [("肉色", 2, "♂")] * 3)[1] and "留 #" in game(dict(re_, reroll=True), [("肉色", 2, "♂"), ("白色", 3, "♂")], field=["肉色", "白色"])[1]
         ev = dict(plan(pig(1, "肉色", 2) | dict(net=3000), pig(2, "肉色", 3, 2) | dict(net=1000)), event=True, year=None, have=[1])      # 活動狩獵:★2 收過、★3 沒收過
         two = [("肉色", 2, "♀"), ("肉色", 3, "♀")]
         assert "放生 肉色★2不挑食;丟 2 繩" in game(ev, two)[1]
@@ -603,6 +607,18 @@ def t_event():
             assert P.judge(fast, "米色", 5, "挑食", True, "♂", ["灰色"] * 4, 2)[0] and P.judge(fast, "白色", 3, "挑食", False, "♂", ["灰色"] * 4, 2)[0]
             assert P.judge(fast, "灰色", 4, "不挑食", True, "♂", ["白色"] * 4, 2)[0] is False and P.judge(fast, "灰色", 4, "不挑食", True, "♂", [], 0)[0], "24 小時的第一繩先放,最後一繩還是留"
             assert "slot" not in y["candidates"][0] and "野色:最後一繩才留 ★4不挑食(2475pt)" in P.keep_lines(V.plan("money", [1192], 2026, day, 40)), "顯示的還是淨利"
+
+            # 券比打得完的多 → 確定收過的每一繩都放生、再打一場;可能沒收過的、對不上的照樣留;券剛好夠、全收齊、平常的活動狩獵都照舊(2027-01-01)
+            assert [V.spare(n, 44) for n in (None, 0, 29, 30)] == [False, False, False, True] and V.spare(2, 0) and not V.spare(1, 0)
+            have = [1192, 1197, 1199]
+            re_, no_ = (V.plan("money", have, 2026, day, 44, n) for n in (34, 29))
+            kept = lambda pl, *a, left=0: P.judge(pl, *a, "♂", ["白色"] * (2 + left), left)[0]
+            for left in (0, 1, 2):
+                assert not kept(re_, "野色", 4, "不挑食", False, left=left), "確定收過的"
+            assert kept(no_, "野色", 4, "不挑食", False) and kept(re_, "灰色", 4, "不挑食", False) and kept(re_, "米色", 5, "挑食", True), "1/3 沒收過、沒資料的新豬"
+            assert "野色:不留 ★4不挑食(2475pt)" in P.keep_lines(re_) and "再打一場" in P.keep_rule(re_) and "一律留" in P.keep_rule(no_)
+            full_ = V.plan("money", [c["pNo"] for c in re_["candidates"]], 2026, day, 44, 34)
+            assert not full_["reroll"] and kept(full_, "野色", 4, "不挑食", False) and not V.plan("blue", have, now=day, tickets=99)["reroll"]
 
             # 什麼時候用券
             st = lambda n=17, today=0, **k: put("hunt_state_blue.json", dict(tickets=dict(EVENT=n), auto_runs=dict(date=time.strftime("%Y-%m-%d"), n=today, EVENT=today), **k))

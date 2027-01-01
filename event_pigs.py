@@ -139,9 +139,19 @@ def slot_cost(life, left):
     return round(LIMITED_BASE - LIMITED_HOUR * min(life * GROW + 0.4, max(0, left)), 2)
 
 
-def plan(account, owned=(), year=None, now=None, left=None):
+# 券比打得完的還多 → 確定收過的一律放生、再打一場,不讓牠佔一格(使用者 2027-01-01 同意,兩帳號)。模擬:賺錢號 22.2 → 23.1 種、多用約 5 張券;BLUE 20.9 → 21.0。
+# 還有可能沒收過的(長得一樣的幾種)照樣留:只有 1/3 機會的也放生,反而少收 0.3 種。
+PENS, TURN_H = 7, 11       # 小屋幾格、一格大約幾小時輪到一場
+
+
+def spare(tickets, left):
+    """打完這一場,剩下的券還是比場地關掉前打得完的多 → True。"""
+    return (tickets or 0) - 1 > PENS * max(0, left) / TURN_H
+
+
+def plan(account, owned=(), year=None, now=None, left=None, tickets=None):
     """跟 hunt_plan.build 同格式的計畫(hunt_auto 直接用)。value 2 = 沒收過(沒出貨過、小屋也沒有)→ 先抓;都收過才比淨利(hunt_plan.worth)。
-    left = 期間限定狩獵場還開幾小時(None = 不算佔欄位的時間)。"""
+    left = 期間限定狩獵場還開幾小時(None = 不算佔欄位的時間);tickets = 手上幾張活動券(決定 reroll:確定收過的要不要放生再打一場)。"""
     picky, have = {0: "不挑食", 1: "挑食"}, got(account) | set(owned)
     cands = [dict(pNo=r["pNo"], name=r["name"], color=r["color"], rare=r["rare"], picky=picky.get(len(r["foods_zh"]), "有點挑食"),
                   foods=r["foods_zh"], exer=bool(r["isExer"]), price=r["price"], life=r["lifespan"], buy=False,
@@ -160,6 +170,7 @@ def plan(account, owned=(), year=None, now=None, left=None):
                           avg_price=round(sum(c["net"] * c["prob"] for c in cs) / sum(c["prob"] for c in cs))))
     p = dict(account=account, field=LIMITED if year else FIELD, ticket=TICKET, ticket_btn=BTN, event=True, year=year, codex_read_at=None,
              owned_now=sorted(owned), have=sorted(have), last_keep=True, colors=order, candidates=cands)
+    p["reroll"] = bool(year and left is not None and spare(tickets, left) and any(c["value"] == 2 for c in cands))       # 全收齊了就不用再放生
     import hunt_plan
     hunt_plan.rank(p)
     return p

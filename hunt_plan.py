@@ -347,14 +347,14 @@ def keep_table(plan):
     o, out = odds(plan), []
     bar = {1: o.typical(ROPES - 1, PIGS - 1)[0], 2: o.typical(ROPES - 2, PIGS - 2)[0]}
     for col in plan["color_order"]:
-        groups, row = {}, {"color": col, 1: [], 2: [], 3: []}
+        groups, row = {}, {"color": col, 1: [], 2: [], 3: [], 4: []}
         for c in plan["candidates"]:
             if c["color"] == col:
                 groups.setdefault((c["rare"], c["picky"], c["exer"]), []).append(c)
         for (rare, picky, exer), cs in sorted(groups.items(), key=lambda kv: (kv[0][0], str(kv[0][1]), kv[0][2])):
             p = sum(c["value"] == 2 for c in cs) / len(cs)
             mean = {s: sum(worth(c, s) for c in cs) / len(cs) for s in "♀♂"}
-            stage = {s: next((i for i in (1, 2) if w > 0 and w >= bar[i]), 3) for s, w in mean.items()}
+            stage = {s: 4 if plan.get("reroll") and not p else next((i for i in (1, 2) if w > 0 and w >= bar[i]), 3) for s, w in mean.items()}
             for s in (["♀♂"] if stage["♀"] == stage["♂"] else "♀♂"):
                 w = mean[s[0]]
                 note = (f"{p:.0%} 沒收過" if p else f"{sum(max(0, c['net']) for c in cs) / len(cs):.0f}pt") if plan.get("event") else "配種用" if w and not p else f"{p:.0%}"
@@ -363,17 +363,17 @@ def keep_table(plan):
     return out
 
 
-STAGES = {1: "第一繩就留", 2: "第二繩起留", 3: "最後一繩才留"}
+STAGES = {1: "第一繩就留", 2: "第二繩起留", 3: "最後一繩才留", 4: "不留"}
 
 
 def keep_lines(plan):
     """留的規則,一個顏色一行(狩獵 log、巡場 log 共用)。"""
-    return [f"{t['color']}:" + ";".join(f"{STAGES[i]} " + "、".join(t[i]) for i in (1, 2, 3) if t[i]) for t in keep_table(plan)]
+    return [f"{t['color']}:" + ";".join(f"{STAGES[i]} " + "、".join(t[i]) for i in STAGES if t[i]) for t in keep_table(plan)]
 
 
 def keep_rule(plan):
     return ("留的條件:這一組平均的價值 ≥ 放生、用剩下的繩子繼續抓的期望值(括號 = " + ("沒收過的機率,都收過的寫平均淨利;樣子對不上的新豬一定留" if plan.get("event") else "新圖鑑機率") + ");"
-            + ("最後一繩抓到的一律留" if plan["last_keep"] else "最後一繩沒價值也放生"))
+            + ("券夠,確定收過的都放生、再打一場" if plan.get("reroll") else "最後一繩抓到的一律留" if plan["last_keep"] else "最後一繩沒價值也放生"))
 
 
 AIM_RULE = "每繩有 3 個時機:前兩個只等價值最高的顏色,最後一個才照順序放寬"
@@ -458,12 +458,13 @@ def judge(plan, color, rare, picky, exer, sex=None, rest=(), left=0, monthly=Non
     p = sum(c.get("prob") or 1 for c in m)
     p_new = sum((c.get("prob") or 1) * (c["value"] == 2) for c in m) / p if m else 0.0
     w = sum((c.get("prob") or 1) * worth(c, sex) for c in m) / p if m else 0.0
+    again_hunt = plan.get("reroll") and not p_new        # 期間限定狩獵場、券夠:確定收過的放生再打一場(event_pigs.spare)
     if left <= 0:
-        return plan["last_keep"] or w > 0, round(p_new, 3), m, w, 0.0
+        return not again_hunt and (plan["last_keep"] or w > 0), round(p_new, 3), m, w, 0.0
     o = odds(plan)
     f = o.known(rest)
     again = (o.best(f, left) if f else o.typical(left, max(1, PIGS - ROPES + left)))[0]
-    return w > 0 and w >= again or not again, round(p_new, 3), m, w, again
+    return not again_hunt and (w > 0 and w >= again or not again), round(p_new, 3), m, w, again
 
 
 def main():
