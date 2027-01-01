@@ -1,4 +1,5 @@
-"""便便掃除機檢查(2026-12-14 起取代清便便程式 clean.py),由工作排程器每 5 分鐘跑一次。活動快結束時多叫一輪巡場(last_round)。
+"""便便掃除機檢查(2026-12-14 起取代清便便程式 clean.py),由工作排程器每 5 分鐘跑一次。
+順便(都不碰畫面):活動快結束時多叫一輪巡場(last_round)、活動開始前一天通知使用者(tell_user)。
 用法: python sweeper.py [money]
 流程:讀記憶體看小屋有沒有掃除機節點(tag 198,唯讀、不碰畫面)→ 在就結束;
       不在 → 遊戲沒人用才動手:equip.py --item 掃除機(開商店、確認視窗、買 1000pt、驗扣點)。
@@ -58,11 +59,20 @@ def last_round(now=None):
     return r.returncode == 0
 
 
+def tell_user():
+    """活動開始前一天用 Telegram 通知使用者(2027-01-01)。兩個帳號的活動一樣 → 只有 BLUE 這支傳。"""
+    if not MONEY:
+        import event_tell
+        for x in event_tell.tell():
+            log(f"通知使用者:{x}")
+
+
 def main():
-    try:
-        last_round()
-    except Exception as e:      # noqa: BLE001  不影響掃除機檢查
-        log(f"最後一輪沒叫成:{str(e)[:100]}")
+    for job, what in ((last_round, "最後一輪沒叫成"), (tell_user, "活動通知沒傳成")):
+        try:
+            job()
+        except Exception as e:  # noqa: BLE001  不影響掃除機檢查
+            log(f"{what}:{str(e)[:100]}")
     import mumu_mem, mumu_poop
     mumu_mem.FAST = True        # 每 5 分鐘讀一次,讀快一點少佔模擬器(8 秒 → 2 秒)
     try:

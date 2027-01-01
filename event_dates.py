@@ -9,7 +9,7 @@ r"""活動哪天開始、哪天結束、領獎到什麼時候(2027-01-01,使用�
 - 2026_hunt_ribbon.png = 抓得到 2026 年月限定豬的期間限定狩獵場(2027-01-01 12:00 ~ 01-03 12:00);看板預告讀得到就用看板的。
 兩個帳號的活動一樣,共用狀態檔 event_list.json。畫面上的報名、領獎在 event_board.py。一年有哪些活動、每種怎麼玩看 docs/events.md。
 """
-import datetime as dt, html, json, os, re, sys, urllib.request
+import datetime as dt, html, json, os, re, sys, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "event_list.json")
@@ -51,9 +51,9 @@ def ribbons(text):
     return days, sorted({int(y) for y in re.findall(r"(?<!\d)(20\d\d)_hunt_ribbon", text)})
 
 
-def usual(start):
-    """照以前每一場的規律算:6 天,領獎到結束後第 3 天 23:59。"""
-    end = start + dt.timedelta(days=6)
+def usual(start, end=None):
+    """照以前每一場的規律算:6 天,領獎從結束到第 3 天 23:59。"""
+    end = end or start + dt.timedelta(days=6)
     last = (end + dt.timedelta(days=3)).replace(hour=23, minute=59)
     return dict(start=start.strftime(FMT), end=end.strftime(FMT), claim_from=end.strftime(FMT), claim_to=last.strftime(FMT))
 
@@ -92,13 +92,27 @@ def kind_of(text):
     return next((k for w, k in KINDS if re.search(w, text)), "")
 
 
-def read_page(start):
-    """官方活動頁 → 去空白的文字;還沒公布、連不上 → ""。"""
+def goals_of(text, kind):
+    """官方活動頁寫的獎勵門檻 → 「20 / 40 / 60 / 80 頭」「2500 / 4500 kg」;沒寫 → ""。「每出貨 10 頭」不是門檻。"""
+    unit, pat = (" kg", r"(\d{4,5})kg") if kind == "體重" else (" 頭", r"(?<!每)出貨\|*(\d{2,3})\|*頭")
+    n = sorted({int(x) for x in re.findall(pat, text)})
+    return " / ".join(map(str, n)) + unit if n else ""
+
+
+def fetch(start):
+    """官方活動頁的原始碼;那天沒有頁、還沒寫好 → "";連不上 → None。"""
     try:
         with urllib.request.urlopen(urllib.request.Request(start.strftime(URL), headers={"User-Agent": "Mozilla/5.0"}), timeout=15) as r:
-            return page_text(r.read(400000).decode("utf-8", "replace"))
-    except Exception:                       # noqa: BLE001  連不上、讀一半斷掉 → 下次再讀
+            return r.read(400000).decode("utf-8", "replace")
+    except urllib.error.HTTPError:
         return ""
+    except Exception:                       # noqa: BLE001  連不上、讀一半斷掉 → 下次再讀
+        return None
+
+
+def read_page(start):
+    """官方活動頁 → 去空白的文字;還沒公布、連不上 → ""。"""
+    return page_text(fetch(start) or "")
 
 
 def read_plist():
@@ -122,10 +136,13 @@ def refresh(now=None, force=False, plist=read_plist, page=read_page):
             old[key] = u
             new.append(key)
     for e in old.values():
-        if not e.get("kind") and when(e["claim_to"]) > now and (t := page(when(e["start"]))):
+        if not (e.get("kind") and "goals" in e) and when(e["claim_to"]) > now and (t := page(when(e["start"]))):
             got = periods(t, when(e["start"]))
             if got[0] and got[0][:10] == e["start"][:10]:          # 日期對得上才算這一場的頁面
-                e.update({k: v for k, v in zip(("start", "end", "claim_from", "claim_to"), got) if v}, kind=kind_of(t))
+                if got[2] != got[1]:                               # 領獎沒有從結束接著算 = 沒寫或打錯(2026-04-03 那頁寫「4月9日2:00～4月12日0:00」)→ 照規律
+                    got = tuple(usual(when(got[0]), when(got[1])).values())
+                kind = kind_of(t) or e.get("kind") or ""
+                e.update({k: v for k, v in zip(("start", "end", "claim_from", "claim_to"), got) if v}, kind=kind, goals=goals_of(t, kind))
     if days or years:
         d["hunts"] = years
     save(dict(d, read=now.strftime(FMT), events=dict(sorted(old.items()))))

@@ -774,21 +774,40 @@ def t_dates():
                     ("活動日期12/29(12:00)~1/4(12:00)", ("2026-12-29 12:00", "2027-01-04 12:00", None, None)), ("下次活動預告||活動期間||1/8(12:00)~1/14(12:00)", (None,) * 4)):
         assert E.periods(t, dt.datetime(2026, 12, 1)) == want, (t, E.periods(t, dt.datetime(2026, 12, 1)))
     assert [E.kind_of(t) for t in ("幸運骰子出貨", "幸運寶箱", "BINGO", "出貨種類集章", "10000kg", "出貨40頭", "")] == ["骰子", "寶箱", "賓果", "集章", "體重", "出貨", ""]
-    keep, asked, web = E.STATE, [], {}
+    for t, k, want in (("出貨80頭||金系統圖||出貨|20|頭||再出貨||20頭||每出貨10頭豬即會隨機追加||每出貨1頭豬", "排名", "20 / 80 頭"), ("10000kg以上||還有||10000kg||2500kg||出貨80頭", "體重", "2500 / 10000 kg"), ("9賓果||1賓果", "賓果", "")):
+        assert E.goals_of(t, k) == want, (t, E.goals_of(t, k))
+    import urllib.error
+    had = E.urllib.request.urlopen                                # 那天沒有頁("")和連不上(None)要分得出來:連不上才不再往後看
+    try:
+        for err, want in ((urllib.error.HTTPError("u", 404, "x", {}, io.BytesIO()), ""), (urllib.error.URLError("x"), None), (TimeoutError(), None)):
+            E.urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(err)
+            assert E.fetch(day(1, 8, 12)) == want and E.read_page(day(1, 8, 12)) == "", err
+    finally:
+        E.urllib.request.urlopen = had
+    keep, asked, web, read = E.STATE, [], {}, []
     with tempfile.TemporaryDirectory() as d:
         try:
             E.STATE = os.path.join(d, "list.json")
-            go = lambda now, p=plist, **k: E.refresh(now, plist=lambda: asked.append(1) or p, page=lambda a: web.get(a, ""), **k)
+            go = lambda now, p=plist, **k: E.refresh(now, plist=lambda: asked.append(1) or p, page=lambda a: read.append(a) or web.get(a, ""), **k)
             assert go(day(1, 1, 15)) == ["下一場活動 01-08 12:00 ~ 01-14 12:00,到時自動報名"] and go(day(1, 1, 20)) == [] and len(asked) == 1, asked
             e, = E.events()
             assert (e["start"], e["end"], e["claim_to"], e.get("kind")) == (day(1, 8, 12), day(1, 14, 12), day(1, 17, 23, 59), None) and E.hunts() == [(day(1, 1, 12), day(1, 3, 12), 2026)], e
             web[day(1, 8, 12)] = "活動日期||2026年12月18日(12:00)～12月24日(12:00)|總體重"                       # 別場的頁 → 不採用
             assert go(day(1, 2, 8)) == [] and not E.events()[0].get("kind") and len(asked) == 2
+            st = E.load()
+            st["events"]["2027-01-08"]["kind"] = "體重"                                                          # 先手動記了種類 → 官方頁寫好時照樣要讀
+            E.save(st)
             web[day(1, 8, 12)] = "活動日期||2027年1月8日(12:00)～1月15日(12:00)||總體重2500kg||領取時間||2027年1月15日(12:00)～1月18日(23:59)"
             assert go(day(1, 5, 13), "") == []                                                                  # 緞帶清單沒讀到 → 記過的活動還在,官方頁照樣補上
             e, = E.events()
-            assert (e["end"], e["claim_from"], e["claim_to"], e["kind"]) == (day(1, 15, 12), day(1, 15, 12), day(1, 18, 23, 59), "體重") and E.hunts(), e
-            assert go(day(1, 30), "") == [] and not E.events() and go(day(1, 30, 1), force=True) == []             # 過了 10 天就丟掉;過去的緞帶不再記
+            assert (e["end"], e["claim_from"], e["claim_to"], e["kind"], e["goals"]) == (day(1, 15, 12), day(1, 15, 12), day(1, 18, 23, 59), "體重", "2500 kg") and E.hunts(), e
+            typo = {"2027-04-02": E.usual(day(4, 2, 12))}                                                        # 官方頁的領獎時間打錯(2026-04-03 真的有過)→ 照規律
+            web[day(4, 2, 12)] = "活動日期||2027年4月2日(12:00)～4月9日(12:00)||出貨80頭||領取時間||2027年4月9日2:00～4月12日0:00"
+            E.save(dict(E.load(), events=dict(E.load()["events"], **typo)))
+            assert go(day(1, 5, 14), "", force=True) == [] and [E.events()[1][k] for k in ("end", "claim_from", "claim_to", "goals")] == [day(4, 9, 12), day(4, 9, 12), day(4, 12, 23, 59), "80 頭"], E.events()
+            n = len(read)
+            assert go(day(1, 6, 13), "") == [] and len(read) == n and E.events()[0]["goals"] == "2500 kg"       # 讀好了就不再讀
+            assert go(day(1, 30), "") == [] and len(E.events()) == 1 and go(day(1, 30, 1), force=True) == []       # 過了 10 天就丟掉;過去的緞帶不再記
         finally:
             E.STATE = keep
     return "緞帶、官方頁、沿用、丟掉"
@@ -926,19 +945,128 @@ def t_board():
     return "視窗、報名、領獎、提醒、狩獵場"
 
 
+def load_sweeper():
+    """匯入 sweeper.py:它會換資料夾、改環境變數、把子程序設成不開視窗 → 都還原。"""
+    cwd, env, popen = os.getcwd(), os.environ.get("MUMU_DEV"), __import__("subprocess").Popen.__init__
+    try:
+        import sweeper
+    finally:
+        os.chdir(cwd)
+        __import__("subprocess").Popen.__init__ = popen
+        os.environ.pop("MUMU_DEV", None) if env is None else os.environ.__setitem__("MUMU_DEV", env)
+    return sweeper
+
+
+def t_tell():
+    """活動開始前一天用 Telegram 通知使用者(2027-01-01):一場一則、晚知道的馬上傳、開始了就不傳;記不進去不傳、沒交出去再傳;不用報名的從官方頁抓;只有 BLUE 傳。"""
+    import datetime as dt
+    import event_board as B, event_dates as E, event_tell as T, mumu_poop, notify, soft_retry
+    S, day = load_sweeper(), lambda *a: dt.datetime(2027, *a)
+    web, asked, sent, said = {}, [], [], []
+    keep = [(o, k, getattr(o, k)) for o, k in ((B, "STATE"), (E, "STATE"), (T, "STATE"), (E, "fetch"), (notify, "send"), (S, "MONEY"), (S, "log"), (S, "last_round"), (S, "tell_user"), (mumu_poop, "pen_node"), (soft_retry, "_load"))]
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            B.STATE, E.STATE, T.STATE = (os.path.join(d, x) for x in ("b.json", "e.json", "t.json"))
+            E.fetch = lambda a: asked.append(a) or web.get(a, "")
+            good = notify.send = lambda title, html, until=0: sent.append((title, notify.to_text(html)))
+
+            def put(*ev, **k):
+                with open(E.STATE, "w", encoding="utf-8") as f:
+                    json.dump({"events": {x["start"][:10]: x for x in ev}, **k}, f)
+
+            def walk(a, b):                         # 跟 sweeper.py 一樣每 5 分鐘叫一次 → [(什麼時候, 標題)]
+                out = []
+                while a < b:
+                    out += [(a, x) for x in T.tell(a)]
+                    a += dt.timedelta(minutes=5)
+                return out
+            put(dict(E.usual(day(1, 8, 12)), kind="體重", goals="2500 / 4500 kg"), hunts=[2026])
+            got = walk(day(1, 5, 0, 3), day(1, 8, 18))
+            assert got == [(day(1, 7, 12, 3), "📅 明天 12:00 活動開始|總體重")] and len(sent) == 1, got                # 正開著的狩獵場不講
+            assert sent[0][1] == ("<b>時間</b> 01/08(五)12:00 ~ 01/14(四)12:00\n<b>領獎</b> 到 01/17(日)23:59\n<b>玩法</b> 出貨的豬加起來夠重就有獎(2500 / 4500 kg)\n"
+                                  "<b>BLUE、賺錢號</b> 自動報名、出貨、領獎\n<b>你自己的帳號</b> 先報名再出貨,報名前出的不算\n\n官方頁 http://pig2cnt.j-o-e.jp/pigeventcnt/270108/"), sent[0][1]
+            assert day(1, 8, 12) not in asked and 20 < len(asked) < 60, len(asked)                                  # 知道的那天不用看網頁;一天看 4 次
+            put(E.usual(day(2, 12, 12)))                                                                            # 晚知道的:還沒開始就馬上傳,開始了不傳;官方頁還沒寫也要傳
+            assert T.tell(day(2, 12, 9)) == ["📅 今天 12:00 活動開始"] and T.tell(day(2, 12, 9, 5)) == [] and "照以前的規律" in sent[-1][1] and "看官方頁" in sent[-1][1]
+            put(E.usual(day(3, 5, 12)))
+            assert T.tell(day(3, 5, 12)) == [] and len(sent) == 2
+            # 每一種活動都寫得出來、Telegram 收得下
+            for i, k in enumerate(list(T.KINDS) + [k for _, k in E.KINDS] + ["沒看過的"]):
+                title, html = T.notice(dict(start=day(4, 2, 12), end=day(4, 8, 12), claim_to=day(4, 11, 23, 59), kind=k, goals="", src="活動"), day(3, 25))
+                assert title.startswith("📅 04/02(五)12:00 活動開始") and "()" not in html and (k in T.KINDS) == ("|" in title) and len(title + html) < 600 and set(re.findall("<[^>]*>", html)) == {"<b>", "</b>", "<br>"}, (title, html)
+            assert {k for _, k in E.KINDS} <= set(T.KINDS)
+
+            # 期間限定狩獵場:兩個帳號的看板都讀到(差一點點)+ 圖名 → 一則
+            put(hunts=[2027])
+            with open(B.STATE, "w", encoding="utf-8") as f:
+                json.dump({"blue": {"hunts": [{"from": "2028-01-01 12:00", "to": "2028-01-03 12:00", "year": 2027}]}, "money": {"hunts": [{"from": "2028-01-01 12:30", "to": "2028-01-03 12:00", "year": 2027}]}}, f)
+            web[dt.datetime(2028, 1, 1, 12)] = "<img src='hunt.png'>"                                               # 官方頁也放了圖 → 還是一則
+            got = walk(day(12, 31, 6, 1), dt.datetime(2028, 1, 1, 14))
+            assert got == [(day(12, 31, 12, 1), "📅 明天 12:00 活動開始|2027 年狩獵")] and "活動券先留著" in sent[-1][1] and "官方頁" not in sent[-1][1], got
+
+            # 不用報名的:遊戲檔案裡沒有,官方頁只有一張圖(活動券 2 倍);空的頁不算
+            web[day(5, 29, 12)], web[day(5, 30, 12)] = '<img src="image/gm_Eticket270529_cnt.png">', "DB Error"
+            put(), os.remove(B.STATE)
+            assert walk(day(5, 27, 9, 1), day(5, 31)) == [(day(5, 28, 12, 1), "📅 明天 12:00 活動開始|活動券 2 倍")] and "不用報名" in sent[-1][1] and "照常出貨" in sent[-1][1] and "你自己" not in sent[-1][1]
+            web[day(6, 9, 12)] = "<img src='a.png'>出貨80頭"                                                        # 官方頁有、遊戲檔案沒有
+            assert T.tell(day(6, 8, 13)) == ["📅 明天 12:00 活動開始|出貨頭數"] and "遊戲檔案裡沒有這一場" in sent[-1][1]
+            web[day(6, 12, 12)] = "<img src='a.png'>出貨80頭"
+            T.tell(day(6, 9, 20))
+            put(dict(E.usual(day(6, 12, 12)), kind="賓果", goals=""))                                               # 之後遊戲檔案也有了 → 用遊戲檔案的,一則
+            assert [x for _, x in walk(day(6, 11, 11, 1), day(6, 12, 14))] == ["📅 明天 12:00 活動開始|賓果"]
+            E.fetch = lambda a: asked.append(a)                                                                     # 連不上:記過的還在,一次只試一天
+            T.save(dict(pages={"2027-07-02 12:00": T.TWICE}))
+            asked.clear()
+            assert T.tell(day(7, 1, 13)) == ["📅 明天 12:00 活動開始|活動券 2 倍"] and len(asked) == 1, asked
+
+            # 沒交出去 → 下次再傳;記不進去 → 不傳(不然每 5 分鐘傳一則)
+            put(dict(E.usual(day(8, 20, 12)), kind="出貨", goals="20 / 80 頭"))
+            n, notify.send = len(sent), lambda *a, **k: 1 / 0
+            for _ in range(2):
+                try:
+                    T.tell(day(8, 19, 13))
+                    assert False, "要把錯誤丟出去給 sweeper.py 記"
+                except ZeroDivisionError:
+                    pass
+            notify.send = good
+            assert len(T.tell(day(8, 19, 13, 5))) == 1 and T.tell(day(8, 19, 13, 10)) == [] and len(sent) == n + 1
+            put(dict(E.usual(day(9, 17, 12)), kind="排名"))
+            T.save(dict(looked="2027-09-16 12:50"))                                                                 # 剛看過官方頁 → 下一次寫檔就是記這一則
+            real, T.save = T.save, lambda x: 1 / 0
+            try:
+                T.tell(day(9, 16, 13))
+                assert False, "記不進去要丟錯誤"
+            except ZeroDivisionError:
+                pass
+            T.save = real
+            assert len(sent) == n + 1 and len(T.tell(day(9, 16, 13, 5))) == 1 and len(sent) == n + 2
+            n += 1
+
+            # sweeper.py:只有 BLUE 傳;通知出錯不影響掃除機檢查
+            S.log, S.last_round, mumu_poop.pen_node, soft_retry._load = said.append, (lambda: 1 / 0), (lambda tag: True), dict
+            T.save({})
+            put(dict(E.usual((dt.datetime.now() + dt.timedelta(hours=20)).replace(minute=0)), kind="體重"))
+            S.MONEY = True
+            assert S.main() == 0 and len(sent) == n + 1 and said == ["最後一輪沒叫成:division by zero", "掃除機正常"], said
+            S.MONEY = False
+            said.clear()
+            assert S.main() == 0 and len(sent) == n + 2 and said[1].startswith("通知使用者:📅 ") and said[2:] == ["掃除機正常"], said
+            said.clear()
+            S.tell_user = lambda: 1 / 0
+            assert S.main() == 0 and said[1:] == ["活動通知沒傳成:division by zero", "掃除機正常"], said
+        finally:
+            for o, k, v in keep:
+                setattr(o, k, v)
+    return "一場一則、晚知道、狩獵場、活動券 2 倍、沒交出去、記不進去、只有 BLUE"
+
+
 def t_evrun():
     """活動接進巡場(2027-01-01):出貨前先報名;快開始的等一下;看板關不掉、兩次沒成 → 重開遊戲;結束前多叫一輪巡場。"""
     import contextlib
     import datetime as dt
     import event_board as B, event_dates as E, game_guard, gamelock, hourly as H
     day = lambda *a: dt.datetime(2027, *a)
-    cwd, env, popen = os.getcwd(), os.environ.get("MUMU_DEV"), __import__("subprocess").Popen.__init__
-    try:
-        import sweeper as S                         # 匯入時會換資料夾、改環境變數、把子程序設成不開視窗 → 都還原
-    finally:
-        os.chdir(cwd)
-        __import__("subprocess").Popen.__init__ = popen
-        os.environ.pop("MUMU_DEV", None) if env is None else os.environ.__setitem__("MUMU_DEV", env)
+    cwd, env, S = os.getcwd(), os.environ.get("MUMU_DEV"), load_sweeper()
     log, outs, back, left, hot = [], [], [(True, "好")], [0], [True]
     patch = [(E, "refresh", lambda: log.append("日期") or ["下一場活動"]), (B, "opening", lambda: left[0]), (B, "urgent", lambda s: hot[0]), (B, "stuck", lambda s: None), (B, "STATE", "沒有.json"),
              (H, "run_py", lambda c, a, timeout=900: log.append(" ".join(a)) or (0, outs.pop(0) if outs else "")), (H, "time", types.SimpleNamespace(sleep=lambda s: log.append(f"等{s:.0f}"))),
@@ -2366,14 +2494,14 @@ def t_weekly():
     return "母豬、進貨、狩獵、160kg 都照還差的做"
 
 
-TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, event=t_event, dates=t_dates, board=t_board, evrun=t_evrun, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, codex=t_codex, ticks=t_ticks, pull=t_pull, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, ship=t_ship, sows=t_sows)
+TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, event=t_event, dates=t_dates, board=t_board, tell=t_tell, evrun=t_evrun, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, codex=t_codex, ticks=t_ticks, pull=t_pull, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, ship=t_ship, sows=t_sows)
 
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    import event_board, event_dates
+    import event_board, event_dates, event_tell
     tmp = tempfile.mkdtemp()                   # 在正式資料夾跑也不讀、不寫真的活動紀錄
-    event_board.STATE, event_dates.STATE = os.path.join(tmp, "event_board.json"), os.path.join(tmp, "event_list.json")
+    event_board.STATE, event_dates.STATE, event_tell.STATE = (os.path.join(tmp, x) for x in ("event_board.json", "event_list.json", "event_told.json"))
     bad = 0
     for name in sys.argv[1:] or TESTS:
         t = time.time()

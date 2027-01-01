@@ -92,7 +92,7 @@ Copy-Item "$env:USERPROFILE\.claude\scheduled-tasks\pig-farm-ai-checkin\SKILL.md
 - `routine.py`:出貨、餵食、留種
 - `buy.py`:進貨;`equip.py`:買設備;`pasture.py`:放牧場;`plaza.py`:豬豬廣場
 - `feed10.py`:餵滿 10 次的判斷;`grow_weight.py`:長成時的體重條件;`old_pig.py`:養老豬;`ship_price.py`:出貨售價預估
-- `sweeper.py`:便便掃除機檢查;`game_guard.py`:遊戲重開、模擬器沒開就打開、遊戲強制更新時安靜等使用者更新;`event_dates.py`:活動哪天開始和結束;`event_board.py`:活動看板(報名、領獎,見 `docs/events.md`);`weekly_missions.py`:讀週任務、領獎
+- `sweeper.py`:便便掃除機檢查;`game_guard.py`:遊戲重開、模擬器沒開就打開、遊戲強制更新時安靜等使用者更新;`event_dates.py`:活動哪天開始和結束;`event_board.py`:活動看板(報名、領獎,見 `docs/events.md`);`event_tell.py`:活動開始前一天用 Telegram 通知使用者(`sweeper.py` 叫它);`weekly_missions.py`:讀週任務、領獎
 - `gamelock.py`:遊戲 lock 的共用寫法(誰在用、等待、只刪自己的)
 - `soft_retry.py`:小失敗先重試;`wake_ai.py`:叫醒 AI;`notify.py`:傳通知到手機(Telegram);`logfmt.py`:紀錄排版
 
