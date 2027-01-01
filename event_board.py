@@ -338,6 +338,12 @@ def run(money):
     shot = lambda img, n: C.imwrite(os.path.join(HERE, "captures", f"event_{acc}_{n}.png"), img)
     base, step = {}, [0]
 
+    def title():
+        """遊戲有更新數據會自己退回標題畫面(1/1 換月時遇過,換活動時也可能)→ 點回小屋;不是這種情形 → False。"""
+        import game_guard
+        img = H.screen()
+        return bool(game_guard.on_title(img) or (C.popup(img) or ("",))[0] == "data") and game_guard.enter(money)[0]
+
     def board(redraw=False, shut=()):
         """回到乾淨的小屋、讀看板 → (看板的字, 出貨幾頭)。shut = 卡片還開著時「關閉」可能的位置。"""
         if redraw:
@@ -349,7 +355,8 @@ def run(money):
             if img is not None and not dim(img):
                 break
         else:
-            raise RuntimeError("回不到豬豬小屋" + ("(看板的視窗關不掉)" if base else ""))
+            if not title() or (img := C.goto_tab("pen")) is None:
+                raise RuntimeError("回不到豬豬小屋" + ("(看板的視窗關不掉)" if base else ""))
         base["img"] = img
         t = H.text_of(H.ocr(img, BOARD_BOX, 3))
         m = None if re.search("即將|還有", t) else re.search(r"(\d+)\D*$", t)      # 「活動已報名 ×82」;預告是「還有 3 天」
@@ -367,6 +374,9 @@ def run(money):
         C.tap(*BOARD); time.sleep(3)
         r = handle(see, C.tap, kind == "claim")
         rounds.append(r)
+        if not r["end"] and title():            # 剛好退回標題 → 進來了,再點一次
+            board()
+            continue
         if r["end"] != "pen" or not (r["join"] or r["got"]) or kind == "open" and e.get("kind") in HAND:
             break
     if r["end"] == "page":
