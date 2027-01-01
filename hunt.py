@@ -422,9 +422,11 @@ class Trees(list):
 
 def find_trees(img):
     """場上的大樹(連續 11 頭起左邊一棵、21 頭起右邊再一棵)。豬會走到樹後面被擋住,繩子丟到樹上套不到。
-    樹葉的色相(約 44)比草地(約 35)偏綠,用色相分辨;舊版只抓深綠色,淺綠的前排樹葉抓不到。"""
+    樹葉的色相(約 44)比草地(約 35)偏綠,用色相分辨;舊版只抓深綠色,淺綠的前排樹葉抓不到。
+    2027-01-02:期間限定狩獵場的草地色相 41、飽和度 75~87(樹葉 118 以上)→ 飽和度門檻 70 → 100;
+    以前整片草地都當成樹葉,沒有一處是安全的,最後不管樹直接丟,35 繩落空 9 繩。"""
     hsv = cv2.cvtColor(img[540:1290], cv2.COLOR_BGR2HSV)
-    m = cv2.inRange(hsv, (39, 70, 40), (85, 255, 255))
+    m = cv2.inRange(hsv, (39, 100, 40), (85, 255, 255))
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
     n, lab, st, _ = cv2.connectedComponentsWithStats(m)
     keep = [i for i in range(1, n) if st[i][4] > 6000]

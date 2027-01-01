@@ -433,13 +433,43 @@ def t_hunt():
         finally:
             MH.LEVELS = A.orig[1]
 
+        # 期間限定場(2027-01-02):草地不能當成樹葉;繩圈中心不落在樹上(旁邊還有時機就不丟);落空後等計時器跳回去才丟下一繩
+        import cv2
+        import hunt as HU
+        fld = np.full((1600, 900, 3), (153, 217, 194), np.uint8)
+        fld[700:900] = (138, 209, 184)                                                  # 草地的深色花紋
+        assert HU.find_trees(fld).mask is None
+        cv2.ellipse(fld, (700, 800), (150, 180), 0, 0, 360, (79, 156, 115), -1)
+        tm = MH.tree_mask(fld).mask
+        assert HU.leaf_near((700, 800), tm, 10, 10) and not HU.leaf_near((300, 800), tm, 150, 70), "樹葉還是要認得"
+        A.TRY, A.LAST, tree.mask = H.ColorAim.TRY, H.ColorAim.LAST, np.zeros((750, 900), bool)
+        tree.mask[200:500, 400:650] = True
+        A.orig, A.gain = (MH.choose, MH.LEVELS), {"肉色": 1.0, "白色": .5}
+        try:
+            low = lambda x, y, v=20.0: dict(st(x, v), cy=np.array([0., (1600 - y) / MH.S]))
+            assert who(2.0, low(180, 900), low(60, 900)) == 1, "最想要的在樹後面 → 丟另一隻"
+            assert who(2.0, low(180, 900), low(185, 900)) == 0, "都在樹後面才硬丟"
+        finally:
+            MH.LEVELS = A.orig[1]
+        def wait(*seq):
+            """seq = 一張張畫面上的計時器;None = 已經不是狩獵畫面 → (結果, 看了幾張)。"""
+            s, n, keep2 = list(seq), [0], (H.screen, H.time)
+            H.screen = lambda: n.__setitem__(0, n[0] + 1) or s[min(n[0], len(s)) - 1]
+            H.time = types.SimpleNamespace(time=lambda: n[0] * .3, sleep=lambda x: None)
+            try:
+                return H.after_throw(types.SimpleNamespace(vis=types.SimpleNamespace(in_game=lambda i: i is not None, timer=lambda i: i))), n[0]
+            finally:
+                H.screen, H.time = keep2
+        assert wait(2.0, 2.0, 1.9, 9.9, 9.6) == (True, 4) and wait(2.0, 2.0, None) == (False, 3) and wait(9.5, 9.3, 9.1) == (True, 3) and wait(2.0)[0]
+
         # 整場:pens 小屋 → 選券 → 道具 → 場地 → 成功畫面
         def game(pl, catches, tickets=1, known=1, apple="", field=("肉色",) * 5, won="狩獵成功 體重 筆記"):
             """catches = 每一繩抓到的 (顏色, 星, 性別);None = 沒套到。→ (代碼, 紀錄那行, 做了哪些事, 存了什麼)"""
-            g, did, saved, clk = dict(page="pen", rope=0, n=tickets), [], {}, [1e6]
+            g, did, saved, clk, waits = dict(page="pen", rope=0, n=tickets), [], {}, [1e6], []
 
             class Aim:
-                vis, stream, colors, gain = types.SimpleNamespace(in_game=lambda i: i == "field"), True, list(field), {}
+                vis = types.SimpleNamespace(in_game=lambda i: i == "field", timer=lambda i: waits.append(i) or (2.0 if len(waits) % 4 else 9.8))
+                stream, colors, gain = True, list(field), {}
                 refresh = close = __init__ = lambda self, *a: None
 
                 def throw(self, img, t_img, ropes):

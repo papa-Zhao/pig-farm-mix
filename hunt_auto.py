@@ -303,8 +303,8 @@ class ColorAim:
     只等價值最高的顏色(hunt_plan.Odds:場上剩的顏色 × 剩幾繩);時間內沒有下一個時機了,才照價值往下挑。
     以前只丟走得慢的豬、第三個時機就隨便丟 → 場上有想要的顏色時,211 繩有 31 繩丟到沒用的、54 繩丟到第二順位。"""
     # 丟的條件:橫、直最快幾 px/秒、離樹葉多遠(橫、直 px)、大約多容易套到。走得快的沒有比較難套(12-15~12-29:23/24)
-    # 後兩種只在最後一個時機用:繩圈碰到樹葉就套不到,所以樹旁邊的打折
-    TRY = ((500, 260, 150, 70, 1), (9999, 9999, 100, 45, 0.8), (9999, 9999, 0, 0, 0.3))
+    # 後三種只在最後一個時機用。看的是繩圈中心:中心不在樹上、只有邊緣碰到樹葉 7 繩全中,中心在樹上 8 繩只中 1 繩(2027-01-02 量的)
+    TRY = ((500, 260, 150, 70, 1), (9999, 9999, 100, 45, 0.9), (9999, 9999, 25, 20, 0.8), (9999, 9999, 0, 0, 0.12))
     LAST = 1.2                                # 剩不到這麼久才開始的時機不等(計時器到 0 遊戲會自己丟掉)
 
     def __init__(self, plan):
@@ -466,6 +466,24 @@ class ColorAim:
         if self.stream:
             self.stream.close()
         self.touch.close()
+
+
+def after_throw(aim, sec=5.0):
+    """丟完等結果。沒套到 → 等換成新的一繩才回傳 True;畫面變了(成功視窗、看影片)→ False。
+    2027-01-02:沒套到時計時器先停在丟的那一刻(約 2.0 秒),過一下才跳回 10 秒。以前直接拿停住的數字,
+    以為快沒時間 → 6 次落空後的下一繩全都提早亂丟(其實還剩 8.8 秒)。"""
+    t0, first = time.time(), None
+    while time.time() - t0 < sec:
+        img = screen()
+        if not aim.vis.in_game(img):
+            return False
+        t = aim.vis.timer(img)
+        if first is None:
+            first = t
+        elif t is not None and (t > first + 0.5 or t < first - 0.3):      # 跳回去了;或在倒數 = 已經是新的一繩
+            return True
+        time.sleep(0.1)
+    return True
 
 
 # ---------- 狩獵成功畫面 ----------
@@ -1093,6 +1111,8 @@ def hunt(plan):
                 log(f"第 {throws} 繩:瞄 {rec.get('color')}(場上 {aim.colors});" + " > ".join(
                     f"{c} {v:.2f}" for c, v in sorted(aim.gain.items(), key=lambda x: -x[1])))
                 time.sleep(1.5)
+                if after_throw(aim):
+                    log(f"第 {throws} 繩沒套到(瞄 {', '.join('%.0f' % v for v in rec.get('aim') or ())})")
                 continue
             boxes = ocr(img)
             t = text_of(boxes)
