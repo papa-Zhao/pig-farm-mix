@@ -482,6 +482,7 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
 
     slots = lambda: 0 if hold else max(0, cap - pen_n) if cap and pen_n is not None else 0
     t0, hunted, hunt_kept, can_hunt, ev_ok, later = time.strftime("%Y-%m-%d %H:%M"), [], set(), True, True, []      # ev_ok:活動場這輪沒出過錯;later:要叫醒 AI、但不擋這輪進貨的事
+    plan_ok = auto                              # 這輪還可以為當期活動進貨(event_first_slot)
     # 2026-12-22:在養的品種看這一輪的現況(買到新豬會更新),不用狀態檔裡早就離開的豬
     # 2026-12-26:現況不含這一輪狩獵剛留下的豬 → 另外加(hunt_kept),同一輪第二次狩獵才不會再瞄同一種
     owned = lambda: {int(x) for x in re.findall(r"^  no\d+ \S+ .+?★\d p(\d+) ", out, re.M)} | hunt_kept
@@ -535,6 +536,24 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
             except Exception as e:              # noqa: BLE001
                 print(f"讀剛留下的豬品種失敗:{str(e)[:60]}")
 
+    def event_first_slot():
+        """當期活動還沒拿滿最高獎 → 空位先買最快能變成進度的那一級(event_plan.py,兩帳號;使用者 2027-01-01:「優先完成當期活動」)。
+        回傳 None = 不用(沒有活動、已經夠了、這輪買不成過),True = 買到了,False = 買到一半失敗(這輪別再進貨)。"""
+        nonlocal plan_ok
+        try:
+            import event_plan
+            b = event_plan.buy(account, [x[4] for x in pen_now(out)], free()) if plan_ok else None
+        except Exception as e:                  # noqa: BLE001  活動判斷壞了 → 照平常進貨
+            print(f"活動進貨判斷失敗,照平常進貨:{str(e)[:80]}")
+            b = None
+        plan_ok = False                         # 一輪問一次就好:一次買到夠
+        if not b:
+            return None
+        grade, most, why = b
+        n = min(slots(), most, max(0, free() // strategy.GRADE_PRICE[grade]))
+        did.append(why)
+        return buy(grade, n) == n
+
     def buy_mission():
         """BLUE 週任務「從養殖中心進貨 N 隻」(2026-12-29):平常空位都拿去狩獵,有這個任務時每天先用幾格進貨。回傳有沒有買到。"""
         try:
@@ -581,9 +600,15 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
         while slots() > 0 and not st.get("user_here"):
             # 2026-12-22 使用者:用活動狩獵券(平常每天最多 2 張,一輪 1 張)。沒留下豬 → 下一圈照平常的排序補那一格
             # 2026-12-29:期間限定狩獵場只開兩天 → 那兩天排第一,連週任務的進貨都等它
+            # 2027-01-01:再來是當期活動要的進貨;活動還沒做完時,平常的狩獵(含活動券)都等它
             ev = event_pick()
-            if not (ev and ev["limited"]) and buy_mission():
-                continue
+            if not (ev and ev["limited"]):
+                if (got := event_first_slot()) is not None:
+                    if got:
+                        continue
+                    break
+                if buy_mission():
+                    continue
             if ev:
                 event_hunt(ev)
                 if any("回不到" in x for x in need):
@@ -645,7 +670,8 @@ def auto_steps(money, c, out, st, pen_n, did, need, have=frozenset(), auto=False
                 event_hunt(ev)
             if slots() > 0 and not any("回不到" in x for x in need):
                 hunt_mission()
-        for grade, price in sorted(strategy.GRADE_PRICE.items(), key=lambda x: -x[1]):
+        ok = event_first_slot() if slots() > 0 and not st.get("user_here") and not any("回不到" in x for x in need) else None      # 當期活動要的先買,剩下的空位照平常
+        for grade, price in sorted(strategy.GRADE_PRICE.items(), key=lambda x: -x[1]) if ok is not False and not st.get("user_here") else ():
             n = min(slots(), max(0, free() // price)) if price <= top and not any("回不到" in x for x in need) else 0
             if n <= 0:
                 continue
@@ -822,6 +848,12 @@ def start(money, auto=False):
     gain = f"出貨收入 +{income};" if income else ""      # 不加 pt 字尾,免得被當成持有點數
     for name, _, got in shipped:            # routine 中途失敗,已經出掉的也要記
         record(account, "ship", [name], had, income=int(got) if got else None)
+    if m := re.search(r"^看板 (.+)$", out, re.M):       # 2027-01-01:活動看板的官方進度(要在上面的出貨寫進紀錄之後)
+        try:
+            import event_plan
+            event_plan.note(account, m[1])
+        except Exception as e:              # noqa: BLE001  記不進去就照自己的出貨紀錄算
+            print(f"活動進度沒記成:{str(e)[:80]}")
     now = time.strftime("%m/%d %H:%M")
     if code != 0:
         if err.strip():

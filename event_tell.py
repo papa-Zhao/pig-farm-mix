@@ -85,7 +85,7 @@ def notice(e, now):
     if hunt:
         ai, you = "有活動券就自動去打", "活動券先留著"
     elif e["src"] == "活動":
-        ai, you = "自動報名、出貨、領獎" + more, "先報名再出貨,報名前出的不算"
+        ai, you = "自動報名、先衝活動、領獎" + more, "先報名再出貨,報名前出的不算"
     else:
         ai, you = ("照常出貨", "") if e.get("kind") == TWICE else ("遊戲檔案裡沒有這一場,看板可以報名就會報", "")
     wait = e["src"] == "活動" and "prizes" not in e          # 官方頁還沒讀到

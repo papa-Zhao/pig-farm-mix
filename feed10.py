@@ -7,6 +7,7 @@ r"""餵滿 10 次出貨多 1000pt(出貨公式反組譯得出,見 ship_price.py)
    連續 2 次沒吃 → 記 false,這個功能自動停用,照舊一長成就出貨。
    保險:長成超過 HOLD_MAX_MIN 分鐘就一定出貨(老豬要 48 小時後才會變,離很遠)。
 期間限定狩獵場開著時長成的 → 不留,直接出貨,空位給活動豬(rush(),使用者 2027-01-01);這種豬也不為了湊 10 次多買長成前餵不完的飼料。
+要報名的活動快結束了、或照現在的速度做不完 → 也一樣(event_plan.hurry,2027-01-01)。
 狀態檔 feed10_state.json(兩帳號共用試驗結果)。
 """
 import datetime as dt, json, math, os
@@ -51,9 +52,10 @@ def eta(b, now):
 
 
 def rush(b, now):
-    """長成時(已經長成的 → 現在)期間限定狩獵場開著 → True:長成就出貨,不留著再餵。"""
-    import event_board
-    return event_board.running(max(eta(b, now), now)) is not None
+    """長成時(已經長成的 → 現在)期間限定狩獵場開著、或留著會害當期活動做不完 → True:長成就出貨,不留著再餵。"""
+    import event_board, event_plan
+    at = max(eta(b, now), now)
+    return event_board.running(at) is not None or event_plan.hurry("money" if os.environ.get("MUMU_DEV") == "127.0.0.1:16416" else "blue", at, now)
 
 
 def extra(q, foods, price, now=None, st=None):

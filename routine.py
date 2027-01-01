@@ -1393,6 +1393,16 @@ def main():
                 pass
 
 
+def event_now():
+    """→ (現在開著、已經報名的活動, 快開始還沒報名的那場的開始時間);沒有 → None。讀不到 → 當作沒有活動。"""
+    try:
+        import event_plan
+        return event_plan.current(ACCOUNT), event_plan.waiting(ACCOUNT)
+    except Exception as e:                # noqa: BLE001
+        say(f"活動狀態讀不到({str(e)[:60]})→ 照平常巡場")
+        return None, None
+
+
 def _main():
     global DRY
     ap = argparse.ArgumentParser()
@@ -1493,10 +1503,13 @@ def _main():
         return all(nonpicky(x) and x["can_eat"] and (not x["shippable"] or x["no"] in held) for x in g)
 
     held = {}                              # 2026-12-22:長成但快餵滿 10 次的 {no: 品種名},先留著再餵(feed10.py)
+    event, wait = event_now()              # 2027-01-01:現在開著的活動、快開始還沒報名的活動(event_plan.py)
 
     def hold_why(q):
         if q["no"] in parents or q.get("sick") or q["breed"].get("unknown"):
             return None
+        if wait:
+            return f"活動 {wait:%m-%d %H:%M} 開始,報名了再出貨(報名前出的不算)"
         if w := weight_plan(q) if q["no"] in HEAVY else None:
             return f"週任務要 {w['need']:.0f}kg,現在 {w['kg']:.1f}kg,繼續餵{w['food']}(約再 {w['stay']:.0f} 小時)"
         if q["sex"] == "♀" and (keep_routes(q.get("bType")) if IS_BLUE else True):
@@ -1729,6 +1742,12 @@ def _main():
             say(f"點數 {pt}" if pt is not None else "點數 讀不出")
         except Exception as e:            # noqa: BLE001
             say(f"點數 讀不出({e})")
+        if event and not a.no_ship:       # 活動看板寫著官方算的進度 → hourly.py 收(event_plan.note)
+            try:
+                import pen_label
+                say("看板 " + pen_label.board(shot()))
+            except Exception as e:        # noqa: BLE001  讀不到就照自己的出貨紀錄算
+                print(f"看板讀不出({str(e)[:80]})")
     say(f"結果:需要AI {len(need_ai)} 項(見上面「需要AI:」行)" if need_ai else "結果:全部完成,沒有需要AI的事。")
     return 0
 

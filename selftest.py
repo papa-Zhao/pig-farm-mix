@@ -857,6 +857,13 @@ def t_board():
     r, taps = play([("", "奇怪的畫面", {"開始": (450, 800)})])
     assert taps == [] and r["odd"] == "奇怪的畫面" and len(play([join] * 9)[1]) == 3                  # 認不得 → 不按;「參加」最多按 3 次
 
+    import numpy as np
+    img, C = np.random.default_rng(2).integers(0, 255, (1600, 900, 3), np.uint8), __import__("clean")         # 賓果卡整張一起讀,一個字都沒讀到 → 下面那排鈕單獨再讀
+    H = types.SimpleNamespace(C=types.SimpleNamespace(cv2=C.cv2, popup=lambda i: None, pen_tab=lambda i: False), screen=lambda: img, btn=lambda i, n: None, text_of=lambda b: "|".join(x[4] for x in b),
+                              ocr=lambda i, box: [(581, 1097, 63, 29, "關閉")] if box == B.CARD_ROW else [])
+    k, t, at = B.look(H, img, lambda i: None)
+    assert (k, t, at("關閉")) == ("card", "", (612, 1111))
+
     keep = B.STATE, E.STATE
     with tempfile.TemporaryDirectory() as d:
         try:
@@ -883,7 +890,7 @@ def t_board():
 
             one = lambda **k: dict(dict(end="pen", join=0, joined=False, got=[], none=False, odd=""), **k)
             s = dict(checked="2027-01-08 12:38", board="活動已報名 ×0")
-            assert B.settle(s, [one(join=1, joined=True), one(end="page")], day(1, 8, 12, 38)) == ["自動:報名活動(體重活動,到 01-14 12:00;之後出的貨都算)"] and s["joined"] == "2027-01-08 12:00"
+            assert B.settle(s, [one(join=1, joined=True), one(end="page")], day(1, 8, 12, 38)) == ["自動:報名活動(體重活動,到 01-14 12:00;之後出的貨都算)"] and (s["joined"], s["joined_at"]) == ("2027-01-08 12:00", "2027-01-08 12:38")
             assert B.settle(s, [one(end="page")], day(1, 9, 12, 38)) == [] and B.short("x", day(1, 9)) == "體重活動還沒報名(每輪都會再試)(至 01/14 12:00)"
             s = dict(board="活動即將開始|還有1分鐘")                                                              # 剛開始還是預告 → 不算失敗;半小時後還是 → 算
             assert B.settle(s, [one(end="page")], day(1, 8, 12, 1)) == [] and not s.get("joined") and not s.get("tries")
@@ -918,7 +925,7 @@ def t_board():
             said = [len(B.remind("blue", day(*x))) for x in ((1, 8, 20), (1, 9, 12, 38), (1, 10, 12), (1, 14, 7, 30), (1, 14, 8), (1, 14, 12))]
             assert said == [0, 1, 0, 1, 0, 0] and B.remind("money", day(1, 9, 13)) == [], said
             st = B.load()["blue"]
-            assert not B.due(st, day(1, 11, 12, 38)) and B.due(st, day(1, 14, 12, 1)) and B.short("blue", day(1, 9)) == "骰子活動已報名(至 01/14 12:00)"
+            assert not B.due(st, day(1, 11, 12, 38)) and B.due(st, day(1, 14, 12, 1)) and B.short("blue", day(1, 9)) == "骰子活動已報名 0頭(至 01/14 12:00)"
             assert B.short("blue", day(1, 5, 13)) == "骰子活動 01/08 12:00 開始(自動報名)" and B.short("blue", day(1, 2)) == "" == B.short("blue", day(1, 20))
 
             # 期間限定狩獵場:看板沒讀到也知道(圖名);連圖名都沒有 → 地圖上看到就記兩天
@@ -990,7 +997,7 @@ def t_tell():
             got = walk(day(1, 5, 0, 3), day(1, 8, 18))
             assert got == [(day(1, 7, 12, 3), "📅 明天 12:00 活動開始|總體重")] and len(sent) == 1, got                # 正開著的狩獵場不講
             assert sent[0][1] == ("<b>時間</b> 01/08(五)12:00 ~ 01/14(四)12:00\n<b>領獎</b> 到 01/17(日)23:59\n<b>玩法</b> 出貨的豬加起來夠重就有獎\n<b>獎勵</b>\n• 4500 kg:九重葛(花壇)\n• 2500 kg:香菇組合\n\n"
-                                  "<b>BLUE、賺錢號</b> 自動報名、出貨、領獎\n<b>你自己的帳號</b> 先報名再出貨,報名前出的不算\n\n圖和細節:點遊戲小屋上方的活動看板"), sent[0][1]
+                                  "<b>BLUE、賺錢號</b> 自動報名、先衝活動、領獎\n<b>你自己的帳號</b> 先報名再出貨,報名前出的不算\n\n圖和細節:點遊戲小屋上方的活動看板"), sent[0][1]
             assert day(1, 8, 12) not in asked and 20 < len(asked) < 60, len(asked)                                  # 知道的那天不用看網頁;一天看 4 次
             put(E.usual(day(2, 12, 12)))                                                                            # 晚知道的:還沒開始就馬上傳,開始了不傳;官方頁還沒寫也要傳
             assert T.tell(day(2, 12, 9)) == ["📅 今天 12:00 活動開始"] and T.tell(day(2, 12, 9, 5)) == [] and "照以前的規律" in sent[-1][1] and "<b>獎勵</b> 官方還沒公布" in sent[-1][1]
@@ -1067,11 +1074,162 @@ def t_tell():
     return "一場一則、晚知道、狩獵場、活動券 2 倍、沒交出去、記不進去、只有 BLUE"
 
 
+def t_plan():
+    """活動期間先把活動做完(2027-01-01 使用者要求,兩帳號):看板和自己的紀錄怎麼算進度、還要買幾頭、買哪一級、夠了就停、什麼時候不留豬;兩個帳號的進貨真的照做。"""
+    import datetime as dt
+    import event_board as B, event_dates as E, event_plan as P, feed10, hourly as H, hunt_daily, stock_plan, weekly_goal as W
+    day = lambda *a: dt.datetime(2027, 1, *a)
+    faces = {"活動已報名|×98": (98, "頭"), "活動已報名|4523.5kg": (4523.5, "kg"), "活動已報名|lOOl5.Okg": (10015.0, "kg"), "活動已報名98OO,5kg": (9800.5, "kg"), "活動已報名|O.Okg": (0, "kg"),
+             "活動已報名|23|×45": (45, "頭"), "活動即將開始|還有3天": None, "活動已報名": None, "kg": None, "": None, None: None}
+    assert {t: P.face(t) for t in faces} == faces, {t: P.face(t) for t in faces}
+    import numpy as np, pen_label as L
+    real, tried, img = L._ocr, [], np.zeros((1600, 900, 3), np.uint8)      # 看板沒讀到數字 → 換放大倍率再試;都沒有 → 第一次讀到的字
+    try:
+        for said, want in ((["活動已報名|×98"], "活動已報名|×98"), (["活動已報名", OSError(), "活動已報名|×9"], "活動已報名|×9"), (["活動已報名", "活動", ""], "活動已報名")):
+            tried.clear()
+
+            def _ocr(crop, scale):
+                tried.append((crop.shape[:2], scale))
+                if isinstance(x := said[len(tried) - 1], Exception):
+                    raise x
+                return x
+            L._ocr = _ocr
+            assert L.board(img) == want and tried == [((160, 270), k) for k in (2, 4, 3)][:len(said)], (want, tried)
+        assert L.board(None) == ""
+    finally:
+        L._ocr = real
+    keep = [(o, k, getattr(o, k)) for o, k in ((B, "STATE"), (E, "STATE"), (P, "HERE"), (H, "run_py"), (H, "record"), (H, "run_hunt"), (H.strategy, "get"), (H, "test_pick"), (H, "hunt_plan_lines"), (H, "stock_order_lines"),
+                                               (stock_plan, "rank"), (stock_plan, "best_buy"), (hunt_daily, "event_option"), (hunt_daily, "backfill"), (hunt_daily, "kept_since"), (hunt_daily, "limited_hold"), (W, "due"), (P, "buy"))]
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            B.STATE, E.STATE, P.HERE = os.path.join(d, "b.json"), os.path.join(d, "e.json"), d
+
+            def event(kind, *prizes):               # 換一場活動:還沒報名、紀錄清空
+                for f in os.listdir(d):
+                    os.remove(os.path.join(d, f))
+                with open(E.STATE, "w", encoding="utf-8") as f:
+                    json.dump({"events": {"2027-01-08": dict(E.usual(day(8, 12)), kind=kind, prizes=list(prizes))}}, f)
+
+            def ship(t, n=1, acc="blue", kind="ship"):
+                with open(os.path.join(d, "events.jsonl"), "a", encoding="utf-8") as f:
+                    f.writelines(json.dumps({"t": f"2027-01-{t}", "account": acc, "kind": kind, "name": "豬"}) + "\n" for _ in range(n))
+            join = lambda acc="blue": B.save(acc, dict(joined="2027-01-08 12:00", joined_at="2027-01-08 12:38"))
+            done = lambda t: P.status("blue", (), t)["have"]
+
+            # 開始前 1 小時到開始後 2 小時還沒報名 → 長成的先留著;報名了就不用等
+            event("出貨", "80 頭:金系統圖", "20 頭:香菇組合")
+            assert [bool(P.waiting("blue", day(8, *t))) for t in ((10, 59), (11, 0), (13, 59), (14, 0))] == [False, True, True, False] and P.waiting("blue", day(8, 11, 30)) == day(8, 12)
+            assert P.current("blue", day(8, 13)) is None and P.status("blue", (), day(8, 13)) is None and P.buy("blue", [], 9999, day(8, 13)) is None and P.short("blue", day(8, 13)) == ""
+            join()
+            assert P.waiting("blue", day(8, 13)) is None and P.waiting("money", day(8, 13)) and P.status("blue", (), day(8, 11, 59)) is None and P.status("blue", (), day(14, 12)) is None
+
+            # 進度:報名後自己出的;看板讀得到就用看板的(使用者自己出的也算在內),之後出的再加上去
+            ship("08T12:10:00", 4), ship("08T12:50:00", 3), ship("08T12:51:00", 5, "money"), ship("08T12:52:00", 2, kind="buy")
+            assert done(day(8, 13)) == 3 and P.short("blue", day(8, 13)) == "3/80頭"
+            assert P.note("blue", "活動已報名|×5", day(8, 13)) and done(day(8, 13)) == 5
+            ship("08T13:30:00", 2)
+            assert done(day(8, 14)) == 7 and not P.note("blue", "活動已報名|×75", day(8, 14)) and done(day(8, 14)) == 7, "差太多 → 先不採用"
+            assert not P.note("blue", "活動已報名|×8", day(8, 14, 48)) is False and done(day(8, 15)) == 8, "上次是讀錯 → 這次照正常的"
+            assert not P.note("blue", "活動已報名|×3", day(8, 15)) and not P.note("blue", "活動已報名", day(8, 15)) and not P.note("blue", "活動已報名|800.5kg", day(8, 15)) and done(day(8, 15)) == 8
+            assert not P.note("blue", "活動已報名|×70", day(8, 16)) and P.note("blue", "活動已報名|×70", day(8, 16, 48)) and done(day(8, 17)) == 70, "連兩次都這樣 → 使用者自己也出了很多,採用"
+            assert P.status("money", (), day(8, 17)) is None                                            # 另一個帳號沒報名
+
+            # 還要幾頭:扣掉小屋裡結束前半小時會長成的;多備 2 頭;拿滿了就停
+            pigs = ["可出貨", "01-14 11:20", "01-14 11:40", "01-09 03:00"]
+            st = P.status("blue", pigs, day(8, 17))
+            assert (st["target"], st["unit"], st["coming"], st["need"], st["left"]) == (80, "頭", 3, 9, 139) and P.line(st) == "出貨 70/80頭,小屋裡還有 3 頭趕得上", st
+            assert P.buy("blue", pigs, 5000, day(8, 17)) == ("C", 9, "活動優先(出貨 70/80頭,小屋裡還有 3 頭趕得上)") and P.buy("blue", pigs, 99, day(8, 17)) is None
+            assert P.buy("blue", ["可出貨"] * 12, 5000, day(8, 17)) is None
+            ship("08T17:30:00", 10)
+            assert P.status("blue", [], day(8, 18))["need"] == 0 and P.buy("blue", [], 5000, day(8, 18)) is None and not P.hurry("blue", day(14, 9), day(8, 18))
+            B.save("blue", dict(B.load()["blue"], claimed="2027-01-08 12:00"))
+            assert P.current("blue", day(15, 9)) is None, "結束後領獎的那幾天不是活動期間"
+            # 關掉、這一場不用再衝
+            event("出貨")
+            P.save("blue", dict(off=True))
+            assert P.waiting("blue", day(8, 11, 30)) is None
+            P.save("blue", {})
+            join()
+            assert P.buy("blue", [], 5000, day(9, 9))[:2] == ("C", 82)
+            P.save("blue", dict(off=True))
+            assert P.buy("blue", [], 5000, day(9, 9)) is None and not P.note("blue", "活動已報名|×1", day(9, 9))
+            P.save("blue", dict(done="2027-01-08 12:00"))
+            assert P.buy("blue", [], 5000, day(9, 9)) is None and P.note("blue", "活動已報名|×1", day(9, 9)) and P.load("blue")["done"] == "2027-01-08 12:00" and P.status("blue", (), day(9, 9)) is None
+            P.save("blue", dict(done="2026-12-18 12:00", event="2026-12-18 12:00", n=112, at="2026-12-24 11:50:00"))      # 上一場的不算
+            assert done(day(9, 9)) == 0
+
+            # 快結束了:買不到來得及長大的就照平常;長成的不留著湊 10 次。做完剩不到一天的速度 → 也不留
+            left = lambda h: day(14, 12) - dt.timedelta(hours=h)
+            assert [g for _, g, _ in P.grades(144)] == ["C", "B", "A"] and [bool(P.buy("blue", [], 5000, left(h))) for h in (30, 9, 4, 3, 2)] == [True, True, True, False, False], [(h, P.grades(h)) for h in (4, 3)]
+            assert [P.hurry("blue", left(h), day(8, 13)) for h in (30, 5, 3.9)] == [False, False, True] and not P.hurry("blue", day(8, 14), day(8, 13)) and P.hurry("blue", day(11, 0), day(10, 12))
+            grown = lambda t: dict(grown_eta=f"{t:%m-%d %H:%M}")
+            os.environ["MUMU_DEV"] = "127.0.0.1:16416"
+            assert not feed10.rush(grown(day(14, 9)), day(8, 13)), "賺錢號沒報名"
+            os.environ["MUMU_DEV"] = "127.0.0.1:1"
+            assert feed10.rush(grown(day(14, 9)), day(8, 13)) and not feed10.rush(grown(day(8, 18)), day(8, 13))
+            # 骰子、寶箱越多越好;賓果 70 頭;公斤;官方頁讀不到種類、看板寫公斤 → 當成總體重
+            for kind, want in (("骰子", (99, "骰子,已出 0 頭、越多越好")), ("賓果", (72, "賓果 0/70頭")), ("體重", (81, "體重 0/10000kg"))):
+                event(kind)
+                join()
+                st = P.status("blue", [], day(8, 13))
+                assert (st["need"], P.line(st)) == want, st
+            assert not P.note("blue", "活動已報名|×5", day(8, 13)) and done(day(8, 13)) == 0, "總體重的看板寫公斤,讀到頭數 = 讀錯"
+            event(None)
+            join()
+            assert P.goal(P.current("blue", day(8, 13))) == (80, "頭") and P.note("blue", "活動已報名|384.5kg", day(8, 20)) and P.goal(P.current("blue", day(8, 21))) == (10000, "kg")
+            ship("08T21:00:00", 2)
+            assert done(day(8, 22)) == 384.5 + 2 * P.KG and P.short("blue", day(8, 22)) == "640.5/10000kg" and P.note("blue", "活動已報名|65l.Okg", day(8, 22)) and done(day(8, 22)) == 651
+            assert P.eta("12-31 23:00", day(1, 2)) == dt.datetime(2026, 12, 31, 23) and P.eta("01-02 03:00", dt.datetime(2026, 12, 31, 20)) == day(2, 3)
+
+            # 巡場:期間限定狩獵場 → 當期活動 → 平常的(BLUE 狩獵、賺錢號 A 級);買到一半失敗 → 這輪不再進貨
+            order, can, lim, need = [], [9], [None], [2]
+
+            def run_py(c, args, timeout=900):
+                if args[0] != "buy.py":
+                    return 0, "現況:\n點數 8000\n"
+                g, n = args[args.index("--grade") + 1], int(args[args.index("--n") + 1])
+                order.append(f"買{g}×{n}")
+                return 0, "".join(f"進貨 {g}級 第 {i + 1} 頭 OK\n" for i in range(min(n, can[0]))) + "現況:\n點數 8900\n"
+            H.run_py, H.record, H.strategy.get = run_py, lambda *a, **k: None, lambda a: dict(buy_grade="A", reserve_pt=0)
+            H.run_hunt = lambda c, o, did, need: (order.append(f"獵{o['field']}"), o.update(rc="0"), (True, 0, True))[2]
+            H.test_pick, H.hunt_plan_lines, H.stock_order_lines, hunt_daily.limited_hold, W.due = lambda *a: None, lambda x: [], lambda x: [], lambda *a: None, lambda *a: False
+            hunt_daily.backfill, hunt_daily.kept_since = lambda a: [], lambda *a: set()
+            hunt_daily.event_option = lambda acc, hunted, own=(): dict(field="限定", btn="EVENT", limited=lim[0]) if lim[0] and not hunted else None
+            stock_plan.rank = lambda acc, pt, hunted, own: ([dict(kind="hunt", btn="SPECIAL", field="歐洲", rc="0")], None)
+            stock_plan.best_buy = lambda o: dict(grade="C")
+            asked = []
+            P.buy = lambda acc, pigs, pt, now=None: asked.append((acc, pigs, pt)) or (("C", need[0], "活動優先(出貨 70/80頭)") if need[0] else None)
+
+            def go(money, pen_n):
+                order.clear(), asked.clear()
+                did, st = [], {"equipment": {"小屋上限": 7, "木屑地板到期": "2099-01-01 00:00", "放牧場": True, "廣場上限": 6}}
+                with contextlib.redirect_stdout(io.StringIO()):
+                    H.auto_steps(money, H.cfg(money), "現況:\n  no5 ♂ 豬★1 p6 疫苗✓ (1,2) 不挑食 餵1/1 可餵 預計01-09 03:00\n點數 9000\n", st, pen_n, did, [], auto=True, fed=[])
+                return list(order), did
+            assert go(False, 4) == (["買C×2", "獵歐洲"], ["活動優先(出貨 70/80頭)", "進貨 C級 ×2(-200pt)"]) and asked == [("blue", ["01-09 03:00"], 9000)], (order, asked)
+            assert go(True, 4) == (["買C×2", "買A×1"], ["活動優先(出貨 70/80頭)", "進貨 C級 ×2(-200pt)", "進貨 A級 ×1(-1000pt)"]) and asked[0][:2] == ("money", ["01-09 03:00"]), (order, asked)
+            lim[0] = (day(1, 12), day(3, 12), 2026)
+            assert go(False, 4)[0] == ["獵限定", "買C×2"] and go(True, 4)[0] == ["獵限定", "買C×2"], order
+            lim[0], need[0] = None, 99
+            assert go(False, 4)[0] == ["買C×3"] and go(True, 4)[0] == ["買C×3"], order
+            can[0] = 1
+            assert go(False, 4)[0] == ["買C×3"] and go(True, 4)[0] == ["買C×3"], ("買到一半失敗 → 不再進貨", order)
+            can[0], need[0] = 9, 0
+            assert go(False, 6) == (["獵歐洲"], []) and go(True, 6)[0] == ["買A×1"], order
+            P.buy = lambda *a: 1 / 0
+            assert go(False, 6)[0] == ["獵歐洲"] and go(True, 6)[0] == ["買A×1"], "判斷出錯 → 照平常進貨"
+        finally:
+            for o, k, v in keep:
+                setattr(o, k, v)
+            os.environ["MUMU_DEV"] = "127.0.0.1:1"
+    return "進度、還要幾頭、哪一級、什麼時候停;兩個帳號的進貨"
+
+
 def t_evrun():
     """活動接進巡場(2027-01-01):出貨前先報名;快開始的等一下;看板關不掉、兩次沒成 → 重開遊戲;結束前多叫一輪巡場。"""
     import contextlib
     import datetime as dt
-    import event_board as B, event_dates as E, game_guard, gamelock, hourly as H
+    import event_board as B, event_dates as E, event_plan, game_guard, gamelock, hourly as H
     day = lambda *a: dt.datetime(2027, *a)
     cwd, env, S = os.getcwd(), os.environ.get("MUMU_DEV"), load_sweeper()
     log, outs, back, left, hot = [], [], [(True, "好")], [0], [True]
@@ -1107,8 +1265,10 @@ def t_evrun():
 
         # 出貨前先報名(真的 start(),假的小屋那一步)
         order = []
-        more = [(H, "HERE", None), (H, "event_first", lambda m, c: order.append("報名") or (["報名活動"], ["報名要看一下"])), (H, "run_routine", lambda c, stay=0: order.append("出貨") or (2, "", "")),
-                (H, "time", time), (game_guard, "ensure", lambda m: dict(msgs=[], done=None, fail=None))]
+        said = "出貨 豬 no5 OK(+1200pt)\n看板 活動已報名|×45\n"
+        more = [(H, "HERE", None), (H, "event_first", lambda m, c: order.append("報名") or (["報名活動"], ["報名要看一下"])), (H, "run_routine", lambda c, stay=0: order.append("出貨") or (2, said, "")),
+                (H, "time", time), (game_guard, "ensure", lambda m: dict(msgs=[], done=None, fail=None)), (H, "record", lambda a, k, n, h, **x: order.append(f"記{k}{n[0]}")),
+                (event_plan, "note", lambda a, t: order.append(f"看板 {a} {t}") or 1 / 0)]
         keep += [(o, k, getattr(o, k)) for o, k, _ in more if k != "time"]
         with tempfile.TemporaryDirectory() as d:
             more[0] = (H, "HERE", d)
@@ -1119,7 +1279,7 @@ def t_evrun():
                     r = H.start(False, auto=True)
             finally:
                 os.chdir(cwd)
-            assert order == ["報名", "出貨"] and r["mode"] == "STOP" and "報名活動;routine 失敗" in r["log"] and r["need_ai"] == ["routine 失敗(代碼 2)", "報名要看一下"], (order, r)
+            assert order == ["報名", "出貨", "記ship豬", "看板 blue 活動已報名|×45"] and r["mode"] == "STOP" and "報名活動;出貨 豬;" in r["log"] and r["need_ai"] == ["routine 失敗(代碼 2)", "報名要看一下"], (order, r)
 
             # 結束前約 20 分鐘多叫一輪:一場一次;遊戲有人在用、沒叫成 → 下次再叫
             B.STATE, S.LOCK, ran, code = os.path.join(d, "b.json"), os.path.join(d, "busy.lock"), [], [1]
@@ -2135,7 +2295,7 @@ def t_heavy():
     """週任務要 160kg 的豬(跑真正的 routine._main):長成了還不夠重就留著吃雜糧,快截止才餵玉米;夠了從小屋直接出貨、不進廣場;其他豬照常賣。"""
     import datetime as dt
     import numpy as np
-    import event_board, routine as RT, weekly_goal as W
+    import event_board, event_plan, pen_label, routine as RT, weekly_goal as W
     C, R, clk, now, lim = RT.C, RT.R, [1.8e9], dt.datetime.now(), [None]
     pigs, fed, sold = {}, [], []
     pigs.update({1: dict(kg=157.0, sex="♀", ate=clk[0] - 3600), 2: dict(kg=139.0, sex="♂", ate=clk[0] - 3600), 3: dict(kg=130.0, sex="♂", ate=clk[0] - 3600, young=1)})
@@ -2175,7 +2335,7 @@ def t_heavy():
              (RT, "load_state", dict), (RT, "IS_BLUE", False), (RT, "ACCOUNT", "money"), (RT, "shot", lambda: np.zeros((1600, 900, 3), np.uint8)), (R, "owned", lambda: False),
              (R, "ranch_pigs", list), (C, "subprocess", types.SimpleNamespace(run=lambda *a, **k: None)), (RT, "user_here", lambda img: False),
              (RT.feed10, "result", lambda *a: None), (RT.feed10, "sold", lambda *a: None), (W, "rows", None), (sys, "argv", ["routine.py"]),
-             (event_board, "limited", lambda t=None: lim[0])]
+             (event_board, "limited", lambda t=None: lim[0]), (event_plan, "current", lambda *a: None), (event_plan, "waiting", lambda *a: None), (pen_label, "board", lambda img: "活動已報名|×45")]
     keep = [(o, k, getattr(o, k)) for o, k, _ in patch]
     try:
         for o, k, v in patch:
@@ -2197,13 +2357,21 @@ def t_heavy():
                     pigs[1] = dict(kg=158.0, sex="♂", ate=clk[0] - 600)
                     _, t4 = once(goal)
                     assert [n for n, _ in sold] == want and ("留著再餵" in t4) == (not want), (at, goal, sold, t4)
+            # 活動快開始、還沒報名 → 長成的先不出貨;活動開著 → 最後讀一次看板;活動狀態讀不到 → 照平常賣
+            lim[0], RT.feed10.hold = None, lambda *a, **k: None
+            for state, want, board in (((None, dt.datetime(2027, 1, 8, 12)), [], False), ((dict(kind="出貨"), None), [1], True), (None, [1], False)):
+                pigs.clear(), sold.clear()
+                pigs[1] = dict(kg=140.0, sex="♂", ate=clk[0] - 600)
+                event_plan.current, event_plan.waiting = (lambda a: state[0]), (lambda a: state[1])
+                _, t5 = once(0)
+                assert [n for n, _ in sold] == want and ("活動 01-08 12:00 開始,報名了再出貨" in t5) == (not want) and ("\n看板 活動已報名|×45\n" in t5) == board and ("活動狀態讀不到" in t5) == (state is None), (state, sold, t5)
         finally:
             RT.feed10.hold, RT.ship_or_keep = real_hold, real_keep
     finally:
         for o, k, v in keep:
             setattr(o, k, v)
         RT.HEAVY.clear()
-    return "157kg 長成 → 雜糧、快截止玉米 → 160.2kg 出貨;限定狩獵場開著就直接出貨"
+    return "157kg 長成 → 雜糧、快截止玉米 → 160.2kg 出貨;限定狩獵場開著就直接出貨;活動報名前先不出貨"
 
 
 def t_ship():
@@ -2501,13 +2669,13 @@ def t_weekly():
     return "母豬、進貨、狩獵、160kg 都照還差的做"
 
 
-TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, event=t_event, dates=t_dates, board=t_board, tell=t_tell, evrun=t_evrun, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, codex=t_codex, ticks=t_ticks, pull=t_pull, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, ship=t_ship, sows=t_sows)
+TESTS = dict(compile=t_compile, names=t_names, adb=t_adb, json=t_json, pages=t_pages, lock=t_lock, hourly=t_hourly, notify=t_notify, guard=t_guard, hunt=t_hunt, event=t_event, dates=t_dates, board=t_board, tell=t_tell, plan=t_plan, evrun=t_evrun, auction=t_auction, medal=t_medal, scan=t_scan, feed=t_feed, meal=t_meal, user=t_user, buy=t_buy, first=t_first, pics=t_pics, codex=t_codex, ticks=t_ticks, pull=t_pull, hunger=t_hunger, table=t_table, layout=t_layout, breeds=t_breeds, times=t_times, breed=t_breed, weekly=t_weekly, heavy=t_heavy, boar=t_boar, ship=t_ship, sows=t_sows)
 
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    import event_board, event_dates, event_tell
-    tmp = tempfile.mkdtemp()                   # 在正式資料夾跑也不讀、不寫真的活動紀錄
+    import event_board, event_dates, event_plan, event_tell
+    tmp = event_plan.HERE = tempfile.mkdtemp()      # 在正式資料夾跑也不讀、不寫真的活動紀錄
     event_board.STATE, event_dates.STATE, event_tell.STATE = (os.path.join(tmp, x) for x in ("event_board.json", "event_list.json", "event_told.json"))
     bad = 0
     for name in sys.argv[1:] or TESTS:

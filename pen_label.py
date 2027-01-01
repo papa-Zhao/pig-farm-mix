@@ -4,6 +4,7 @@ r"""看遊戲畫面自己寫的小屋頭數(2026-12-22)。
 小屋下方的「飼養頭數 N/M 頭」是遊戲自己的數字(放牧中的豬也算在內),進貨前以它為準。
 
     label(img)      小屋右頁畫面 → (N, M);讀不到 → None
+    board(img)      小屋右頁的活動看板 → 上面的字(一行一段,用 | 隔開);活動期間的進度(2027-01-01)
     full_popup(img) 進貨時跳出的「豬豬小屋已滿」視窗 → True / False(樣板 templates\pen_full.png)
 """
 import os, re, subprocess, time
@@ -13,12 +14,13 @@ import cv2
 import clean as C
 
 SIGN = (370, 1250, 540, 1300)                   # 「飼養頭數 7/7 頭」的數字(小屋右頁)
+BOARD = (320, 330, 590, 490)                    # 活動看板。「12345.6kg」佔 x 340~565,以前從 400 開始切會少掉最左邊一位
 TMP = os.path.join(os.environ.get("TEMP", C.HERE), f"pen_label_{C.DEVICE.rsplit(':', 1)[-1]}.png")
 _full = None
 
 
-def _ocr(img):
-    C.imwrite(TMP, cv2.resize(img, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC))
+def _ocr(img, scale=3):
+    C.imwrite(TMP, cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC))
     for _ in range(2):
         r = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                             os.path.join(C.HERE, "ocr_boxes.ps1"), "-img", TMP],
@@ -42,6 +44,20 @@ def label(img):
         return None
     n, cap = int(m.group(1)), int(m.group(2))
     return (n, cap) if 1 <= cap <= 12 and n <= cap else None      # 不合理的數字 = 讀錯,當作沒讀到
+
+
+def board(img):
+    import event_plan
+    t = ""
+    for k in (2, 4, 3) if img is not None else ():          # 數字沒讀到就換放大倍率再試(12 月的 33 張看板截圖,這樣全部讀得到、沒有讀錯的)
+        try:
+            new = _ocr(img[BOARD[1]:BOARD[3], BOARD[0]:BOARD[2]], k)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if event_plan.face(new):
+            return new
+        t = t or new
+    return t
 
 
 def full_popup(img):

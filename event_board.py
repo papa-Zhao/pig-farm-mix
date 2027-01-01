@@ -21,7 +21,7 @@ from event_dates import FMT, periods, when          # noqa: F401
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "event_board.json")
-BOARD, BOARD_BOX = (545, 410), (400, 320, 700, 480)
+BOARD = (545, 410)                # 點看板的位置;看板的字由 pen_label.board 讀
 PAGE_X = (844, 75)
 NOON = (12, 5)                    # 活動都在 12:00 換 → 每天 12:05 之後第一輪巡場看一次
 BAD = ("購買", "儲值", "消費", "影片", "廣告", "寄送", "地址", "コース")      # 最後三個:要填寄送資料、選課程的,交給 AI / 使用者
@@ -31,6 +31,7 @@ JOIN_XY = (450, 856)              # 「你想參加這個活動嗎?」視窗上�
 PRIZE_XY = (450, 987)             # 得到獎品的視窗「領取獎品」
 CARD_XY = (450, 1100)             # 賓果卡、集章卡中間那顆「領取獎品」/「領取」(只有領獎期間有)
 SHUT_XY = ((776, 1100), (613, 1100))      # 賓果卡、集章卡右邊的「關閉」:三顆鈕時、兩顆鈕時(按錯那個是空的)
+CARD_ROW = (0, 1040, 900, 1165)           # 那排鈕
 TRIES = 3                         # 同一件事連續幾輪沒成 → 叫醒 AI,之後每 RETRY_H 小時再試
 RETRY_H = 6
 OVER = dt.timedelta(days=7)       # 期間限定狩獵場結束這麼久以後,地圖上再看到才算新的一場
@@ -246,7 +247,9 @@ def short(acc, now=None):
     now, s = now or dt.datetime.now(), load().get(acc, {})
     kind, e = stage(s, now)
     if kind == "open":
-        return f"{e.get('kind') or ''}活動{'已報名' if finished(s, kind, e) else '還沒報名(每輪都會再試)'}(至 {e['end']:%m/%d %H:%M})"
+        import event_plan
+        n = event_plan.short(acc, now)
+        return f"{e.get('kind') or ''}活動{'已報名' if finished(s, kind, e) else '還沒報名(每輪都會再試)'}{f' {n}' if n else ''}(至 {e['end']:%m/%d %H:%M})"
     if kind == "claim":
         return f"{e.get('kind') or ''}活動獎勵{'已領' if finished(s, kind, e) else '還沒領到'}(至 {e['claim_to']:%m/%d %H:%M})"
     soon = next((e for e in event_dates.events() if dt.timedelta(0) < e["start"] - now <= dt.timedelta(days=4)), None)
@@ -332,6 +335,7 @@ def run(money):
     argv, sys.argv = sys.argv, ["hunt_auto.py", acc, "草原", "普通"]      # 借 hunt_auto 的 OCR / 按鈕樣板(它開頭會讀參數)
     import hunt_auto as H
     sys.argv = argv
+    import event_plan, pen_label
     C, cv2, now = H.C, H.C.cv2, dt.datetime.now()
     C.adb("connect", C.DEVICE)
     C.TPL_TAB, C.TPL_NO, C.TPL_PANEL = (C.imread(os.path.join(C.TPL, f)) for f in ("tab_pen.png", "btn_no.png", "panel_time.png"))
@@ -345,7 +349,7 @@ def run(money):
         return bool(game_guard.on_title(img) or (C.popup(img) or ("",))[0] == "data") and game_guard.enter(money)[0]
 
     def board(redraw=False, shut=()):
-        """回到乾淨的小屋、讀看板 → (看板的字, 出貨幾頭)。shut = 卡片還開著時「關閉」可能的位置。"""
+        """回到乾淨的小屋、讀看板 → (看板的字, (數字, 單位) 或 None)。shut = 卡片還開著時「關閉」可能的位置。"""
         if redraw:
             C.goto_tab("plaza")                 # 換頁再回來,看板才會重畫
         for xy in (None, *shut):
@@ -358,9 +362,8 @@ def run(money):
             if not title() or (img := C.goto_tab("pen")) is None:
                 raise RuntimeError("回不到豬豬小屋" + ("(看板的視窗關不掉)" if base else ""))
         base["img"] = img
-        t = H.text_of(H.ocr(img, BOARD_BOX, 3))
-        m = None if re.search("即將|還有", t) else re.search(r"(\d+)\D*$", t)      # 「活動已報名 ×82」;預告是「還有 3 天」
-        return t, int(m.group(1)) if m else None
+        t = pen_label.board(img)
+        return t, event_plan.face(t)            # 「活動已報名 ×82」「活動已報名 4523.5kg」;預告的「還有 3 天」不算
 
     see = lambda: look(H, base["img"], lambda img: (step.__setitem__(0, step[0] + 1), shot(img, f"step{step[0]}")))
 
@@ -395,7 +398,7 @@ def run(money):
         print(x)
     save(acc, s)
     kind, e = stage(s, now)
-    print("活動看板:" + (short(acc, now) or "現在沒有活動") + (f",出貨 {n} 頭" if n is not None else "") + (f"[{text[:30]}]" if text else ""))
+    print("活動看板:" + (short(acc, now) or "現在沒有活動") + (f",看板 {n[0]:g}{n[1]}" if n else "") + (f"[{text[:30]}]" if text else ""))
     return 0
 
 
@@ -413,14 +416,17 @@ def look(H, base, shot):
     shot(img)
     boxes, ok = H.ocr(img, POP), H.btn(img, "btn_ok")
     t = H.text_of(boxes)
-    hit = [(re.sub(r"\W", "", b[4]), b[0] + b[2] // 2, b[1] + b[3] // 2) for b in boxes]
+    spots = lambda boxes: [(re.sub(r"\W", "", b[4]), b[0] + b[2] // 2, b[1] + b[3] // 2) for b in boxes]
+    hit = spots(boxes)
     at = lambda *words: next(((x, y) for w in words for s, x, y in hit if re.fullmatch(w, s)), ok if "OK" in words else None)
     head = lambda i: C.cv2.resize(i[0:140], None, fx=.5, fy=.5, interpolation=C.cv2.INTER_AREA)
     if C.cv2.matchTemplate(head(img), head(base), C.cv2.TM_CCOEFF_NORMED)[0][0] < .8:
         return "", t, at                        # 最上面那列也被蓋住 = 公告頁還在載入(X 還沒出來),先等
     k = what(t)
-    if not k and any(re.fullmatch(f"{SHUT}|{TAKE}|活動詳.", s) and 1040 <= y <= 1165 for s, _, y in hit):
-        k = "card"
+    if not k:                                   # 賓果卡、集章卡:整張一起讀,那排鈕有時一個字都讀不到 → 單獨再讀一次
+        hit += spots(H.ocr(img, CARD_ROW))
+        if any(re.fullmatch(f"{SHUT}|{TAKE}|活動詳.", s) and CARD_ROW[1] <= y <= CARD_ROW[3] for s, _, y in hit):
+            k = "card"
     if not k and not ok and p is None and C.pen_tab(img) and not dim(img):
         k = "pen"
     return k, t, at
@@ -477,6 +483,8 @@ def settle(s, rounds, now, acc=""):
         return out
     if signed if kind == "open" else got or none:
         s["joined" if kind == "open" else "claimed"] = e["start"].strftime(FMT)
+        if kind == "open":
+            s["joined_at"] = now.strftime(FMT)  # 之後出的貨才算(event_plan.py 從這裡開始數)
         s["tries"] = {}
         return out
     if kind == "open" and signed is None:
