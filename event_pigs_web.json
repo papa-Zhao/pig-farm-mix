@@ -23,6 +23,36 @@
   "source": "site"
  },
  {
+  "pNo": 1220,
+  "name": "白貓頭鷹豬",
+  "rare": 3,
+  "eatable": "",
+  "eat_times": 1,
+  "eat_max": null,
+  "eatable_time": 0.9666666666666667,
+  "isExer": 1,
+  "lifespan": 14.0,
+  "no_young": "",
+  "list": "0 0 0",
+  "price": 4000,
+  "rank": "",
+  "color": "白色",
+  "special": 0,
+  "event": true,
+  "foods_zh": [],
+  "place": [
+   92
+  ],
+  "source": "table",
+  "more": {
+   "gap": 0,
+   "medal": [],
+   "low": 3500,
+   "hint": "不挑食・需要放牧",
+   "since": "2026-12"
+  }
+ },
+ {
   "pNo": 1221,
   "name": "地獄三頭豬",
   "rare": 4,
