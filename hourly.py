@@ -738,6 +738,52 @@ def unlock(c):
     return f"lock 是「{who}」的,沒有刪(它結束時自己會刪)"
 
 
+def event_look(money, c):
+    """點一次活動看板(event_board.py:報名、領獎、讀預告)→ (「自動:」的行, 「需要AI:」的行)。
+    看板的視窗關不掉 → 重開遊戲回小屋;試兩次沒成 → 重開遊戲(讓它重新讀活動資料)再試一次,還是不行才叫醒 AI。"""
+    import datetime, event_board, game_guard
+
+    def once():
+        _, o = run_py(c, ["event_board.py"] + (["money"] if money else []) + ["--in-lock"], timeout=300)
+        print(o.strip())
+        return re.findall(r"^自動:(.*)$", o, re.M), re.findall(r"^需要AI:(.*)$", o, re.M)
+    did, need = once()
+    shut = [x for x in need if "回不到" in x]
+    since = datetime.datetime.now() if shut else event_board.stuck(event_board.load().get("money" if money else "blue", {}))
+    if since and (r := game_guard.refresh(money, since)):
+        print(f"{'看板的視窗關不掉' if shut else '看板試兩次沒成'} → 重開遊戲:{r[1]}")
+        if not r[0]:
+            need.append(f"活動看板沒弄好,重開遊戲後回不到豬豬小屋:{r[1]}")
+        elif shut:
+            need = [x for x in need if x not in shut]      # 已經回到小屋;這一場下一輪再試
+        else:
+            a, b = once()
+            did, need = did + a, need + b
+    return did, need
+
+
+def event_first(money, c):
+    """出貨之前(2027-01-01,使用者:「將之後每次活動加入自動化流程內」):活動日期半天讀一次;活動開始了還沒報名 → 先報名,報名前出的貨不算。
+    快開始的(賺錢號 11:58 那輪)等它開。有問題只印出來,照常巡場。"""
+    did, need = [], []
+    try:
+        import event_dates
+        did += event_dates.refresh()
+    except Exception as e:                  # noqa: BLE001
+        print(f"活動日期沒讀到,用記過的:{str(e)[:80]}")
+    try:
+        import event_board
+        if left := event_board.opening():
+            print(f"活動再 {left:.0f} 秒開始 → 等它開、報名了再出貨")
+            time.sleep(left)
+        if event_board.urgent(event_board.load().get("money" if money else "blue", {})):
+            a, b = event_look(money, c)
+            did, need = did + a, need + b
+    except Exception as e:                  # noqa: BLE001
+        print(f"活動報名失敗,先照常巡場:{str(e)[:80]}")
+    return did, need
+
+
 def start(money, auto=False):
     c = cfg(money)
     os.chdir(HERE)
@@ -766,6 +812,7 @@ def start(money, auto=False):
     if g["fail"]:
         return dict(mode="STOP", time=time.strftime("%m/%d %H:%M"), shipped=[], fed=[], need_ai=[g["fail"]],
                     log=f"{time.strftime('%Y-%m-%d %H:%M')} " + ("(自動)" if auto else "") + g["fail"])
+    ev_did, ev_need = event_first(money, c)
     had = strategy.owned(account)           # 要在 routine 之前取,出貨後就算「已收集」了
     code, out, err = run_routine(c, stay_min() if auto else 0)
     print(out.strip())
@@ -786,8 +833,8 @@ def start(money, auto=False):
         dump_state(c["state"], st)
         fed = re.findall(r"^餵 (.+)$", out, re.M)      # 中斷前已經餵到的也要記(2026-12-29;以前漏記,餵食準時率會算錯)
         log = (f"{time.strftime('%Y-%m-%d %H:%M')} " + ("(自動)" if auto else "")
-               + ("出貨 " + "、".join(sold) + ";" if sold else "") + gain + ("餵 " + "、".join(fed) + ";" if fed else "") + f"routine 失敗(代碼 {code})")
-        return dict(mode="STOP", time=now, shipped=shipped, fed=fed, need_ai=[f"routine 失敗(代碼 {code})"], log=log)
+               + "".join(x + ";" for x in ev_did) + ("出貨 " + "、".join(sold) + ";" if sold else "") + gain + ("餵 " + "、".join(fed) + ";" if fed else "") + f"routine 失敗(代碼 {code})")
+        return dict(mode="STOP", time=now, shipped=shipped, fed=fed, need_ai=[f"routine 失敗(代碼 {code})"] + ev_need, log=log)
     slow = "掃記憶體退回慢的讀法" in out
     user = bool(USER_RE.search(out))       # 2026-12-28:等豬時使用者切到別頁 → 後面要碰畫面的都留到下一輪
     import cleaner_status
@@ -854,7 +901,7 @@ def start(money, auto=False):
     except Exception as e:                  # noqa: BLE001
         print(f"離開紀錄沒寫成(不影響巡場):{e}")
     # 2026-12-09 晚上:進貨 / 木屑地板 / 小屋擴張 都由腳本決定(auto_steps),不再是 AI 的到期步驟
-    did, more_ai, pt = [g["done"]] if g["done"] else [], [], None
+    did, more_ai, pt = ([g["done"]] if g["done"] else []) + ev_did, [x for x in ev_need if "回不到" not in x], None      # routine 做完 = 已經在小屋
     try:
         if user:
             st["pt_unsure"] = True          # 點數沒讀,下一輪不對帳
@@ -867,10 +914,10 @@ def start(money, auto=False):
     try:                                    # 2026-12-22:小屋的活動看板,每天看一次、領獎期間自動領(event_board.py)
         import event_board
         if not user and not any("回不到" in x for x in more_ai) and event_board.due(event_board.load().get(account, {})):
-            _, o = run_py(c, ["event_board.py"] + (["money"] if money else []) + ["--in-lock"], timeout=240)
-            print(o.strip())
-            did += re.findall(r"^自動:(.*)$", o, re.M)
-            more_ai += re.findall(r"^需要AI:(.*)$", o, re.M)
+            a, b = event_look(money, c)
+            did, more_ai = did + a, more_ai + b
+        if not user:
+            more_ai += event_board.remind(account)      # 骰子、寶箱活動:免費的要去看板用掉(程式沒看過那個畫面)
     except Exception as e:                  # noqa: BLE001  看板有問題不影響巡場
         print(f"活動看板失敗:{str(e)[:80]}")
     late = lambda: user or auto and time.time() - T0 > LATE_MIN * 60       # 兩支配種各自開始前都看一次(各最多 10 分鐘,工作排程器 40 分鐘強制結束)

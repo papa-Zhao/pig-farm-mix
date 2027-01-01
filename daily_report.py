@@ -16,6 +16,7 @@
 """
 import collections, datetime, json, os, re, sys
 
+import event_board
 import weekly_goal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -452,6 +453,10 @@ def status_line(acc, info, a, b, now):
     elif info["rows"]:
         seg.append(f"升 {lv} 級條件都達成了")
     seg.append(weekly_short(acc, now))
+    try:
+        seg += [x for x in [event_board.short(acc["key"], now)] if x]        # 活動報名了沒、獎勵領了沒、下一場哪天
+    except Exception as e:                  # noqa: BLE001  不影響日報
+        print(f"活動狀態讀取失敗:{type(e).__name__} {str(e)[:60]}")
     return f"<li>{';'.join(seg)}</li>"
 
 

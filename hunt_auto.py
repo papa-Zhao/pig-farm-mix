@@ -831,6 +831,21 @@ def open_limited(img):
     raise RuntimeError("期間限定狩獵場的選券視窗打不開" if told or p or new else "地圖上找不到期間限定狩獵場")
 
 
+def unknown_limited(img):
+    """打開地圖時順便看有沒有沒預告到的期間限定狩獵場(2027-01-01:每次活動都要自己接得住)→ 記進 event_board.json,下一輪巡場就會去打。
+    平常的地圖沒有「限定」兩個字;這個標籤的「期間」常讀成「期問」,只認「限定」。"""
+    try:
+        import event_board
+        if event_board.running() or new_on_map(img) is None or not re.search("限定|期.{0,2}定", text_of(ocr(img, MAP_AREA))):
+            return
+        if line := event_board.found_open(A.account):
+            shot(img, "limited_new")
+            log(line)
+            history(line)
+    except Exception as e:                  # noqa: BLE001  不影響這場狩獵
+        log(f"看地圖上的期間限定狩獵場失敗:{str(e)[:80]}")
+
+
 def open_ticket_dialog(btn):
     """小屋 → 養殖中心 → 進貨小豬 → 小豬狩獵 → 場地 → 選券視窗。回傳 (券數 dict, 畫面) 或 raise。"""
     # 2026-12-21:買完券關商店後直接點 BTN_STOCK 曾點進「拍賣」(畫面還在切換)→ OCR 找「進貨小豬」再點,不對就關掉重試一次
@@ -854,6 +869,7 @@ def open_ticket_dialog(btn):
         shot(img, "nav2")
         raise RuntimeError("沒進到小豬狩獵地圖")
     tickets = {k: badge_count(img, cx) for k, cx in BADGE_CX.items()}
+    unknown_limited(img)
     if A.field == event_pigs.LIMITED:
         open_limited(img)
         return tickets, screen()

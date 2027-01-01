@@ -1,11 +1,11 @@
-"""便便掃除機檢查(2026-12-14 起取代清便便程式 clean.py),由工作排程器每 5 分鐘跑一次。
+"""便便掃除機檢查(2026-12-14 起取代清便便程式 clean.py),由工作排程器每 5 分鐘跑一次。活動快結束時多叫一輪巡場(last_round)。
 用法: python sweeper.py [money]
 流程:讀記憶體看小屋有沒有掃除機節點(tag 198,唯讀、不碰畫面)→ 在就結束;
       不在 → 遊戲沒人用才動手:equip.py --item 掃除機(開商店、確認視窗、買 1000pt、驗扣點)。
       遊戲被巡場/狩獵佔用(busy.lock 30 分內)就這輪跳過,下輪再看。
 log:logs\\sweeper.log(money 是 sweeper_money.log)。買了、需要AI、買失敗才多印一行重點。
 """
-import os, subprocess, sys, time
+import datetime, os, subprocess, sys, time
 
 # pythonw 沒有主控台,直接叫 adb 會每次閃一個黑視窗:讓所有子程序預設不開視窗(2026-12-14)
 _popen_init = subprocess.Popen.__init__
@@ -28,6 +28,8 @@ LOCK_TEXT = "掃除機檢查(自動)"
 LOG = os.path.join(HERE, "logs", "sweeper_money.log" if MONEY else "sweeper.log")
 PY = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Python312", "python.exe")
 KEEP = 500                      # 買完至少留的點數(跟巡場買空調一樣)
+TASK = "養豬場 賺錢號 自動巡場" if MONEY else "養豬場 BLUE 自動巡場"      # 工作排程器裡的名字
+LAST = (12, 22)                 # 活動結束前幾分鐘之間多巡一輪
 
 
 def log(msg):
@@ -38,7 +40,29 @@ def log(msg):
         f.write(line + "\n")
 
 
+def last_round(now=None):
+    """期間限定狩獵場、要報名的活動都在 12:00 結束,平常排的最後一輪離結束太近(BLUE 11:50、賺錢號 11:58)→ 結束前約 20 分鐘多巡一輪(2027-01-01)。
+    一場只叫一次;遊戲有人在用就 5 分鐘後再看。回傳有沒有叫。"""
+    import event_board, gamelock
+    now, acc = now or datetime.datetime.now(), "money" if MONEY else "blue"
+    end = event_board.closing(now)
+    if not end or not LAST[0] <= (end - now).total_seconds() / 60 < LAST[1]:
+        return False
+    s, key = event_board.load().get(acc, {}), end.strftime(event_board.FMT)
+    if s.get("last_round") == key or gamelock.owner(LOCK):
+        return False
+    r = subprocess.run(["schtasks", "/run", "/tn", TASK], capture_output=True, timeout=30)
+    log(f"活動 {key[5:]} 結束,多巡最後一輪" + ("" if r.returncode == 0 else f":沒叫成(代碼 {r.returncode})"))
+    if r.returncode == 0:
+        event_board.save(acc, dict(s, last_round=key))
+    return r.returncode == 0
+
+
 def main():
+    try:
+        last_round()
+    except Exception as e:      # noqa: BLE001  不影響掃除機檢查
+        log(f"最後一輪沒叫成:{str(e)[:100]}")
     import mumu_mem, mumu_poop
     mumu_mem.FAST = True        # 每 5 分鐘讀一次,讀快一點少佔模擬器(8 秒 → 2 秒)
     try:

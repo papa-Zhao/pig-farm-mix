@@ -40,8 +40,16 @@ routine.py ships them automatically. Only if it prints 病豬 自動出貨失敗
 ## Poop cleaner
 hourly.py's 清便便 line covers alive/stuck/log, restarts a stale cleaner and clears a stuck flag once routine.py has a clean pen screen. If it still shows 卡住 (as 需要AI): read the stuck file's screenshot, close whatever is open, delete the stuck file, warn line. Look after ONLY your own emulator's cleaner.
 
+## 活動看板(兩個帳號;平常報名、領獎都由 event_board.py 自己做)
+需要AI「活動報名連續 N 次沒成功」「領活動獎勵連續 N 次沒成功」「骰子 / 寶箱活動:…」「活動看板跳出要填資料…」時:
+1. 看 `captures\event_<blue 或 money>_step*.png`(程式那時看到的每個畫面)和 `python event_dates.py --show`(這場哪天開始、結束、領獎到哪天)。
+2. 在豬豬小屋點上方看板 (545,410)。只按:參加 (450,856)、領取獎品(小視窗 (450,987);賓果卡、集章卡 y 約 1100)、關閉、OK、公告頁右上角 X (844,75)。報名和領獎都免費。
+   一律不按:購買、儲值、特別骰子、特別鑰匙、影片 / 廣告、賓果卡和集章卡最下面 y 約 1190~1250 的分享圖示。獎品要填寄送地址或選課程 → 只有使用者能填:不填,通知裡寫清楚是什麼獎、到哪天。
+3. 做好了 → `python event_board.py [money] --done`(這一場不再試),把遊戲留在豬豬小屋。看板上沒有這場、或寫已經領過 → 一樣 `--done`,照實寫。
+4. 骰子活動 = 出貨 1 頭得 1 顆普通骰子;寶箱活動 = 出貨 1 頭得 1 把鑰匙。把手上免費的用完(擲 / 開,得到東西就按領取或 OK),剩 0 就關掉,不用 `--done`。這兩種畫面程式還沒看過 → 每一步截圖存成 `captures\event_hand_<帳號>_1.png`、`_2.png`…,通知裡寫存了幾張,之後才寫得成程式。
+
 ## 期間限定狩獵場(兩個帳號;一年一次、只開兩天)
 需要AI「期間限定狩獵場進不去或中途出錯」時(地圖上的位置程式沒看過;巡場每輪會自己再試,你只要告訴它在哪):
 1. 看 `logs\hunt_auto.log`(賺錢號 `logs\hunt_auto_money.log`)最後幾行,和 `captures\hunt\` 檔名有自己帳號(blue / money)、最新的 `*_limited_map.png`(小豬狩獵地圖)、`*_limited.png`(點了之後)、`*_error.png`。
 2. 在地圖上找到「期間限定狩獵」那個圖的中心(900x1600 座標),用 python 改 `hunt_state_blue.json`(賺錢號 `hunt_state_money.json`):加 `"limited_xy": [x, y]`、`"limited_fail": 0`(其他欄位不動)。下一輪巡場就會點那裡;兩個帳號的地圖一樣,填一邊另一邊也會用。
-3. 圖上根本沒有這個場地(程式已經重開過遊戲再找一次)= 活動還沒開或提早結束 → 不改,照實寫。不要自己開狩獵、不要用券、不要改程式。
+3. 圖上根本沒有這個場地(程式已經重開過遊戲再找一次)= 活動還沒開或提早結束 → 不改,照實寫。紀錄寫過「地圖上有期間限定狩獵場,看板沒預告」但其實沒開 → `python event_board.py --hunt off`(不拿掉的話,兩天內配種會停著)。不要自己開狩獵、不要用券、不要改程式。
