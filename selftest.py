@@ -774,8 +774,12 @@ def t_dates():
                     ("活動日期12/29(12:00)~1/4(12:00)", ("2026-12-29 12:00", "2027-01-04 12:00", None, None)), ("下次活動預告||活動期間||1/8(12:00)~1/14(12:00)", (None,) * 4)):
         assert E.periods(t, dt.datetime(2026, 12, 1)) == want, (t, E.periods(t, dt.datetime(2026, 12, 1)))
     assert [E.kind_of(t) for t in ("幸運骰子出貨", "幸運寶箱", "BINGO", "出貨種類集章", "10000kg", "出貨40頭", "")] == ["骰子", "寶箱", "賓果", "集章", "體重", "出貨", ""]
-    for t, k, want in (("出貨80頭||金系統圖||出貨|20|頭||再出貨||20頭||每出貨10頭豬即會隨機追加||每出貨1頭豬", "排名", "20 / 80 頭"), ("10000kg以上||還有||10000kg||2500kg||出貨80頭", "體重", "2500 / 10000 kg"), ("9賓果||1賓果", "賓果", "")):
-        assert E.goals_of(t, k) == want, (t, E.goals_of(t, k))
+    for t, want, two in (("相應之道具||出貨80頭||||金系統圖|||(系統圖)||出貨|60|頭||飛行卡車||(出貨卡車)||出貨20頭||稀有狩獵券(1張)||(道具)||再出貨||20頭||即可完成||每出貨10頭豬即會隨機追加||(191〜200話)|||聖誕節變裝豬豬||雙眼皮豬||復刻!!||甜點豬||很man的豬||老豬||蟋蟀豬||NEW!!||活動詳細",
+                          ["80 頭:金系統圖", "60 頭:飛行卡車(出貨卡車)", "20 頭:稀有狩獵券(1張)"], ["雙眼皮豬", "甜點豬", "很man的豬", "老豬", "蟋蟀豬"]),
+                         ("10000kg以上||摩艾與堆石矮牆||(豬豬小屋柵欄)||還有||10000kg||即可達成||2500kg||香菇組合||(道具)||還有||2500kg||即可達成||活動詳情", ["10000 kg:摩艾與堆石矮牆(豬豬小屋柵欄)", "2500 kg:香菇組合"], []),
+                         ("9賓果||威尼斯街景||(豬豬小屋背景)||1賓果||稀有狩獵券3張||(道具)||參加獎||香菇組合||(道具)||活動詳情", ["9 賓果:威尼斯街景(豬豬小屋背景)", "1 賓果:稀有狩獵券3張", "參加獎:香菇組合"], []),
+                         ("|完成集章獎||出貨集章卡裡指定的所有豬豬||溪流清潔豬||(清潔豬)||還有||9種類||即可完成||出貨50頭||白藤花||(豬豬小屋的花壇)||活動詳情", ["集滿:溪流清潔豬", "50 頭:白藤花(豬豬小屋的花壇)"], []), ("", [], [])):
+        assert (E.prizes_of(t), E.double_of(t)) == (want, two), (t, E.prizes_of(t), E.double_of(t))
     import urllib.error
     had = E.urllib.request.urlopen                                # 那天沒有頁("")和連不上(None)要分得出來:連不上才不再往後看
     try:
@@ -797,16 +801,18 @@ def t_dates():
             st = E.load()
             st["events"]["2027-01-08"]["kind"] = "體重"                                                          # 先手動記了種類 → 官方頁寫好時照樣要讀
             E.save(st)
-            web[day(1, 8, 12)] = "活動日期||2027年1月8日(12:00)～1月15日(12:00)||總體重2500kg||領取時間||2027年1月15日(12:00)～1月18日(23:59)"
+            web[day(1, 8, 12)] = "活動日期||2027年1月8日(12:00)～1月15日(12:00)||總體重||2500kg||香菇組合||(道具)||領取時間||2027年1月15日(12:00)～1月18日(23:59)"
             assert go(day(1, 5, 13), "") == []                                                                  # 緞帶清單沒讀到 → 記過的活動還在,官方頁照樣補上
             e, = E.events()
-            assert (e["end"], e["claim_from"], e["claim_to"], e["kind"], e["goals"]) == (day(1, 15, 12), day(1, 15, 12), day(1, 18, 23, 59), "體重", "2500 kg") and E.hunts(), e
+            assert (e["end"], e["claim_from"], e["claim_to"], e["kind"], e["prizes"]) == (day(1, 15, 12), day(1, 15, 12), day(1, 18, 23, 59), "體重", ["2500 kg:香菇組合"]) and E.hunts(), e
             typo = {"2027-04-02": E.usual(day(4, 2, 12))}                                                        # 官方頁的領獎時間打錯(2026-04-03 真的有過)→ 照規律
             web[day(4, 2, 12)] = "活動日期||2027年4月2日(12:00)～4月9日(12:00)||出貨80頭||領取時間||2027年4月9日2:00～4月12日0:00"
             E.save(dict(E.load(), events=dict(E.load()["events"], **typo)))
-            assert go(day(1, 5, 14), "", force=True) == [] and [E.events()[1][k] for k in ("end", "claim_from", "claim_to", "goals")] == [day(4, 9, 12), day(4, 9, 12), day(4, 12, 23, 59), "80 頭"], E.events()
+            assert go(day(1, 5, 14), "", force=True) == [] and [E.events()[1][k] for k in ("end", "claim_from", "claim_to", "prizes")] == [day(4, 9, 12), day(4, 9, 12), day(4, 12, 23, 59), []], E.events()
+            web[day(4, 2, 12)] = web[day(4, 2, 12)].replace("出貨80頭", "出貨80頭||金系統圖||(系統圖)")                # 獎品後來才寫上去 → 下次讀到
+            assert go(day(1, 5, 15), "", force=True) == [] and E.events()[1]["prizes"] == ["80 頭:金系統圖"]
             n = len(read)
-            assert go(day(1, 6, 13), "") == [] and len(read) == n and E.events()[0]["goals"] == "2500 kg"       # 讀好了就不再讀
+            assert go(day(1, 6, 13), "") == [] and len(read) == n and E.events()[0]["prizes"] == ["2500 kg:香菇組合"]       # 讀好了就不再讀
             assert go(day(1, 30), "") == [] and len(E.events()) == 1 and go(day(1, 30, 1), force=True) == []       # 過了 10 天就丟掉;過去的緞帶不再記
         finally:
             E.STATE = keep
@@ -980,20 +986,20 @@ def t_tell():
                     out += [(a, x) for x in T.tell(a)]
                     a += dt.timedelta(minutes=5)
                 return out
-            put(dict(E.usual(day(1, 8, 12)), kind="體重", goals="2500 / 4500 kg"), hunts=[2026])
+            put(dict(E.usual(day(1, 8, 12)), kind="體重", prizes=["4500 kg:九重葛(花壇)", "2500 kg:香菇組合"], double=[]), hunts=[2026])
             got = walk(day(1, 5, 0, 3), day(1, 8, 18))
             assert got == [(day(1, 7, 12, 3), "📅 明天 12:00 活動開始|總體重")] and len(sent) == 1, got                # 正開著的狩獵場不講
-            assert sent[0][1] == ("<b>時間</b> 01/08(五)12:00 ~ 01/14(四)12:00\n<b>領獎</b> 到 01/17(日)23:59\n<b>玩法</b> 出貨的豬加起來夠重就有獎(2500 / 4500 kg)\n"
-                                  "<b>BLUE、賺錢號</b> 自動報名、出貨、領獎\n<b>你自己的帳號</b> 先報名再出貨,報名前出的不算\n\n官方頁 http://pig2cnt.j-o-e.jp/pigeventcnt/270108/"), sent[0][1]
+            assert sent[0][1] == ("<b>時間</b> 01/08(五)12:00 ~ 01/14(四)12:00\n<b>領獎</b> 到 01/17(日)23:59\n<b>玩法</b> 出貨的豬加起來夠重就有獎\n<b>獎勵</b>\n• 4500 kg:九重葛(花壇)\n• 2500 kg:香菇組合\n\n"
+                                  "<b>BLUE、賺錢號</b> 自動報名、出貨、領獎\n<b>你自己的帳號</b> 先報名再出貨,報名前出的不算\n\n圖和細節:點遊戲小屋上方的活動看板"), sent[0][1]
             assert day(1, 8, 12) not in asked and 20 < len(asked) < 60, len(asked)                                  # 知道的那天不用看網頁;一天看 4 次
             put(E.usual(day(2, 12, 12)))                                                                            # 晚知道的:還沒開始就馬上傳,開始了不傳;官方頁還沒寫也要傳
-            assert T.tell(day(2, 12, 9)) == ["📅 今天 12:00 活動開始"] and T.tell(day(2, 12, 9, 5)) == [] and "照以前的規律" in sent[-1][1] and "看官方頁" in sent[-1][1]
+            assert T.tell(day(2, 12, 9)) == ["📅 今天 12:00 活動開始"] and T.tell(day(2, 12, 9, 5)) == [] and "照以前的規律" in sent[-1][1] and "<b>獎勵</b> 官方還沒公布" in sent[-1][1]
             put(E.usual(day(3, 5, 12)))
             assert T.tell(day(3, 5, 12)) == [] and len(sent) == 2
             # 每一種活動都寫得出來、Telegram 收得下
             for i, k in enumerate(list(T.KINDS) + [k for _, k in E.KINDS] + ["沒看過的"]):
-                title, html = T.notice(dict(start=day(4, 2, 12), end=day(4, 8, 12), claim_to=day(4, 11, 23, 59), kind=k, goals="", src="活動"), day(3, 25))
-                assert title.startswith("📅 04/02(五)12:00 活動開始") and "()" not in html and (k in T.KINDS) == ("|" in title) and len(title + html) < 600 and set(re.findall("<[^>]*>", html)) == {"<b>", "</b>", "<br>"}, (title, html)
+                title, html = T.notice(dict(start=day(4, 2, 12), end=day(4, 8, 12), claim_to=day(4, 11, 23, 59), kind=k, prizes=["20 頭:香菇組合"], double=["老豬", "海豬"], src="活動"), day(3, 25))
+                assert title.startswith("📅 04/02(五)12:00 活動開始") and "<b>算 2 頭</b> 老豬、海豬<br><br>" in html and "• 20 頭:香菇組合<br>" in html and (k in T.KINDS) == ("|" in title) and len(title + html) < 600 and set(re.findall("<[^>]*>", html)) == {"<b>", "</b>", "<br>"}, (title, html)
             assert {k for _, k in E.KINDS} <= set(T.KINDS)
 
             # 期間限定狩獵場:兩個帳號的看板都讀到(差一點點)+ 圖名 → 一則
@@ -1002,17 +1008,17 @@ def t_tell():
                 json.dump({"blue": {"hunts": [{"from": "2028-01-01 12:00", "to": "2028-01-03 12:00", "year": 2027}]}, "money": {"hunts": [{"from": "2028-01-01 12:30", "to": "2028-01-03 12:00", "year": 2027}]}}, f)
             web[dt.datetime(2028, 1, 1, 12)] = "<img src='hunt.png'>"                                               # 官方頁也放了圖 → 還是一則
             got = walk(day(12, 31, 6, 1), dt.datetime(2028, 1, 1, 14))
-            assert got == [(day(12, 31, 12, 1), "📅 明天 12:00 活動開始|2027 年狩獵")] and "活動券先留著" in sent[-1][1] and "官方頁" not in sent[-1][1], got
+            assert got == [(day(12, 31, 12, 1), "📅 明天 12:00 活動開始|2027 年狩獵")] and "活動券先留著" in sent[-1][1] and "看板" not in sent[-1][1] and "獎勵" not in sent[-1][1], got
 
             # 不用報名的:遊戲檔案裡沒有,官方頁只有一張圖(活動券 2 倍);空的頁不算
             web[day(5, 29, 12)], web[day(5, 30, 12)] = '<img src="image/gm_Eticket270529_cnt.png">', "DB Error"
             put(), os.remove(B.STATE)
-            assert walk(day(5, 27, 9, 1), day(5, 31)) == [(day(5, 28, 12, 1), "📅 明天 12:00 活動開始|活動券 2 倍")] and "不用報名" in sent[-1][1] and "照常出貨" in sent[-1][1] and "你自己" not in sent[-1][1]
+            assert walk(day(5, 27, 9, 1), day(5, 31)) == [(day(5, 28, 12, 1), "📅 明天 12:00 活動開始|活動券 2 倍")] and "不用報名" in sent[-1][1] and "照常出貨" in sent[-1][1] and "你自己" not in sent[-1][1] and "公布" not in sent[-1][1]
             web[day(6, 9, 12)] = "<img src='a.png'>出貨80頭"                                                        # 官方頁有、遊戲檔案沒有
             assert T.tell(day(6, 8, 13)) == ["📅 明天 12:00 活動開始|出貨頭數"] and "遊戲檔案裡沒有這一場" in sent[-1][1]
             web[day(6, 12, 12)] = "<img src='a.png'>出貨80頭"
             T.tell(day(6, 9, 20))
-            put(dict(E.usual(day(6, 12, 12)), kind="賓果", goals=""))                                               # 之後遊戲檔案也有了 → 用遊戲檔案的,一則
+            put(dict(E.usual(day(6, 12, 12)), kind="賓果", prizes=[]))                                               # 之後遊戲檔案也有了 → 用遊戲檔案的,一則
             assert [x for _, x in walk(day(6, 11, 11, 1), day(6, 12, 14))] == ["📅 明天 12:00 活動開始|賓果"]
             E.fetch = lambda a: asked.append(a)                                                                     # 連不上:記過的還在,一次只試一天
             T.save(dict(pages={"2027-07-02 12:00": T.TWICE}))
@@ -1020,7 +1026,7 @@ def t_tell():
             assert T.tell(day(7, 1, 13)) == ["📅 明天 12:00 活動開始|活動券 2 倍"] and len(asked) == 1, asked
 
             # 沒交出去 → 下次再傳;記不進去 → 不傳(不然每 5 分鐘傳一則)
-            put(dict(E.usual(day(8, 20, 12)), kind="出貨", goals="20 / 80 頭"))
+            put(dict(E.usual(day(8, 20, 12)), kind="出貨", prizes=["80 頭:金系統圖"]))
             n, notify.send = len(sent), lambda *a, **k: 1 / 0
             for _ in range(2):
                 try:
@@ -1054,6 +1060,7 @@ def t_tell():
             said.clear()
             S.tell_user = lambda: 1 / 0
             assert S.main() == 0 and said[1:] == ["活動通知沒傳成:division by zero", "掃除機正常"], said
+            assert not any("http" in x for m in sent for x in m), "不附連結(使用者點開是 403)"
         finally:
             for o, k, v in keep:
                 setattr(o, k, v)

@@ -92,11 +92,23 @@ def kind_of(text):
     return next((k for w, k in KINDS if re.search(w, text)), "")
 
 
-def goals_of(text, kind):
-    """官方活動頁寫的獎勵門檻 → 「20 / 40 / 60 / 80 頭」「2500 / 4500 kg」;沒寫 → ""。「每出貨 10 頭」不是門檻。"""
-    unit, pat = (" kg", r"(\d{4,5})kg") if kind == "體重" else (" 頭", r"(?<!每)出貨\|*(\d{2,3})\|*頭")
-    n = sorted({int(x) for x in re.findall(pat, text)})
-    return " / ".join(map(str, n)) + unit if n else ""
+def prizes_of(text):
+    """官方活動頁的獎勵 → ["10000 kg:摩艾與堆石矮牆(豬豬小屋柵欄)", "20 頭:香菇組合", …]。
+    每一格寫成「門檻|獎品|(種類)」;「每出貨10頭豬…」「還有|2500kg|即可達成」這種不是。"""
+    pat = (r"(?:出貨\|*(\d{2,3})\|*頭|(\d{4,5})kg(?:以上)?|(\d{1,2})賓果|(參加獎)|(完成集章獎)\|+[^|]*)"
+           r"\|+([^|]{2,30})\|+[((]([^|]{2,14})[))](?=\||$)")
+    out = []
+    for n, kg, line, join, _, item, sort in re.findall(pat, text):
+        tier = n and f"{n} 頭" or kg and f"{kg} kg" or line and f"{line} 賓果" or join or "集滿"
+        out.append(f"{tier}:{item}" + ("" if sort == "道具" or sort in item else f"({sort})"))
+    return out
+
+
+def double_of(text):
+    """官方活動頁列的變裝豬(出貨 1 頭算 2 頭)→ [豬名]。寫成「聖誕節變裝豬豬|雙眼皮豬|復刻!!|…|蟋蟀豬|NEW!!|活動詳細」;不像豬名就不列。"""
+    m = re.search(r"\|[^|]{2,12}豬豬\|+((?:[^|]+\|+){5,40}?)活動詳", text)
+    out = [x for x in re.split(r"\|+", m[1]) if x and not re.fullmatch(r"(?i)new!*|復刻!*", x)] if m else []
+    return out if 5 <= len(out) <= 12 and all(re.fullmatch(r"[^\W\d_]{2,12}", x) for x in out) else []
 
 
 def fetch(start):
@@ -136,13 +148,13 @@ def refresh(now=None, force=False, plist=read_plist, page=read_page):
             old[key] = u
             new.append(key)
     for e in old.values():
-        if not (e.get("kind") and "goals" in e) and when(e["claim_to"]) > now and (t := page(when(e["start"]))):
+        if not (e.get("kind") and e.get("prizes")) and when(e["claim_to"]) > now and (t := page(when(e["start"]))):
             got = periods(t, when(e["start"]))
             if got[0] and got[0][:10] == e["start"][:10]:          # 日期對得上才算這一場的頁面
                 if got[2] != got[1]:                               # 領獎沒有從結束接著算 = 沒寫或打錯(2026-04-03 那頁寫「4月9日2:00～4月12日0:00」)→ 照規律
                     got = tuple(usual(when(got[0]), when(got[1])).values())
                 kind = kind_of(t) or e.get("kind") or ""
-                e.update({k: v for k, v in zip(("start", "end", "claim_from", "claim_to"), got) if v}, kind=kind, goals=goals_of(t, kind))
+                e.update({k: v for k, v in zip(("start", "end", "claim_from", "claim_to"), got) if v}, kind=kind, prizes=prizes_of(t), double=double_of(t))
     if days or years:
         d["hunts"] = years
     save(dict(d, read=now.strftime(FMT), events=dict(sorted(old.items()))))
