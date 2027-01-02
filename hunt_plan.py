@@ -443,7 +443,7 @@ def judge(plan, color, rare, picky, exer, sex=None, rest=(), left=0, monthly=Non
     讀不到的欄位(None)不拿來篩。rest = 場上剩下的顏色(都讀不到 → 用平均的場地)、left = 還有幾繩。
     monthly = 活動狩獵的成功畫面有沒有「當月限定」標章(None = 不看)。"""
     cs = [c for c in plan["candidates"] if (color is None or c["color"] == color) and (monthly is None or bool(c.get("monthly")) == monthly)]
-    def ok(c):
+    def ok(c, rare=rare):
         if rare is not None and c["rare"] != rare:
             return False
         if picky is not None and c["picky"] is not None and picky != c["picky"]:
@@ -452,7 +452,9 @@ def judge(plan, color, rare, picky, exer, sex=None, rest=(), left=0, monthly=Non
             return False
         return True
     m = [c for c in cs if ok(c)]
-    if not m and plan.get("event"):             # 活動豬:樣子對不上任何一種 = 還沒有資料的新豬(12-22~12-29 放生了 4 頭這種的)
+    if not m and None in (picky, exer):         # 有一格被動畫蓋住:星星可能也少數了,不看星數再對一次
+        m = [c for c in cs if ok(c, None)]
+    elif not m and plan.get("event"):           # 活動豬:樣子對不上任何一種 = 還沒有資料的新豬(12-22~12-29 放生了 4 頭這種的)
         import event_pigs
         m = [dict(event_pigs.UNKNOWN, slot=event_pigs.LIMITED_BASE)]
     m = m or cs                                 # 全部篩掉 = 讀錯或資料有缺 → 退回整個顏色

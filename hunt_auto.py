@@ -490,6 +490,21 @@ def after_throw(aim, sec=5.0):
 STAR_BOX = (320, 440, 580, 545)     # 「狩獵成功」標題下 5 格星星(實心 粉紅 BGR≈120,130,230;空 BGR≈130,190,210)
 
 
+CARD = (slice(420, 1000), slice(150, 760))      # 成功視窗裡面(星星到筆記那格),不含後面的場地
+
+
+def settled(img, sec=4.0):
+    """等成功視窗不動了才回傳畫面。「當月限定豬種獲得!!」標籤從很大縮到右上角,途中會蓋住星星和放牧那格
+    (2027-01-02 19:06 BLUE:★3 只看到 2 顆,對不上任何一種 → 收過的金絲雀豬被當成新豬留下,佔一格又花一張券)。"""
+    t0 = time.time()
+    while time.time() - t0 < sec:
+        time.sleep(0.4)
+        last, img = img, screen()
+        if img is last or (cv2.absdiff(img[CARD], last[CARD]).max(axis=2) > 25).mean() < 0.002:
+            break
+    return img
+
+
 # 抓到的那頭豬的身體顏色(BGR;2026-12-22 用 50 張成功畫面量的,每種顏色都是固定值)。野色還沒抓到過
 PIG_BOX = (415, 590, 485, 640)
 PIG_BGR = {"灰色": (173, 201, 209), "白色": (196, 224, 237), "米色": (150, 191, 227), "粉紅色": (217, 219, 242), "肉色": (189, 217, 240)}
@@ -1119,8 +1134,8 @@ def hunt(plan):
             if "飼養頭數" in t and "放牧場" in t:
                 break                                   # 已經回到小屋(進貨後遊戲自己跳回?)
             if "成功" in t and ("體重" in t or "筆記" in t):
-                time.sleep(0.8)                         # 星星是動畫,剛跳出時還沒畫好
-                img = screen(); boxes = ocr(img); t = text_of(boxes)
+                time.sleep(1.5)                         # 星星和右上角的標籤是動畫,剛跳出時還沒畫好
+                img = settled(screen()); boxes = ocr(img); t = text_of(boxes)
                 res = read_result(img, boxes)
                 p_shot = shot(img, "caught")
                 forced_release = bool(rec) and rec.get("cmd") == "release"

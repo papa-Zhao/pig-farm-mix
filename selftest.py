@@ -462,6 +462,21 @@ def t_hunt():
                 H.screen, H.time = keep2
         assert wait(2.0, 2.0, 1.9, 9.9, 9.6) == (True, 4) and wait(2.0, 2.0, None) == (False, 3) and wait(9.5, 9.3, 9.1) == (True, 3) and wait(2.0)[0]
 
+        # 成功視窗的「當月限定」標籤從大縮小,會蓋住星星 → 不動了才讀(2027-01-02 ★3 讀成 2 顆);一直在動 → 最多等 4 秒
+        keep2, blank = (H.screen, H.time), np.zeros((1600, 900, 3), np.uint8)
+        def pop(*sizes):
+            n, pics = [0], []
+            for w in sizes:
+                pics.append(blank.copy())
+                pics[-1][500:500 + w, 760 - w:760] = 200
+            H.screen = lambda: n.__setitem__(0, n[0] + 1) or pics[min(n[0], len(pics) - 1)]
+            H.time = types.SimpleNamespace(time=lambda: n[0] * .5, sleep=lambda x: None)
+            try:
+                return int((H.settled(pics[0])[500] > 0).any(axis=1).sum()), n[0]
+            finally:
+                H.screen, H.time = keep2
+        assert pop(400, 250, 120, 140, 140, 9) == (140, 4) and pop(90) == (90, 1) and pop(*range(400, 20, -20))[1] == 8, pop(400, 250, 120, 140, 140, 9)
+
         # 整場:pens 小屋 → 選券 → 道具 → 場地 → 成功畫面
         def game(pl, catches, tickets=1, known=1, apple="", field=("肉色",) * 5, won="狩獵成功 體重 筆記"):
             """catches = 每一繩抓到的 (顏色, 星, 性別);None = 沒套到。→ (代碼, 紀錄那行, 做了哪些事, 存了什麼)"""
@@ -621,6 +636,7 @@ def t_event():
             assert says("白色", 3, "不挑食", True, True)[:2] == (True, 1.0) and says("肉色", 3, "不挑食", False, False, ["粉紅色"] * 4)[:2] == (True, 1.0)
             assert says("灰色", 4, "不挑食", False, True)[:2] == (False, 0.0) and says("粉紅色", 4, "不挑食", False, False)[0] is False      # 收過的:地獄三頭豬、紅茶豬
             assert says("粉紅色", 4, "不挑食", False, False, left=0)[0] and says("粉紅色", 4, "不挑食", False, True)[:2] == (True, 1.0)        # 有標章的粉紅色:沒資料的新豬
+            assert says("白色", 2, "不挑食", None, True)[2] == says("白色", 3, "不挑食", None, True)[2] != [] and says("白色", 2, "不挑食", None, True)[2][0]["name"] != V.UNKNOWN["name"], "放牧讀不到 = 被標籤蓋住,星星也可能少數"
             assert says("米色", 5, "挑食", True, False)[2][0]["name"] == V.UNKNOWN["name"] and says("米色", 5, "挑食", True, False)[0]
             assert [c for c, _ in P.odds(p).order(["粉紅色", "白色", "灰色"], 1)] == ["白色", "粉紅色", "灰色"] and "沒收過" in P.keep_rule(p) and "% 沒收過" in "".join(P.keep_lines(p))
             y = V.plan("blue", [], 2026)
